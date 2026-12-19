@@ -1,6 +1,6 @@
 {
   "firestore": {
-    "rules": "firestore.rules.preview"
+    "rules": "firestore.rules"
   },
   "emulators": {
     "firestore": {

@@ -9,7 +9,7 @@ const PROJECT = "demo-firetrack";
 const SUPER = "fiQ0Iy6XszdCrRa2xCNYsWo9IfX2";
 const env = await initializeTestEnvironment({
   projectId: PROJECT,
-  firestore: { host: "127.0.0.1", port: 8085, rules: readFileSync("firestore.rules.preview", "utf8") }
+  firestore: { host: "127.0.0.1", port: 8085, rules: readFileSync("firestore.rules", "utf8") }
 });
 let passed = 0;
 const ok = async (label, p) => { await assertSucceeds(p); passed++; console.log("OK:", label); };
