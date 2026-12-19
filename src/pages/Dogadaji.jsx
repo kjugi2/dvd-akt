@@ -5,6 +5,12 @@ import DatePicker from "react-datepicker";
 import { format, parseISO, isValid, differenceInMinutes } from "date-fns";
 import hr from "date-fns/locale/hr";
 import "react-datepicker/dist/react-datepicker.css";
+import "./Dogadaji.css";
+import {
+  foldText, eventDate, eventDuration, memberIds, memberMinutes, durationLabel,
+  categoryName, categoryOptions, filterEvents, eventSummary, parseMemberTime, activityTone,
+} from "./dogadajiUtils";
+
 
 import {
   DogadajiAPI,
@@ -13,12 +19,17 @@ import {
   AktivnostiKategorijeAPI,
 } from "../services/db";
 
-export default function Dogadaji({ dogadaji, setDogadaji, clanovi, vozila }) {
+export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   const { orgId } = useParams();
 
   // UI
   const [showForm, setShowForm] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
+  const [filters, setFilters] = useState({ query: "", year: "", month: "", category: "", sort: "newest" });
+  const [page, setPage] = useState(1);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+  const pageSize = 20;
 
   // Time editor
   const [showTimeEditor, setShowTimeEditor] = useState(false);
@@ -28,7 +39,7 @@ export default function Dogadaji({ dogadaji, setDogadaji, clanovi, vozila }) {
   // žive liste
   const [opremaList, setOpremaList] = useState([]);
   const [katList, setKatList] = useState([]);
-  const [vrsteList, setVrsteList] = useState([]);
+  const [activityList, setActivityList] = useState([]);
 
   // forma
   const [naziv, setNaziv] = useState("");
@@ -51,65 +62,46 @@ export default function Dogadaji({ dogadaji, setDogadaji, clanovi, vozila }) {
   const [editId, setEditId] = useState(null);
   const formTopRef = useRef(null);
 
-  /* === SUBSCRIBE: oprema === */
+  /* === Žive liste iz aktivnog DVD-a === */
   useEffect(() => {
     if (!orgId) return;
-    let unsub;
-    (async () => {
-      unsub = await OpremaAPI.subscribe(orgId, (list) => {
-        const norm = list
-          .map((o) => ({ id: o.id, naziv: (o.naziv || "").trim() }))
-          .filter((o) => o.naziv);
-        setOpremaList(norm);
-      });
-    })();
-    return () => unsub && unsub();
-  }, [orgId]);
+    let alive = true, unsub;
+    OpremaAPI.subscribe(orgId, list => {
+      if (!alive) return;
+      setOpremaList(list.map(o => ({id:o.id,naziv:(o.naziv || "").trim()})).filter(o => o.naziv));
+    }).then(stop => { if (alive) unsub=stop; else stop?.(); })
+      .catch(error => console.error("Oprema:",error));
+    return () => { alive=false; unsub?.(); };
+  },[orgId]);
 
-  /* === SUBSCRIBE: kategorije === */
   useEffect(() => {
     if (!orgId) return;
-    let unsub;
-    (async () => {
-      unsub = await AktivnostiKategorijeAPI.subscribe(orgId, (rows) =>
-        setKatList(rows.map((r) => ({ id: r.id, naziv: r.naziv || "" })))
-      );
-    })();
-    return () => unsub && unsub();
-  }, [orgId]);
+    let alive = true, unsub;
+    AktivnostiKategorijeAPI.subscribe(orgId, rows => {
+      if (alive) setKatList(rows.map(r => ({id:r.id,naziv:r.naziv || ""})));
+    }).then(stop => {if(alive) unsub=stop;else stop?.();})
+      .catch(error => console.error("Kategorije:",error));
+    return () => {alive=false;unsub?.();};
+  },[orgId]);
 
-  /* === SUBSCRIBE: vrste po kategoriji === */
+  // Katalog aktivnosti je malen. Jedna pretplata omogućava odabir vrste
+  // bez kombiniranog Firestore indeksa i bez utrke pri promjeni kategorije.
   useEffect(() => {
     if (!orgId) return;
-
-    if (!katId) {
-      setVrsteList([]);
-      setVrstaId("");
-      return;
-    }
-
-    let unsub;
-    (async () => {
-      unsub = await AktivnostiAPI.subscribe(
-        orgId,
-        (rows) =>
-          setVrsteList(
-            rows
-              .filter((r) => r.kategorijaId === katId)
-              .map((r) => ({ id: r.id, naziv: r.naziv || "" }))
-          ),
-        [["kategorijaId", "==", katId]]
-      );
-    })();
-
-    return () => unsub && unsub();
-  }, [orgId, katId]);
+    let alive=true,unsub;
+    AktivnostiAPI.subscribe(orgId,rows => {
+      if (alive) setActivityList(rows);
+    }).then(stop => { if(alive) unsub=stop;else stop?.(); })
+      .catch(error => console.error("Vrste aktivnosti:",error));
+    return () => {alive=false;unsub?.();};
+  },[orgId]);
+  const vrsteList = useMemo(() => activityList.filter(r => r.kategorijaId===katId).map(r => ({id:r.id,naziv:r.naziv || ""})),[activityList,katId]);
 
   /* === helpers === */
   const fmt = (iso) => {
     if (!iso) return "—";
-    const d = typeof iso === "string" ? parseISO(iso) : iso;
-    if (!isValid(d)) return "—";
+    const d = eventDate(iso);
+    if (!d) return "—";
     return format(d, "dd.MM.yyyy HH:mm", { locale: hr });
   };
 
@@ -132,6 +124,7 @@ export default function Dogadaji({ dogadaji, setDogadaji, clanovi, vozila }) {
     setQOpr("");
     setQClan("");
     setEditId(null);
+    setFormError("");
   };
   const closeModal = () => {
     resetForm();
@@ -143,13 +136,6 @@ export default function Dogadaji({ dogadaji, setDogadaji, clanovi, vozila }) {
     const mins = Math.max(0, differenceInMinutes(kraj, pocetak));
     return isNaN(mins) ? 0 : mins;
   }, [pocetak, kraj]);
-
-  const mmToHHMM = (min) => {
-    const m = Math.max(0, Number(min) || 0);
-    const h = Math.floor(m / 60);
-    const r = m % 60;
-    return `${String(h).padStart(1, "0")}:${String(r).padStart(2, "0")}`;
-  };
 
   // filteri
   const fltVoz = useMemo(
@@ -220,70 +206,41 @@ export default function Dogadaji({ dogadaji, setDogadaji, clanovi, vozila }) {
 
   /* === CRUD (ONLINE) === */
   const requiredOk = naziv.trim();
+  const editingEvent = editId ? (dogadaji || []).find(d => d.id === editId) : null;
 
-  const dodajDogadaj = async () => {
-    if (!requiredOk || !orgId) return;
-
-    const kategorijaNaziv = katId ? katNazivById(katId) : "";
-    const aktivnostNaziv = vrstaId ? vrstaNazivById(vrstaId) : "";
-
-    const payload = {
-      naziv,
-      pocetak: pocetak ? pocetak.toISOString() : "",
-      kraj: kraj ? kraj.toISOString() : "",
-      lokacija,
-      aktivnostKategorijaId: katId || "",
-      aktivnostKategorijaNaziv: kategorijaNaziv,
-      aktivnostId: vrstaId || "",
-      aktivnostNaziv: aktivnostNaziv,
-      voditelj,
-      opis,
-      clanSudjelovanje: [],
-      clanovi: selClanovi.slice(),
-      vozila: selVozila.slice(),
-      oprema: selOprema.slice(),
-      tip: aktivnostNaziv || kategorijaNaziv || "",
-    };
-
-    try {
-      await DogadajiAPI.create(orgId, payload);
-      closeModal(); // list će doći preko subscribe-a
-    } catch (e) {
-      console.error(e);
-      alert("Spremanje u bazu nije uspjelo.");
+  const saveEvent = async () => {
+    if (!requiredOk || !orgId || saving) return;
+    if (kraj && pocetak && kraj < pocetak) {
+      setFormError("Kraj događaja ne može biti prije početka.");
+      return;
     }
-  };
-
-  const spremiDogadaj = async () => {
-    if (!requiredOk || !editId || !orgId) return;
-
-    const kategorijaNaziv = katId ? katNazivById(katId) : "";
-    const aktivnostNaziv = vrstaId ? vrstaNazivById(vrstaId) : "";
-
+    const kategorijaNaziv = katId ? katNazivById(katId) ||
+      (editingEvent?.aktivnostKategorijaId === katId ? editingEvent.aktivnostKategorijaNaziv || "" : "") : "";
+    const aktivnostNaziv = vrstaId ? vrstaNazivById(vrstaId) ||
+      (editingEvent?.aktivnostId === vrstaId ? editingEvent.aktivnostNaziv || editingEvent.tip || "" : "") : "";
     const payload = {
-      naziv,
-      pocetak: pocetak ? pocetak.toISOString() : "",
-      kraj: kraj ? kraj.toISOString() : "",
-      lokacija,
-      aktivnostKategorijaId: katId || "",
-      aktivnostKategorijaNaziv: kategorijaNaziv,
-      aktivnostId: vrstaId || "",
-      aktivnostNaziv: aktivnostNaziv,
-      voditelj,
-      opis,
-      vozila: selVozila.slice(),
-      oprema: selOprema.slice(),
-      clanovi: selClanovi.slice(),
-      tip: aktivnostNaziv || kategorijaNaziv || "",
+      naziv: naziv.trim(), pocetak: pocetak ? pocetak.toISOString() : "",
+      kraj: kraj ? kraj.toISOString() : "", lokacija,
+      aktivnostKategorijaId: katId || "", aktivnostKategorijaNaziv: kategorijaNaziv,
+      aktivnostId: vrstaId || "", aktivnostNaziv, voditelj, opis,
+      clanovi: selClanovi.slice(), vozila: selVozila.slice(), oprema: selOprema.slice(),
+      // Zadrži evidentirana vremena za članove koji i dalje sudjeluju.
+      clanSudjelovanje: (Array.isArray(editingEvent?.clanSudjelovanje) ? editingEvent.clanSudjelovanje : []).filter(r => selClanovi.includes(r.id)),
+      tip: aktivnostNaziv || kategorijaNaziv || (editingEvent && !editingEvent.aktivnostKategorijaId && !editingEvent.aktivnostId && !katId && !vrstaId ? editingEvent.tip || "" : ""),
     };
-
+    setSaving(true); setFormError("");
     try {
-      await DogadajiAPI.update(orgId, editId, payload);
+      if (editId) await DogadajiAPI.update(orgId, editId, payload);
+      else {
+        await DogadajiAPI.create(orgId, payload);
+        setFilters({ query: "", year: "", month: "", category: "", sort: "newest" });
+        setPage(1);
+      }
       closeModal();
     } catch (e) {
       console.error(e);
-      alert("Spremanje izmjena nije uspjelo.");
-    }
+      setFormError("Spremanje u bazu nije uspjelo. Pokušaj ponovno.");
+    } finally { setSaving(false); }
   };
 
   const uredi = (id) => {
@@ -292,8 +249,8 @@ export default function Dogadaji({ dogadaji, setDogadaji, clanovi, vozila }) {
     setEditId(id);
 
     setNaziv(d.naziv || "");
-    setPocetak(d.pocetak ? new Date(d.pocetak) : null);
-    setKraj(d.kraj ? new Date(d.kraj) : null);
+    setPocetak(eventDate(d.pocetak));
+    setKraj(eventDate(d.kraj));
     setLokacija(d.lokacija || "");
     setKatId(d.aktivnostKategorijaId || "");
     setVrstaId(d.aktivnostId || "");
@@ -302,17 +259,8 @@ export default function Dogadaji({ dogadaji, setDogadaji, clanovi, vozila }) {
     setSelVozila(d.vozila || []);
     setSelOprema(d.oprema || []);
 
-    const idsFromSudj = Array.isArray(d.clanSudjelovanje) ? d.clanSudjelovanje.map((r) => r.id) : [];
-    let idsFromClanovi = [];
-    if (Array.isArray(d.clanovi)) {
-      idsFromClanovi =
-        typeof d.clanovi[0] === "object"
-          ? d.clanovi.map((c) => c?.id).filter(Boolean)
-          : d.clanovi;
-    }
-    const uniq = Array.from(new Set([...(idsFromClanovi || []), ...(idsFromSudj || [])])).filter(Boolean);
-    setSelClanovi(uniq);
-
+    setSelClanovi(memberIds(d));
+    setFormError("");
     setShowForm(true);
     formTopRef.current?.scrollTo?.(0, 0);
   };
@@ -332,7 +280,7 @@ export default function Dogadaji({ dogadaji, setDogadaji, clanovi, vozila }) {
 
   // ESC zatvara modal
   useEffect(() => {
-    if (!showForm) return;
+    if (!showForm || saving) return;
     const onKey = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -341,26 +289,40 @@ export default function Dogadaji({ dogadaji, setDogadaji, clanovi, vozila }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showForm]);
+  }, [showForm, saving]);
 
-  const filtered = useMemo(() => dogadaji || [], [dogadaji]);
+  const allEvents = useMemo(() => Array.isArray(dogadaji) ? dogadaji : [], [dogadaji]);
+  const filterLookups = useMemo(() => ({
+    members: new Map((clanovi || []).map(c => [c.id, [c.ime,c.prezime,c.uloga].filter(Boolean).join(" ")])),
+    vehicles: new Map((vozila || []).map(v => [v.id, [v.tip,v.model,v.registracija].filter(Boolean).join(" ")])),
+    equipment: new Map(opremaList.map(o => [o.id,o.naziv])),
+    categories: katList,
+  }), [clanovi,vozila,opremaList,katList]);
+  const filtered = useMemo(() => filterEvents(allEvents, filters, filterLookups),[allEvents,filters,filterLookups]);
+  const summary = useMemo(() => eventSummary(filtered),[filtered]);
+  const years = useMemo(() => [...new Set(allEvents.map(e => eventDate(e.pocetak)?.getFullYear()).filter(Boolean))]
+    .sort((a,b) => b-a),[allEvents]);
+  const categories = useMemo(() => categoryOptions(allEvents,katList),[allEvents,katList]);
+  const totalPages = Math.max(1,Math.ceil(filtered.length/pageSize));
+  const currentPage = Math.min(page,totalPages);
+  const visible = filtered.slice((currentPage-1)*pageSize,currentPage*pageSize);
+  const hasFilters = !!(filters.query || filters.year || filters.month || filters.category);
+  const updateFilter = (key,value) => {
+    setFilters(prev => ({...prev,[key]:value}));
+    setPage(1); setExpandedId(null);
+  };
+  const clearFilters = () => {
+    setFilters({query:"",year:"",month:"",category:"",sort:"newest"});
+    setPage(1); setExpandedId(null);
+  };
+  const newEvent = () => { resetForm(); setShowForm(true); };
 
   /* === TIME EDITOR === */
   const openTimeEditor = (eventId) => {
-    const ev = (dogadaji || []).find((e) => e.id === eventId);
+    const ev = allEvents.find(e => e.id === eventId);
     if (!ev) return;
-
-    const ids = Array.isArray(ev.clanovi)
-      ? typeof ev.clanovi[0] === "object"
-        ? ev.clanovi.map((c) => c?.id).filter(Boolean)
-        : ev.clanovi.slice()
-      : [];
-
-    const idsWithTimes = Array.isArray(ev.clanSudjelovanje) ? ev.clanSudjelovanje.map((r) => r.id) : [];
-    const selected = Array.from(new Set([...(ids || []), ...(idsWithTimes || [])])).filter(Boolean);
-
     setTimeEditEvent(ev);
-    setTimeEditSelectedIds(selected);
+    setTimeEditSelectedIds(memberIds(ev));
     setShowTimeEditor(true);
   };
   const closeTimeEditor = () => {
@@ -463,93 +425,94 @@ export default function Dogadaji({ dogadaji, setDogadaji, clanovi, vozila }) {
       doc.save(`${(evt.naziv || "dogadaj").replace(/\s+/g, "_")}.pdf`);
       return;
     } catch (e) {
-      alert("PDF fallback nije u ovom koraku dirao – ostaje tvoj postojeći fallback.");
+      alert("Izrada PDF izvještaja nije uspjela. Pokušaj ponovno.");
       console.error(e);
     }
   };
 
   return (
-    <div>
-      <h2>Događaji</h2>
+    <div className="ft-events">
+      <header className="ev-page-header">
+        <div><h2>Događaji</h2><p>Evidencija aktivnosti, sudionika i angažirane opreme</p></div>
+        <button type="button" className="ev-primary" onClick={newEvent}>+ Dodaj događaj</button>
+      </header>
 
-      {(dogadaji || []).length === 0 && (
-        <div className="info">
-          Nema događaja u bazi. Klikni <b>Dodaj događaj</b> za unos prvog.
+      <section className="ev-stats" aria-label="Sažetak prikazanih događaja">
+        <div className="ev-stat"><span className="ev-stat-label">Događaji</span><strong>{summary.events}</strong><span className="ev-stat-hint">{hasFilters ? "U odabranom prikazu" : "Ukupno u evidenciji"}</span></div>
+        <div className="ev-stat"><span className="ev-stat-label">Sudjelovanja članova</span><strong>{summary.members}</strong><span className="ev-stat-hint">Ukupan broj sudjelovanja</span></div>
+        <div className="ev-stat"><span className="ev-stat-label">Trajanje događaja</span><strong className="ev-stat-duration">{durationLabel(summary.minutes)}</strong><span className="ev-stat-hint">Događaji s početkom i krajem</span></div>
+        <div className="ev-stat ev-stat-accent"><span className="ev-stat-label">Sati članova</span><strong className="ev-stat-duration">{durationLabel(summary.memberMinutes)}</strong><span className="ev-stat-hint">Evidentirano vrijeme članova</span></div>
+      </section>
+
+      <section className="ev-panel" aria-label="Popis događaja">
+        <div className="ev-panel-header"><h3>Popis događaja</h3><span>{filtered.length} {hasFilters ? "od " + allEvents.length : ""} zapisa</span></div>
+        <div className="ev-filters">
+          <label className="ev-search"><span>Pretraga</span><input type="search" value={filters.query} onChange={e => updateFilter("query",e.target.value)} placeholder="Naziv, član, lokacija, vozilo…" /></label>
+          <label><span>Godina</span><select value={filters.year} onChange={e => updateFilter("year",e.target.value)}><option value="">Sve godine</option>{years.map(y => <option key={y} value={String(y)}>{y}.</option>)}</select></label>
+          <label><span>Mjesec</span><select value={filters.month} onChange={e => updateFilter("month",e.target.value)}><option value="">Svi mjeseci</option>{Array.from({length:12},(_,i) => <option key={i} value={String(i+1)}>{new Intl.DateTimeFormat("hr-HR",{month:"long"}).format(new Date(2026,i,1))}</option>)}</select></label>
+          <label><span>Kategorija</span><select value={filters.category} onChange={e => updateFilter("category",e.target.value)}><option value="">Sve kategorije</option>{categories.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}</select></label>
+          <label><span>Sortiranje</span><select value={filters.sort} onChange={e => updateFilter("sort",e.target.value)}><option value="newest">Najnoviji prvo</option><option value="oldest">Najstariji prvo</option><option value="name">Naziv A–Ž</option></select></label>
+          {hasFilters && <button className="ev-quiet ev-reset" type="button" onClick={clearFilters}>Očisti filtre</button>}
         </div>
-      )}
 
-      <button type="button" onClick={() => setShowForm(true)}>
-        Dodaj događaj
-      </button>
-
-      <div className="table-wrap" style={{ marginTop: 12 }}>
-        <table>
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Naziv</th>
-              <th>Aktivnost</th>
-              <th>Datum</th>
-              <th>Lokacija</th>
-              <th>Akcije</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((d, i) => (
-              <FragmentRow
-                key={d.id}
-                d={d}
-                i={i}
-                fmt={fmt}
-                expandedId={expandedId}
-                setExpandedId={setExpandedId}
-                uredi={uredi}
-                obrisi={obrisi}
-                openTimeEditor={openTimeEditor}
-                onPrintPDF={generatePdf}
-                clanovi={clanovi}
-                vozila={vozila}
-                oprema={opremaList}
-              />
+        {visible.length > 0 ? <>
+          <div className="ev-list-head ev-row-grid" aria-hidden="true"><span>Događaj</span><span>Aktivnost</span><span>Datum / vrijeme</span><span>Lokacija</span><span>Članovi</span><span>Akcije</span></div>
+          <div className="ev-list">
+            {visible.map(d => (
+              <EventRow key={d.id} d={d} fmt={fmt} expandedId={expandedId} setExpandedId={setExpandedId}
+                uredi={uredi} obrisi={obrisi} openTimeEditor={openTimeEditor} onPrintPDF={generatePdf}
+                clanovi={clanovi} vozila={vozila} oprema={opremaList} categories={katList}/>
             ))}
-            {filtered.length === 0 && <tr><td colSpan={6}>Nema unosa.</td></tr>}
-          </tbody>
-        </table>
-      </div>
+          </div>
+          <div className="ev-pagination">
+            <span>Prikaz {(currentPage-1)*pageSize+1}–{Math.min(currentPage*pageSize,filtered.length)} od {filtered.length}</span>
+            <div className="ev-pagination-controls">
+              <button type="button" className="ev-quiet" disabled={currentPage<=1} onClick={() => {setPage(currentPage-1);setExpandedId(null);}}>‹ Prethodna</button>
+              <span>{currentPage} / {totalPages}</span>
+              <button type="button" className="ev-quiet" disabled={currentPage>=totalPages} onClick={() => {setPage(currentPage+1);setExpandedId(null);}}>Sljedeća ›</button>
+            </div>
+          </div>
+        </> : <div className="ev-empty">
+          <div className="ev-empty-symbol" aria-hidden="true">▤</div>
+          <h4>{hasFilters ? "Nema odgovarajućih događaja" : "Još nema događaja"}</h4>
+          <p>{hasFilters ? "Promijeni kriterije pretrage ili ukloni filtre." : "Dodaj prvi događaj i započni voditi evidenciju aktivnosti društva."}</p>
+          <button type="button" className={hasFilters ? "ev-quiet" : "ev-primary"} onClick={hasFilters ? clearFilters : newEvent}>{hasFilters ? "Očisti filtre" : "+ Dodaj događaj"}</button>
+        </div>}
+      </section>
 
       {/* MODAL: unos/uredi */}
       {showForm && (
-        <div className="modal-overlay" onClick={closeModal}>
+        <div className="modal-overlay ev-overlay" onClick={() => { if (!saving) closeModal(); }}>
           <div
-            className="modal"
+            className="modal ev-modal"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
+            aria-labelledby="ev-form-title"
             ref={formTopRef}
           >
-            <div className="modal-header">
-              <h3 style={{ marginRight: "auto" }}>{editId ? "Uredi događaj" : "Dodaj događaj"}</h3>
-              <div className="pill" style={{ marginLeft: "auto" }}>
-                {pocetak || kraj ? `Trajanje: ${totalMinutes ? mmToHHMM(totalMinutes) : "—"}` : ""}
-              </div>
+            <div className="modal-header ev-modal-header">
+              <div><h3 id="ev-form-title">{editId ? "Uredi događaj" : "Novi događaj"}</h3><p>Osnovni podaci, sudionici i resursi</p></div>
+              {pocetak && kraj && <span className="ev-duration-pill">{durationLabel(totalMinutes)}</span>}
+              <button type="button" className="ev-icon-button" aria-label="Zatvori" disabled={saving} onClick={closeModal}>×</button>
             </div>
 
-            <div className="modal-body modal-scroll">
+            <div className="modal-body modal-scroll ev-modal-body">
               {/* Osnovno */}
-              <section className="card">
-                <div className="card-title">Osnovno</div>
+              <section className="card ev-form-card">
+                <div className="card-title">Osnovni podaci</div>
                 <div className="grid-2">
                   <div className="form-col">
-                    <label>Naziv događaja</label>
-                    <input type="text" value={naziv} onChange={(e) => setNaziv(e.target.value)} />
+                    <label htmlFor="ev-name">Naziv događaja *</label>
+                    <input id="ev-name" autoFocus required placeholder="npr. Redovna vježba" type="text" value={naziv} onChange={(e) => setNaziv(e.target.value)} />
                   </div>
                   <div className="form-col">
-                    <label>Lokacija</label>
-                    <input type="text" value={lokacija} onChange={(e) => setLokacija(e.target.value)} />
+                    <label htmlFor="ev-location">Lokacija</label>
+                    <input id="ev-location" placeholder="Mjesto događaja" type="text" value={lokacija} onChange={(e) => setLokacija(e.target.value)} />
                   </div>
                   <div className="form-col">
-                    <label>Početak</label>
-                    <DatePicker
+                    <label htmlFor="ev-start">Početak</label>
+                    <DatePicker id="ev-start"
                       selected={pocetak}
                       onChange={(d) => setPocetak(d)}
                       showTimeSelect
@@ -562,8 +525,8 @@ export default function Dogadaji({ dogadaji, setDogadaji, clanovi, vozila }) {
                     />
                   </div>
                   <div className="form-col">
-                    <label>Kraj</label>
-                    <DatePicker
+                    <label htmlFor="ev-end">Kraj</label>
+                    <DatePicker id="ev-end"
                       selected={kraj}
                       onChange={(d) => setKraj(d)}
                       showTimeSelect
@@ -580,44 +543,46 @@ export default function Dogadaji({ dogadaji, setDogadaji, clanovi, vozila }) {
               </section>
 
               {/* Aktivnost */}
-              <section className="card">
+              <section className="card ev-form-card">
                 <div className="card-title">Aktivnost</div>
                 <div className="grid-2">
                   <div className="form-col">
-                    <label>Kategorija aktivnosti</label>
-                    <select value={katId} onChange={(e) => { setKatId(e.target.value); setVrstaId(""); }}>
+                    <label htmlFor="ev-category">Kategorija aktivnosti</label>
+                    <select id="ev-category" value={katId} onChange={(e) => { setKatId(e.target.value); setVrstaId(""); }}>
                       <option value="">— Odaberi kategoriju —</option>
+                      {katId && !katList.some(k => k.id===katId) && <option value={katId}>{editingEvent?.aktivnostKategorijaNaziv || "Prethodna kategorija"}</option>}
                       {katList.map((k) => <option key={k.id} value={k.id}>{k.naziv}</option>)}
                     </select>
                   </div>
                   <div className="form-col">
-                    <label>Vrsta</label>
-                    <select value={vrstaId} onChange={(e) => setVrstaId(e.target.value)} disabled={!katId}>
+                    <label htmlFor="ev-type">Vrsta</label>
+                    <select id="ev-type" value={vrstaId} onChange={(e) => setVrstaId(e.target.value)} disabled={!katId}>
                       <option value="">{katId ? "— Odaberi vrstu —" : "Prvo odaberi kategoriju"}</option>
+                      {vrstaId && !vrsteList.some(v => v.id===vrstaId) && <option value={vrstaId}>{editingEvent?.aktivnostNaziv || "Prethodna vrsta"}</option>}
                       {vrsteList.map((v) => <option key={v.id} value={v.id}>{v.naziv}</option>)}
                     </select>
                   </div>
                 </div>
                 <div className="grid-2">
                   <div className="form-col">
-                    <label>Voditelj / Izvjestitelj</label>
-                    <input type="text" value={voditelj} onChange={(e) => setVoditelj(e.target.value)} />
+                    <label htmlFor="ev-lead">Voditelj / izvjestitelj</label>
+                    <input id="ev-lead" type="text" value={voditelj} onChange={(e) => setVoditelj(e.target.value)} />
                   </div>
                   <div className="form-col">
-                    <label>Opis</label>
-                    <textarea value={opis} onChange={(e) => setOpis(e.target.value)} />
+                    <label htmlFor="ev-description">Opis</label>
+                    <textarea id="ev-description" value={opis} onChange={(e) => setOpis(e.target.value)} />
                   </div>
                 </div>
               </section>
 
               {/* Članovi — CHIPS */}
-              <section className="card">
-                <div className="card-title">Članovi koji su bili</div>
+              <section className="card ev-form-card">
+                <div className="card-title ev-selection-title"><span>Sudionici</span><span>{selClanovi.length} odabrano</span></div>
 
                 <div className="form-col">
                   <input
                     className="picker-search"
-                    placeholder="Pretraži članove…"
+                    placeholder="Pretraži članove…" aria-label="Pretraži sudionike"
                     value={qClan}
                     onChange={(e) => setQClan(e.target.value)}
                   />
@@ -653,12 +618,12 @@ export default function Dogadaji({ dogadaji, setDogadaji, clanovi, vozila }) {
               </section>
 
               {/* Vozila — CHIPS */}
-              <section className="card">
-                <div className="card-title">Vozila</div>
+              <section className="card ev-form-card">
+                <div className="card-title ev-selection-title"><span>Vozila</span><span>{selVozila.length} odabrano</span></div>
                 <div className="form-col">
                   <input
                     className="picker-search"
-                    placeholder="Pretraži vozila…"
+                    placeholder="Pretraži vozila…" aria-label="Pretraži vozila"
                     value={qVoz}
                     onChange={(e) => setQVoz(e.target.value)}
                   />
@@ -690,8 +655,8 @@ export default function Dogadaji({ dogadaji, setDogadaji, clanovi, vozila }) {
               </section>
 
               {/* Oprema */}
-              <section className="card" style={{ position: "relative" }}>
-                <div className="card-title">Oprema</div>
+              <section className="card ev-form-card" style={{ position: "relative" }}>
+                <div className="card-title ev-selection-title"><span>Oprema</span><span>{selOprema.length} odabrano</span></div>
 
                 {selOprema.length > 0 && (
                   <div className="chips-grid" style={{ marginBottom: 8 }}>
@@ -715,7 +680,7 @@ export default function Dogadaji({ dogadaji, setDogadaji, clanovi, vozila }) {
                 <div className="form-col">
                   <input
                     className="picker-search"
-                    placeholder="Upiši naziv opreme i Enter…"
+                    placeholder="Upiši naziv opreme i Enter…" aria-label="Pretraži ili dodaj opremu"
                     value={qOpr}
                     onChange={(e) => setQOpr(e.target.value)}
                     onKeyDown={onOpremaSearchKeyDown}
@@ -746,13 +711,10 @@ export default function Dogadaji({ dogadaji, setDogadaji, clanovi, vozila }) {
               </section>
             </div>
 
-            <div className="modal-footer">
-              {editId ? (
-                <button type="button" onClick={spremiDogadaj} disabled={!requiredOk}>Spremi izmjene</button>
-              ) : (
-                <button type="button" onClick={dodajDogadaj} disabled={!requiredOk}>Spremi</button>
-              )}
-              <button type="button" className="btn-secondary" onClick={closeModal}>Odustani</button>
+            {formError && <p className="ev-form-error" role="alert">{formError}</p>}
+            <div className="modal-footer ev-modal-footer">
+              <button type="button" className="ev-quiet" onClick={closeModal} disabled={saving}>Odustani</button>
+              <button type="button" className="ev-primary" onClick={saveEvent} disabled={!requiredOk || saving}>{saving ? "Spremanje…" : editId ? "Spremi izmjene" : "Spremi događaj"}</button>
             </div>
           </div>
         </div>
@@ -772,8 +734,7 @@ export default function Dogadaji({ dogadaji, setDogadaji, clanovi, vozila }) {
               });
               closeTimeEditor();
             } catch (e) {
-              console.error(e);
-              alert("Spremanje vremena nije uspjelo.");
+              throw e;
             }
           }}
           clanovi={clanovi}
@@ -783,278 +744,135 @@ export default function Dogadaji({ dogadaji, setDogadaji, clanovi, vozila }) {
   );
 }
 
-/* ========== Redak ========== */
-function FragmentRow({
-  d, i, fmt, expandedId, setExpandedId, uredi, obrisi, openTimeEditor, onPrintPDF,
-  clanovi, vozila, oprema
+function EventRow({
+  d, fmt, expandedId, setExpandedId, uredi, obrisi, openTimeEditor, onPrintPDF,
+  clanovi, vozila, oprema, categories
 }) {
-  const activityBadge = d.aktivnostNaziv || d.tip || "—";
-  const categorySmall = d.aktivnostKategorijaNaziv || "";
-
-  const clanName = (id) => {
-    const c = (clanovi || []).find((x) => x.id === id);
-    return c ? `${c.ime} ${c.prezime}` : id;
+  const expanded = expandedId === d.id;
+  const activity = d.aktivnostNaziv || d.tip || "Bez vrste";
+  const category = categoryName(d,categories);
+  const start = eventDate(d.pocetak);
+  const duration = eventDuration(d);
+  const members = memberIds(d);
+  const timeMap = new Map((Array.isArray(d.clanSudjelovanje) ? d.clanSudjelovanje : []).map(r => [r.id,r.minutes]));
+  const clanName = id => {
+    const c = (clanovi || []).find(x => x.id === id);
+    return c ? [c.ime,c.prezime].filter(Boolean).join(" ") : "Član nije u evidenciji";
   };
-
-  const totalMemberMinutes = Array.isArray(d.clanSudjelovanje)
-    ? d.clanSudjelovanje.reduce((acc, r) => acc + (Number(r.minutes) || 0), 0)
-    : 0;
-  const mmToHHMM = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
-
+  const vehicleNames = (Array.isArray(d.vozila) ? d.vozila : []).map(id => {
+    const v = (vozila || []).find(x => x.id === id);
+    return v ? [v.model,v.registracija].filter(Boolean).join(" · ") : "Vozilo nije u evidenciji";
+  });
+  const equipmentNames = (Array.isArray(d.oprema) ? d.oprema : []).map(id => (oprema || []).find(o => o.id === id)?.naziv || "Oprema nije u evidenciji");
+  const toggle = () => setExpandedId(expanded ? null : d.id);
   return (
-    <>
-      <tr>
-        <td>{i + 1}</td>
-        <td>{d.naziv}</td>
-        <td>
-          <span className="badge">{activityBadge}</span>
-          {categorySmall && <span style={{ marginLeft: 8, color: "#777", fontSize: 12 }}>({categorySmall})</span>}
-        </td>
-        <td>{d.pocetak ? fmt(d.pocetak) : "—"}</td>
-        <td>{d.lokacija || "—"}</td>
-        <td>
-          <div className="actions" style={{ flexWrap: "wrap" }}>
-            <button className="btn-secondary" type="button" onClick={() => uredi(d.id)}>Uredi</button>
-            <button className="btn-secondary" type="button" onClick={() => setExpandedId(expandedId === d.id ? null : d.id)}>
-              {expandedId === d.id ? "Sakrij" : "Detalji"}
-            </button>
-            <button className="btn-secondary" type="button" onClick={() => openTimeEditor(d.id)} title="Uredi vrijeme članova">
-              Vrijeme članova{totalMemberMinutes ? ` (${mmToHHMM(totalMemberMinutes)})` : ""}
-            </button>
-            <button className="btn-secondary" type="button" onClick={() => onPrintPDF(d)} title="Izvještaj PDF">
-              Izvještaj (PDF)
-            </button>
-            <button className="btn-danger" type="button" onClick={() => obrisi(d.id)}>Obriši</button>
-          </div>
-        </td>
-      </tr>
-
-      {expandedId === d.id && (
-        <tr>
-          <td colSpan={6} className="details-cell">
-            <div className="details-grid">
-              <div>
-                <div className="details-title">Opis</div>
-                <div className="details-text">{d.opis || "—"}</div>
-              </div>
-              <div>
-                <div className="details-title">Voditelj / Izvjestitelj</div>
-                <div className="details-text">{d.voditelj || "—"}</div>
-              </div>
-              <div>
-                <div className="details-title">Vremenski raspon</div>
-                <div className="details-text">
-                  {d.pocetak ? fmt(d.pocetak) : "—"}{d.kraj ? ` → ${fmt(d.kraj)}` : ""}
-                </div>
-              </div>
-
-              <div>
-                <div className="details-title">Članovi</div>
-                <div>
-                  {Array.isArray(d.clanSudjelovanje) && d.clanSudjelovanje.length > 0 ? (
-                    d.clanSudjelovanje.map((r, idx) => (
-                      <span key={idx} className="tag">
-                        {clanName(r.id)} — {formatMinutes(r.minutes)}
-                      </span>
-                    ))
-                  ) : (
-                    (d.clanovi || []).map((idOrObj, idx) => {
-                      const id = typeof idOrObj === "object" ? idOrObj?.id : idOrObj;
-                      return <span key={idx} className="tag">{clanName(id)}</span>;
-                    })
-                  )}
-                  {(!d.clanSudjelovanje || d.clanSudjelovanje.length === 0) &&
-                    (!d.clanovi || d.clanovi.length === 0) && <span>—</span>}
-                </div>
-              </div>
-
-              <div>
-                <div className="details-title">Vozila</div>
-                <div>
-                  {(d.vozila || []).map((id, idx) => {
-                    const v = (vozila || []).find((x) => x.id === id);
-                    const lbl = v ? v.model : id;
-                    return <span key={idx} className="tag">{lbl}</span>;
-                  })}
-                  {(d.vozila || []).length === 0 && <span>—</span>}
-                </div>
-              </div>
-
-              <div>
-                <div className="details-title">Oprema</div>
-                <div>
-                  {(d.oprema || []).map((id, idx) => {
-                    const o = (oprema || []).find((x) => x.id === id);
-                    const lbl = o ? o.naziv : id;
-                    return <span key={idx} className="tag">{lbl}</span>;
-                  })}
-                  {(d.oprema || []).length === 0 && <span>—</span>}
-                </div>
-              </div>
-
-              <div>
-                <div className="details-title">Izvoz</div>
-                <div>
-                  <button className="btn-secondary" type="button" onClick={() => onPrintPDF(d)}>
-                    Izvještaj (PDF)
-                  </button>
-                </div>
-              </div>
-            </div>
-          </td>
-        </tr>
-      )}
-    </>
+    <article className={"ev-event" + (expanded ? " ev-expanded" : "")}>
+      <div className="ev-row-grid ev-row">
+        <div className="ev-event-name"><button type="button" className="ev-title-button" onClick={toggle} aria-expanded={expanded}>{d.naziv || "Događaj bez naziva"}</button>{d.voditelj && <small>{d.voditelj}</small>}</div>
+        <div className="ev-activity"><span className={"ev-activity-badge ev-tone-"+activityTone(d)}>{activity}</span>{category !== activity && <small>{category}</small>}</div>
+        <div className="ev-date">{start ? <><strong>{format(start,"dd.MM.yyyy.")}</strong><small>{format(start,"HH:mm")}{d.kraj ? " · " + durationLabel(duration) : ""}</small></> : <span className="ev-muted">Bez datuma</span>}</div>
+        <div className="ev-location"><span className="ev-mobile-label">Lokacija</span><span>{d.lokacija || "—"}</span></div>
+        <div className="ev-participants"><span className="ev-mobile-label">Članovi</span><strong>{members.length}</strong>{memberMinutes(d)>0 && <small>{durationLabel(memberMinutes(d))}</small>}</div>
+        <div className="ev-row-actions">
+          <button type="button" className="ev-quiet ev-detail-toggle" aria-expanded={expanded} onClick={toggle}>{expanded ? "Sakrij ↑" : "Detalji ↓"}</button>
+          <button type="button" className="ev-quiet" onClick={() => uredi(d.id)}>Uredi</button>
+        </div>
+      </div>
+      {expanded && <div className="ev-details">
+        <div className="ev-details-grid">
+          <section className="ev-detail-card ev-detail-description"><h4>Opis događaja</h4><p>{d.opis || "Nema opisa."}</p></section>
+          <section className="ev-detail-card"><h4>Vremenski raspon</h4><dl><div><dt>Početak</dt><dd>{fmt(d.pocetak)}</dd></div><div><dt>Kraj</dt><dd>{fmt(d.kraj)}</dd></div><div><dt>Voditelj / izvjestitelj</dt><dd>{d.voditelj || "—"}</dd></div></dl></section>
+          <section className="ev-detail-card ev-detail-members"><h4>Sudionici <span>{members.length}</span></h4>{members.length ? <div className="ev-member-tags">{members.map(id => <span className="ev-person-tag" key={id}><span>{clanName(id)}</span>{timeMap.has(id) && <b>{durationLabel(timeMap.get(id))}</b>}</span>)}</div> : <p>Nema odabranih članova.</p>}</section>
+          <section className="ev-detail-card"><h4>Vozila <span>{vehicleNames.length}</span></h4>{vehicleNames.length ? <div className="ev-tags">{vehicleNames.map((name,i) => <span key={i}>{name}</span>)}</div> : <p>Nema odabranih vozila.</p>}</section>
+          <section className="ev-detail-card"><h4>Oprema <span>{equipmentNames.length}</span></h4>{equipmentNames.length ? <div className="ev-tags">{equipmentNames.map((name,i) => <span key={i}>{name}</span>)}</div> : <p>Nema odabrane opreme.</p>}</section>
+        </div>
+        <div className="ev-detail-footer">
+          <button type="button" className="ev-quiet" onClick={() => openTimeEditor(d.id)}>Vrijeme članova</button>
+          <button type="button" className="ev-quiet" onClick={() => onPrintPDF(d)}>Izvještaj (PDF)</button>
+          <button type="button" className="ev-delete" onClick={() => obrisi(d.id)}>Obriši događaj</button>
+        </div>
+      </div>}
+    </article>
   );
 }
 
-/* ========== TimeEditor (samo odabrani) ========== */
+/* TimeEditor: unos ostaje tekst dok korisnik ne završi vrijednost. */
 function TimeEditor({ event, selectedIds, onClose, onSave, clanovi }) {
   const [query, setQuery] = useState("");
-
-  const allowSet = useMemo(() => new Set(selectedIds || []), [selectedIds]);
-
-  const initialMap = useMemo(() => {
-    const init = {};
-    if (Array.isArray(event?.clanSudjelovanje) && event.clanSudjelovanje.length) {
-      event.clanSudjelovanje.forEach((r) => (init[r.id] = Number(r.minutes) || 0));
-    } else {
-      (selectedIds || []).forEach((id) => (init[id] = 0));
-    }
-    return init;
-  }, [event, selectedIds]);
-
-  const [mapMM, setMapMM] = useState(initialMap);
-  useEffect(() => setMapMM(initialMap), [initialMap]);
-
-  const list = useMemo(() => {
-    return (clanovi || [])
-      .filter((c) => allowSet.has(c.id))
-      .filter(
-        (c) =>
-          (c.ime + " " + c.prezime).toLowerCase().includes((query || "").toLowerCase()) ||
-          (c.uloga || "").toLowerCase().includes((query || "").toLowerCase())
-      )
-      .sort((a, b) => (a.prezime || "").localeCompare(b.prezime || "", "hr"));
-  }, [clanovi, allowSet, query]);
-
-  const mmToHHMM = (m) => `${Math.floor((Number(m) || 0) / 60)}:${String((Number(m) || 0) % 60).padStart(2, "0")}`;
-  const hhmmToMM = (str) => {
-    if (!str) return 0;
-    const p = String(str).split(":");
-    if (p.length === 2) {
-      const h = Number(p[0]) || 0;
-      const m = Number(p[1]) || 0;
-      return Math.max(0, h * 60 + m);
-    }
-    return Math.max(0, Number(str) || 0);
+  const [busy, setBusy] = useState(false);
+  const [error,setError] = useState("");
+  const initial = useMemo(() => {
+    const recorded = new Map((Array.isArray(event?.clanSudjelovanje) ? event.clanSudjelovanje : []).map(r => [r.id,Number(r.minutes)||0]));
+    return Object.fromEntries((selectedIds || []).map(id => [id, recorded.get(id) > 0 ? formatMinutes(recorded.get(id)) : ""]));
+  }, [event,selectedIds]);
+  const [values,setValues] = useState(initial);
+  useEffect(() => setValues(initial),[initial]);
+  useEffect(() => {
+    if (busy) return;
+    const escape = e => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown",escape);
+    return () => window.removeEventListener("keydown",escape);
+  },[busy,onClose]);
+  const list = useMemo(() => (selectedIds || []).map(id => (clanovi || []).find(c => c.id===id) || {id,ime:"Član nije u evidenciji",prezime:"",uloga:""})
+    .filter(c => foldText([c.ime,c.prezime,c.uloga].join(" ")).includes(foldText(query)))
+    .sort((a,b) => String(a.prezime || "").localeCompare(String(b.prezime || ""),"hr")), [selectedIds,clanovi,query]);
+  const totalEvt = eventDuration(event || {});
+  const totalMembers = Object.values(values).reduce((sum,value) => sum+(parseMemberTime(value) ?? 0),0);
+  const change = (id,val) => {setValues(prev => ({...prev,[id]:val}));setError("");};
+  const setForVisible = () => {
+    setValues(prev => ({...prev,...Object.fromEntries(list.map(c => [c.id,formatMinutes(totalEvt)]))}));
+    setError("");
   };
-
-  const totalEvt = useMemo(() => {
-    if (!event?.pocetak || !event?.kraj) return 0;
-    try {
-      return Math.max(0, differenceInMinutes(new Date(event.kraj), new Date(event.pocetak)));
-    } catch {
-      return 0;
+  const submit = async () => {
+    const invalid = Object.entries(values).find(([,v]) => parseMemberTime(v) === null);
+    if (invalid) {
+      setError("Vrijeme upiši kao sate i minute (npr. 1:30) ili kao broj minuta (npr. 90).");
+      return;
     }
-  }, [event]);
-
+    const arr = (selectedIds || []).map(id => ({id,minutes:parseMemberTime(values[id]) ?? 0})).filter(r => r.minutes>0);
+    setBusy(true);setError("");
+    try { await onSave({...event,clanSudjelovanje:arr,clanovi:[...(selectedIds || [])]}); }
+    catch (err) { console.error(err);setError("Spremanje vremena nije uspjelo. Pokušaj ponovno."); }
+    finally { setBusy(false); }
+  };
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal modal-wide" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-        <div className="modal-header">
-          <h3 style={{ marginRight: "auto" }}>
-            Vrijeme članova — {event?.naziv || "Događaj"}
-          </h3>
-          <div className="pill">Trajanje događaja: {totalEvt ? mmToHHMM(totalEvt) : "—"}</div>
+    <div className="modal-overlay ev-overlay" onClick={() => {if(!busy) onClose();}}>
+      <div className="modal ev-modal ev-time-modal" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="ev-time-title">
+        <div className="modal-header ev-modal-header">
+          <div><h3 id="ev-time-title">Vrijeme članova</h3><p>{event?.naziv || "Događaj"}</p></div>
+          <button type="button" className="ev-icon-button" aria-label="Zatvori" disabled={busy} onClick={onClose}>×</button>
         </div>
-
-        <div className="modal-body modal-scroll">
-          <div className="toolbar" style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <input
-              className="picker-search"
-              placeholder="Pretraži članove…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              style={{ flex: "1 1 auto" }}
-            />
-            {totalEvt > 0 && list.length > 0 && (
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => {
-                  const copy = { ...mapMM };
-                  list.forEach((c) => { copy[c.id] = totalEvt; });
-                  setMapMM(copy);
-                }}
-              >
-                Svim prikazanim: {mmToHHMM(totalEvt)}
-              </button>
-            )}
+        <div className="modal-body modal-scroll ev-modal-body">
+          <div className="ev-time-summary">
+            <div><span>Trajanje događaja</span><strong>{durationLabel(totalEvt)}</strong></div>
+            <div><span>Ukupno vrijeme članova</span><strong>{durationLabel(totalMembers)}</strong></div>
           </div>
-
-          {(selectedIds || []).length === 0 && (
-            <div className="info" style={{ marginTop: 10 }}>
-              Nema odabranih članova u događaju. Dodaj članove pa ponovno uredi vrijeme.
-            </div>
-          )}
-
-          <div className="member-grid" style={{ marginTop: 10 }}>
-            {list.map((c) => {
-              const val = Number(mapMM[c.id]) || 0;
-              return (
-                <div key={c.id} className={`member-row ${val > 0 ? "is-selected" : ""}`}>
-                  <div className="member-label">
-                    {c.ime} {c.prezime}{c.uloga ? ` (${c.uloga})` : ""}
-                  </div>
-                  <div className="time-edit">
-                    <input
-                      type="text"
-                      className="time-input"
-                      placeholder="hh:mm ili minute"
-                      value={val ? mmToHHMM(val) : ""}
-                      onChange={(e) => setMapMM((p) => ({ ...p, [c.id]: hhmmToMM(e.target.value) }))}
-                    />
-                    <button
-                      type="button"
-                      className="btn-secondary small"
-                      onClick={() => setMapMM((p) => ({ ...p, [c.id]: totalEvt }))}
-                      disabled={!totalEvt}
-                    >
-                      = trajanje
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-secondary small"
-                      onClick={() => setMapMM((p) => ({ ...p, [c.id]: 0 }))}
-                    >
-                      0:00
-                    </button>
-                  </div>
+          <div className="ev-time-toolbar">
+            <input type="search" aria-label="Pretraži članove" placeholder="Pretraži članove…" value={query} onChange={e => setQuery(e.target.value)}/>
+            {totalEvt > 0 && list.length > 0 && <button type="button" className="ev-quiet" onClick={setForVisible} disabled={busy}>Svim prikazanima: {formatMinutes(totalEvt)}</button>}
+          </div>
+          <p className="ev-time-hint">Upiši vrijeme kao 1:30 ili 90 minuta.</p>
+          <div className="ev-time-members">
+            {list.map(c => {
+              const raw = values[c.id] ?? "", invalid = parseMemberTime(raw) === null;
+              return <div className="ev-time-row" key={c.id}>
+                <div><strong>{c.ime} {c.prezime}</strong>{c.uloga && <small>{c.uloga}</small>}</div>
+                <div className="ev-time-actions">
+                  <input aria-label={"Vrijeme: "+c.ime+" "+c.prezime} aria-invalid={invalid} value={raw}
+                    placeholder="0:00" disabled={busy} onChange={e => change(c.id,e.target.value)}
+                    onBlur={() => { const val=parseMemberTime(raw); if(val!==null && raw.trim()) change(c.id,formatMinutes(val)); }}/>
+                  <button type="button" className="ev-quiet" disabled={busy || !totalEvt} onClick={() => change(c.id,formatMinutes(totalEvt))}>= Trajanje</button>
+                  <button type="button" className="ev-quiet" disabled={busy} onClick={() => change(c.id,"")}>0:00</button>
                 </div>
-              );
+              </div>;
             })}
-            {list.length === 0 && (selectedIds || []).length > 0 && (
-              <div className="picker-empty">Nema rezultata za traženi pojam.</div>
-            )}
+            {!list.length && <div className="ev-time-empty">{selectedIds?.length ? "Nema članova koji odgovaraju pretrazi." : "Nema odabranih članova. Uredi događaj i dodaj sudionike."}</div>}
           </div>
         </div>
-
-        <div className="modal-footer">
-          <button
-            type="button"
-            onClick={() => {
-              const arr = Object.entries(mapMM)
-                .filter(([, mm]) => (Number(mm) || 0) > 0)
-                .map(([id, mm]) => ({ id, minutes: Number(mm) }));
-
-              const legacyIds = Array.from(new Set([...(selectedIds || []), ...arr.map((r) => r.id)]));
-              onSave({ ...event, clanSudjelovanje: arr, clanovi: legacyIds });
-            }}
-          >
-            Spremi
-          </button>
-          <button type="button" className="btn-secondary" onClick={onClose}>Zatvori</button>
+        {error && <p className="ev-form-error" role="alert">{error}</p>}
+        <div className="modal-footer ev-modal-footer">
+          <button type="button" className="ev-quiet" disabled={busy} onClick={onClose}>Odustani</button>
+          <button type="button" className="ev-primary" disabled={busy || !selectedIds?.length} onClick={submit}>{busy ? "Spremanje…" : "Spremi vremena"}</button>
         </div>
       </div>
     </div>
