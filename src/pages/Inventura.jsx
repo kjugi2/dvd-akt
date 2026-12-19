@@ -1,5 +1,9 @@
 // FireTrack – interaktivni pregled Inventura (prototip bez Firestore upisa)
 import { useEffect, useMemo, useState } from "react";
+import { doc, getDoc } from "firebase/firestore";
+import { db } from "../lib/firebase";
+import useActiveOrg from "../hooks/useActiveOrg";
+import InventuraIzvjestaji, { printAssetList } from "./InventuraIzvjestaji";
 
 const KATEGORIJE = [
   "Armature", "Cijevi", "Agregati", "Motorne pile", "Pjenilo",
@@ -106,7 +110,22 @@ function InventoryModal({ title, onClose, children }) {
   );
 }
 
-export default function Inventura({ vozila = [] }) {
+export default function Inventura({ vozila = [], clanovi = [] }) {
+  const { orgId } = useActiveOrg();
+  const [orgInfo, setOrgInfo] = useState(null);
+  const [tab, setTab] = useState("assets");
+  useEffect(() => {
+    let alive = true;
+    if (orgId) {
+      getDoc(doc(db, "orgs", orgId)).then((snap) => {
+        if (alive) setOrgInfo({ id: orgId, name: snap.data()?.name || orgId });
+      }).catch(() => {
+        if (alive) setOrgInfo({ id: orgId, name: orgId });
+      });
+    }
+    return () => { alive = false; };
+  }, [orgId]);
+  const orgName = orgInfo && orgInfo.id === orgId ? orgInfo.name : orgId || "Vatrogasno društvo";
   const [items, setItems] = useState(DEMO);
   // Zadržavanje zadnjeg dodijeljenog rednog broja sprječava ponovnu
   // upotrebu broja nakon brisanja stavke u probnom prikazu.
@@ -210,6 +229,14 @@ export default function Inventura({ vozila = [] }) {
       setDetailId(null);
     }
   }
+  function exportListPdf() {
+    const scope = [
+      location ? (location.startsWith("vehicle:") ? vehicleName(location.slice(8)) : location) : "Sve lokacije",
+      category || "Sve kategorije",
+      condition, status, query ? "Pretraga: " + query : "",
+    ].filter(Boolean).join(" · ");
+    printAssetList({ rows: filtered, orgName, scope, locationName });
+  }
   function exportCSV() {
     const csv = [FIELDS.map(([, title]) => csvCell(title)).join(";"), ...filtered.map((item) => FIELDS.map(([key]) => csvCell(key === "voziloId" ? (item.lokacija === "Vozila" ? vehicleName(item.voziloId) : "") : item[key])).join(";"))].join("\r\n");
     const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" }));
@@ -231,12 +258,17 @@ export default function Inventura({ vozila = [] }) {
       <style>{STYLES}</style>
       <header className="inv-heading">
         <div><h2>Inventura</h2><p>Popis i evidencija imovine vatrogasnog društva</p></div>
-        <div className="inv-actions">
+        {tab === "assets" && <div className="inv-actions">
+          <button type="button" className="btn-secondary" onClick={exportListPdf} disabled={!filtered.length}>Ispis / PDF popisa</button>
           <button type="button" className="btn-secondary" onClick={exportCSV}>Izvoz CSV</button>
           <button type="button" onClick={() => openForm()}>+ Dodaj opremu</button>
-        </div>
+        </div>}
       </header>
-      <div className="inv-notice"><strong>Probni prikaz</strong> — imovina je izmišljena, a vozila se učitavaju iz evidencije aktivnog DVD-a. Promjene imovine ne spremaju se u Firebase i nestaju nakon osvježavanja stranice.</div>
+      <div className="inv-notice"><strong>Probni prikaz</strong> — imovina je izmišljena, a vozila i članovi komisije učitavaju se iz evidencije aktivnog DVD-a. Promjene imovine i zapisnici ne spremaju se u Firebase i nestaju nakon osvježavanja ili napuštanja ove stranice.</div>
+      <nav className="inv-tabs" aria-label="Inventura">
+        {[["assets", "Popis imovine"], ["count", "Provođenje inventure"], ["archive", "Arhiva inventura"]].map(([key, label]) => <button key={key} type="button" className={"inv-tab" + (tab === key ? " inv-active" : "")} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
+      </nav>
+      {tab === "assets" && <>
       <div className="inv-stats">
         {stats.map((s) => <div key={s.label} className={`inv-stat inv-${s.tone}`}><span>{s.label}</span><strong>{s.count}</strong></div>)}
       </div>
@@ -285,6 +317,8 @@ export default function Inventura({ vozila = [] }) {
           </table>
         </div>
       </div>
+      </>}
+      <InventuraIzvjestaji tab={tab} onTab={setTab} items={items} categories={KATEGORIJE} locations={LOKACIJE} vehicles={vehicles} locationName={locationName} orgName={orgName} clanovi={clanovi}/>
       {detail && <InventoryModal title={detail.naziv} onClose={() => setDetailId(null)}>
         <div className="inv-dialog-body">
           <div className="inv-detail-summary"><span className="inv-id">{fmt(detail.inv)}</span><StatusBadge value={detail.stanje}/><span className="inv-status">{detail.status}</span></div>
@@ -351,6 +385,9 @@ const STYLES = `
 .inv-heading p { color: #666; font-size: 14px; margin: 0; }
 .inv-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .inv-notice { margin: 16px 0; background: #f7f7f7; border: 1px solid #e6e6e6; border-left: 3px solid #777; padding: 11px 14px; border-radius: 6px; font-size: 13px; color: #555; }
+.inv-tabs { display: flex; flex-wrap: wrap; gap: 7px; padding-bottom: 12px; margin-bottom: 16px; border-bottom: 1px solid #e5e5e5; }
+.inv-page button.inv-tab { background: #f3f3f3 !important; color: #444 !important; border: 1px solid #ddd; }
+.inv-page button.inv-tab.inv-active { background: #555 !important; color: #fff !important; border-color: #555; }
 .inv-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 24px; }
 .inv-stat { padding: 14px 16px; border-radius: 8px; border: 1px solid rgba(0,0,0,.06); display: grid; gap: 8px; }
 .inv-stat span { font-size: 13px; font-weight: 600; }
