@@ -28,5 +28,9 @@ export default function AuthGate({ children }) {
     return <Navigate to="/prijava" replace state={{ from: loc.pathname }} />;
   }
 
+  if (user.uid !== import.meta.env.VITE_SUPERADMIN_UID && !user.emailVerified) {
+    return <Navigate to="/prijava" replace state={{ message: "Potvrdi svoju e-mail adresu. Prijavi se za slanje poveznice za potvrdu." }} />;
+  }
+
   return children;
 }
