@@ -1,7 +1,7 @@
 // Firestore: imovina je živi popis, inventure su zasebne povijesne snimke.
 // Funkcija prima db i uid kako bi isti kod radio u aplikaciji i Emulatoru.
 import {
-  collection, doc, getDocsFromServer, onSnapshot, query, where,
+  collection, doc, getDocFromServer, getDocsFromServer, onSnapshot, query, where,
   runTransaction, serverTimestamp, setDoc,
 } from "firebase/firestore";
 
@@ -44,17 +44,34 @@ export async function saveAsset(db, orgId, uid, data) {
   const prefix = INV_PREFIX[data.kategorija];
   if (!prefix) throw new Error("Odaberi kategoriju.");
   const counterRef = doc(orgCollection(db, orgId, "inventarBrojaci"), prefix);
-  return runTransaction(db, async (tx) => {
-    const counter = await tx.get(counterRef);
-    const sequence = (counter.exists() ? counter.data().sequence : 0) + 1;
-    const inv = prefix + String(sequence).padStart(3, "0");
-    const ref = doc(orgCollection(db, orgId, "inventar"), inv);
-    const existing = await tx.get(ref);
-    if (existing.exists()) throw new Error("Inventarski broj već postoji; provjeri brojač.");
-    tx.set(ref, { ...values, inv, prefix, sequence, ...created(uid) });
-    tx.set(counterRef, { sequence, lastAssetId: inv, updatedAt: serverTimestamp() });
-    return inv;
-  });
+  // Dva korisnika mogu pokušati dodijeliti isti sljedeći broj. Emulator
+  // ponekad takav konflikt vrati kao PERMISSION_DENIED umjesto ABORTED.
+  // Pokušavamo ponovno SAMO ako svježe čitanje potvrdi da je drugi
+  // upis zaista pomaknuo brojač. Pravila ostaju potpuno ista.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    let attemptedSequence;
+    try {
+      return await runTransaction(db, async (tx) => {
+        const counter = await tx.get(counterRef);
+        const sequence = (counter.exists() ? counter.data().sequence : 0) + 1;
+        attemptedSequence = sequence;
+        const inv = prefix + String(sequence).padStart(3, "0");
+        const ref = doc(orgCollection(db, orgId, "inventar"), inv);
+        // Pravila zahtijevaju da stavka još ne postoji i da se brojač
+        // i pripadajuća nova stavka upišu zajedno.
+        tx.set(ref, { ...values, inv, prefix, sequence, ...created(uid) });
+        tx.set(counterRef, { sequence, lastAssetId: inv, updatedAt: serverTimestamp() });
+        return inv;
+      });
+    } catch (error) {
+      if (error.code !== "permission-denied" || !attemptedSequence || attempt === 4) throw error;
+      let latest;
+      try { latest = await getDocFromServer(counterRef); }
+      catch { throw error; }
+      if (!latest.exists() || latest.data().sequence < attemptedSequence) throw error;
+      // Broj je dodijeljen drugom korisniku; nova transakcija čita novi broj.
+    }
+  }
 }
 
 // Svako spremanje radne inventure stvara nepromjenjiv skup manjih dokumenata.
