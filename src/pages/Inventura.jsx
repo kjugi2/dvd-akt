@@ -1,31 +1,16 @@
-// FireTrack – interaktivni pregled Inventura (prototip bez Firestore upisa)
+// FireTrack – inventar društva u Firestoreu
 import { useEffect, useMemo, useState } from "react";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import useActiveOrg from "../hooks/useActiveOrg";
-import InventuraIzvjestaji, { printAssetList, usePreviewState } from "./InventuraIzvjestaji";
+import InventuraIzvjestaji, { printAssetList } from "./InventuraIzvjestaji";
+import { INV_PREFIX, observeAssets, observeCounters, saveAsset } from "../services/inventar";
 
 const KATEGORIJE = [
   "Armature", "Cijevi", "Agregati", "Motorne pile", "Pjenilo",
   "Gorivo i mazivo", "Osobna zaštitna oprema", "Ostala oprema",
   "Informatička oprema", "Baterije i punjači", "Alati",
 ];
-const INV_PREFIX = {
-  "Armature": "A", "Cijevi": "C", "Agregati": "AG", "Motorne pile": "MP",
-  "Pjenilo": "P", "Gorivo i mazivo": "GM", "Osobna zaštitna oprema": "OZO",
-  "Ostala oprema": "OO", "Informatička oprema": "IO", "Baterije i punjači": "BP",
-  "Alati": "AL",
-};
-
-function initialNumberCounters(items) {
-  return Object.fromEntries(Object.values(INV_PREFIX).map((prefix) => [
-    prefix,
-    items.reduce((highest, item) => {
-      const suffix = String(item.inv || "").startsWith(prefix) ? String(item.inv).slice(prefix.length) : "";
-      return /^\d+$/.test(suffix) ? Math.max(highest, Number(suffix)) : highest;
-    }, 0),
-  ]));
-}
 function nextInventoryNumber(category, counters) {
   const prefix = INV_PREFIX[category];
   return prefix ? prefix + String((counters[prefix] || 0) + 1).padStart(3, "0") : "";
@@ -49,17 +34,6 @@ const EMPTY = {
   cijena: "", nacinNabave: "", stanje: "Nije pregledano", status: "Na skladištu",
   zaduzenaOsoba: "", zadnjaInventura: "", napomena: "",
 };
-const DEMO = [
-  { id: "1", inv: "AL001", naziv: "Hidraulični razupirač", kategorija: "Alati", proizvodac: "Holmatro", kolicina: 1, lokacija: "Skladište", podlokacija: "Regal 1", stanje: "Ispravno", status: "Na skladištu" },
-  { id: "2", inv: "C001", naziv: "Tlačna cijev C52 15 m", kategorija: "Cijevi", kolicina: 8, lokacija: "Skladište", podlokacija: "Regal 2", stanje: "Ispravno", status: "Na skladištu" },
-  { id: "3", inv: "OZO001", naziv: "Izolacijski aparat", kategorija: "Osobna zaštitna oprema", proizvodac: "Dräger", kolicina: 1, lokacija: "Spremište", podlokacija: "Ormar 1", stanje: "Za servis", status: "Na skladištu" },
-  { id: "4", inv: "MP001", naziv: "Motorna pila", kategorija: "Motorne pile", kolicina: 1, lokacija: "Skladište", stanje: "Neispravno", status: "Izvan uporabe" },
-  { id: "5", inv: "OZO002", naziv: "Vatrogasna kaciga", kategorija: "Osobna zaštitna oprema", kolicina: 5, lokacija: "Spremište", podlokacija: "Polica 2", stanje: "Ispravno", status: "Na skladištu" },
-  { id: "6", inv: "A001", naziv: "Turbo mlaznica C52", kategorija: "Armature", kolicina: 2, lokacija: "Skladište", stanje: "Ispravno", status: "Na skladištu" },
-  { id: "7", inv: "OO001", naziv: "Ručna radiostanica", kategorija: "Ostala oprema", kolicina: 3, lokacija: "Spremište", stanje: "Ispravno", status: "Na skladištu" },
-  { id: "8", inv: "OO002", naziv: "Radni stol", kategorija: "Ostala oprema", kolicina: 1, lokacija: "Ured", stanje: "Nije pregledano", status: "U uporabi" },
-].map((item) => ({ ...EMPTY, ...item }));
-
 const FIELDS = [
   ["inv", "Inventarski broj"], ["naziv", "Naziv opreme"], ["kategorija", "Kategorija"],
   ["proizvodac", "Proizvođač"], ["model", "Model / tip"], ["serijski", "Serijski broj"],
@@ -111,11 +85,11 @@ function InventoryModal({ title, onClose, children }) {
 }
 
 export default function Inventura(props) {
-  const { orgId, loading } = useActiveOrg();
+  const { orgId, user, role, loading } = useActiveOrg();
   if (loading || !orgId) return <p>Učitavanje evidencije DVD-a...</p>;
-  return <InventuraWorkspace key={orgId} {...props} orgId={orgId}/>;
+  return <InventuraWorkspace key={orgId + ":" + user?.uid} {...props} orgId={orgId} uid={user?.uid} canAdmin={role === "admin" || role === "superadmin"}/>;
 }
-function InventuraWorkspace({ orgId, vozila = [], clanovi = [] }) {
+function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] }) {
   const [orgInfo, setOrgInfo] = useState(null);
   const [tab, setTab] = useState("assets");
   useEffect(() => {
@@ -130,14 +104,19 @@ function InventuraWorkspace({ orgId, vozila = [], clanovi = [] }) {
     return () => { alive = false; };
   }, [orgId]);
   const orgName = orgInfo && orgInfo.id === orgId ? orgInfo.name : orgId || "Vatrogasno društvo";
-  const [items, setItems] = usePreviewState(orgId, "items", DEMO);
-  // Zadržavanje zadnjeg dodijeljenog rednog broja sprječava ponovnu
-  // upotrebu broja nakon brisanja stavke u probnom prikazu.
-  const [numberCounters, setNumberCounters] = usePreviewState(orgId, "numberCounters", () => initialNumberCounters(items));
-  const effectiveCounters = useMemo(() => {
-    const current = initialNumberCounters(items);
-    return Object.fromEntries(Object.keys(current).map((prefix) => [prefix, Math.max(current[prefix], numberCounters[prefix] || 0)]));
-  }, [items, numberCounters]);
+  const [items, setItems] = useState([]);
+  const [effectiveCounters, setNumberCounters] = useState({});
+  const [itemsReady, setItemsReady] = useState(false);
+  const [countersReady, setCountersReady] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const fail = (err) => setLoadError("Čitanje inventara nije uspjelo: " + err.message);
+    const stopItems = observeAssets(db, orgId, (data) => { setItems(data.map((r) => ({ ...EMPTY, ...r }))); setItemsReady(true); }, fail);
+    const stopCounters = observeCounters(db, orgId, (data) => { setNumberCounters(data); setCountersReady(true); }, fail);
+    return () => { stopItems(); stopCounters(); };
+  }, [orgId]);
+  const ready = itemsReady && countersReady && !loadError;
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [location, setLocation] = useState("");
@@ -191,11 +170,12 @@ function InventuraWorkspace({ orgId, vozila = [], clanovi = [] }) {
     setQuery(""); setCategory(""); setLocation(""); setCondition(""); setStatus("");
   }
   function openForm(item = null) {
+    if (!ready || busy) return;
     setError("");
     setDetailId(null);
     setDraft(item ? { ...item } : { ...EMPTY });
   }
-  function closeForm() { setError(""); setDraft(null); }
+  function closeForm() { if (busy) return; setError(""); setDraft(null); }
   function change(key, value) {
     setDraft((old) => ({
       ...old, [key]: value,
@@ -204,8 +184,9 @@ function InventuraWorkspace({ orgId, vozila = [], clanovi = [] }) {
     }));
     setError("");
   }
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault();
+    if (busy || !ready) return;
     const data = Object.fromEntries(Object.entries(draft).map(([key, value]) => [key, typeof value === "string" ? value.trim() : value]));
     if (!data.naziv || !KATEGORIJE.includes(data.kategorija) || !LOKACIJE.includes(data.lokacija)) return setError("Unesi naziv i odaberi kategoriju i lokaciju.");
     if (data.lokacija === "Vozila" && !vehicles.some((v) => v.id === data.voziloId)) return setError("Odaberi vozilo iz evidencije svojeg DVD-a.");
@@ -214,28 +195,27 @@ function InventuraWorkspace({ orgId, vozila = [], clanovi = [] }) {
     data.kolicina = Number(data.kolicina);
     if (["kom", "par", "komplet"].includes(data.jedinica) && !Number.isInteger(data.kolicina)) return setError("Za komade, parove i komplete upiši cijeli broj.");
     if (data.serijski && (data.kolicina !== 1 || data.jedinica !== "kom")) return setError("Oprema sa serijskim brojem evidentira se kao jedan komad.");
-    const needsNumber = !data.id || !data.inv;
-    if (needsNumber) data.inv = nextInventoryNumber(data.kategorija, effectiveCounters);
-    if (!data.inv || items.some((item) => item.id !== data.id && normalize(item.inv) === normalize(data.inv))) return setError("Inventarski broj nije dostupan.");
-
     if (data.cijena !== "") {
       data.cijena = Number(data.cijena);
       if (!Number.isFinite(data.cijena) || data.cijena < 0) return setError("Nabavna cijena mora biti nenegativan broj.");
     }
-    if (needsNumber) {
-      const prefix = INV_PREFIX[data.kategorija];
-      const allocated = Number(data.inv.slice(prefix.length));
-      setNumberCounters((old) => ({ ...old, [prefix]: Math.max(old[prefix] || 0, allocated) }));
-    }
-    if (data.id) setItems((old) => old.map((item) => item.id === data.id ? data : item));
-    else setItems((old) => [...old, { ...data, id: crypto.randomUUID() }]);
-    closeForm();
+    setBusy(true);
+    try {
+      await saveAsset(db, orgId, uid, data);
+      setError(""); setDraft(null);
+    } catch (err) {
+      setError("Spremanje nije uspjelo: " + err.message);
+    } finally { setBusy(false); }
   }
-  function remove(item) {
-    if (window.confirm(`Obrisati probnu stavku „${item.naziv}“?`)) {
-      setItems((old) => old.filter((x) => x.id !== item.id));
+  async function remove(item) {
+    if (busy || item.status === "Rashodovano" || !ready) return;
+    if (!window.confirm(`Rashodovati stavku „${item.naziv}“? Inventarski broj i povijest ostaju sačuvani.`)) return;
+    setBusy(true); setError("");
+    try {
+      await saveAsset(db, orgId, uid, { ...item, status: "Rashodovano" });
       setDetailId(null);
-    }
+    } catch (err) { setError("Rashodovanje nije uspjelo: " + err.message); }
+    finally { setBusy(false); }
   }
   function exportListPdf() {
     const scope = [
@@ -249,7 +229,7 @@ function InventuraWorkspace({ orgId, vozila = [], clanovi = [] }) {
     const csv = [FIELDS.map(([, title]) => csvCell(title)).join(";"), ...filtered.map((item) => FIELDS.map(([key]) => csvCell(key === "voziloId" ? (item.lokacija === "Vozila" ? vehicleName(item.voziloId) : "") : item[key])).join(";"))].join("\r\n");
     const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" }));
     const link = document.createElement("a");
-    link.href = url; link.download = "FireTrack-inventura-proba.csv"; link.click();
+    link.href = url; link.download = "FireTrack-inventar.csv"; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   const selectFilter = (value, setter, placeholder, options) => (
@@ -267,17 +247,18 @@ function InventuraWorkspace({ orgId, vozila = [], clanovi = [] }) {
       <header className="inv-heading">
         <div><h2>Inventura</h2><p>Popis i evidencija imovine vatrogasnog društva</p></div>
         {tab === "assets" && <div className="inv-actions">
-          <button type="button" className="btn-secondary" onClick={() => setTab("count")}>Nova inventura / zaključavanje</button>
+          <button type="button" className="btn-secondary" disabled={!ready} onClick={() => setTab("count")}>Nova inventura / zaključavanje</button>
           <button type="button" className="btn-secondary" onClick={exportListPdf} disabled={!filtered.length}>Ispis / PDF popisa</button>
-          <button type="button" className="btn-secondary" onClick={exportCSV}>Izvoz CSV</button>
-          <button type="button" onClick={() => openForm()}>+ Dodaj opremu</button>
+          <button type="button" className="btn-secondary" disabled={!ready || !filtered.length} onClick={exportCSV}>Izvoz CSV</button>
+          <button type="button" disabled={!ready || busy} onClick={() => openForm()}>+ Dodaj opremu</button>
         </div>}
       </header>
-      <div className="inv-notice"><strong>Probni prikaz</strong> — imovina je izmišljena, a vozila i članovi komisije učitavaju se iz evidencije aktivnog DVD-a. Probni unosi i zapisnici čuvaju se lokalno u ovom pregledniku, odvojeno po DVD-u. Nisu sinkronizirani u Firebase i nisu namijenjeni službenom popisu.</div>
+      {loadError ? <div className="inv-error" role="alert">{loadError} Osvježi stranicu za ponovni pokušaj.</div> :
+        !ready ? <div className="inv-notice">Učitavanje inventara iz baze…</div> : null}
       <nav className="inv-tabs" aria-label="Inventura">
         {[["assets", "Popis imovine"], ["count", "Provođenje inventure"], ["archive", "Arhiva inventura"]].map(([key, label]) => <button key={key} type="button" className={"inv-tab" + (tab === key ? " inv-active" : "")} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
       </nav>
-      {tab === "assets" && <>
+      {tab === "assets" && ready && <>
       <div className="inv-stats">
         {stats.map((s) => <div key={s.label} className={`inv-stat inv-${s.tone}`}><span>{s.label}</span><strong>{s.count}</strong></div>)}
       </div>
@@ -327,7 +308,7 @@ function InventuraWorkspace({ orgId, vozila = [], clanovi = [] }) {
         </div>
       </div>
       </>}
-      <InventuraIzvjestaji orgId={orgId} tab={tab} onTab={setTab} items={items} categories={KATEGORIJE} locations={LOKACIJE} vehicles={vehicles} locationName={locationName} orgName={orgName} clanovi={clanovi}/>
+      {ready && <InventuraIzvjestaji uid={uid} canAdmin={canAdmin} orgId={orgId} tab={tab} onTab={setTab} items={items} categories={KATEGORIJE} locations={LOKACIJE} vehicles={vehicles} locationName={locationName} orgName={orgName} clanovi={clanovi}/>}
       {detail && <InventoryModal title={detail.naziv} onClose={() => setDetailId(null)}>
         <div className="inv-dialog-body">
           <div className="inv-detail-summary"><span className="inv-id">{fmt(detail.inv)}</span><StatusBadge value={detail.stanje}/><span className="inv-status">{detail.status}</span></div>
@@ -335,7 +316,8 @@ function InventuraWorkspace({ orgId, vozila = [], clanovi = [] }) {
             {FIELDS.filter(([key]) => !["naziv", "inv", "stanje", "status"].includes(key) && (key !== "voziloId" || detail.lokacija === "Vozila")).map(([key, title]) => <div key={key} className={key === "napomena" ? "inv-wide" : ""}><span>{title}</span><strong>{key === "voziloId" ? vehicleName(detail.voziloId) : key === "cijena" ? novac(detail[key]) : ["datumNabave", "zadnjaInventura"].includes(key) ? datum(detail[key]) : fmt(detail[key])}</strong></div>)}
           </div>
         </div>
-        <div className="inv-dialog-footer"><button type="button" className="btn-danger inv-delete" onClick={() => remove(detail)}>Obriši probnu stavku</button><button type="button" className="btn-secondary" onClick={() => setDetailId(null)}>Zatvori</button><button type="button" onClick={() => openForm(detail)}>Uredi</button></div>
+        {error && <div className="inv-error" role="alert">{error}</div>}
+        <div className="inv-dialog-footer"><button type="button" className="btn-danger inv-delete" disabled={busy || detail.status === "Rashodovano"} onClick={() => remove(detail)}>Rashoduj stavku</button><button type="button" className="btn-secondary" disabled={busy} onClick={() => {setDetailId(null);setError("");}}>Zatvori</button><button type="button" onClick={() => openForm(detail)}>Uredi</button></div>
       </InventoryModal>}
       {draft && <InventoryModal title={draft.id ? "Uredi inventarsku stavku" : "Dodaj inventarsku stavku"} onClose={closeForm}>
         <form className="inv-form" onSubmit={submit}>
@@ -345,7 +327,7 @@ function InventuraWorkspace({ orgId, vozila = [], clanovi = [] }) {
               <Field label="Naziv opreme *" wide>{input("naziv", "text", { required: true, autoFocus: true, placeholder: "npr. Tlačna cijev C52" })}</Field>
               <Field label="Kategorija *">{select("kategorija", KATEGORIJE, true)}</Field>
               <Field label="Inventarski broj (automatski)">
-                <input type="text" readOnly value={draft.id && draft.inv ? draft.inv : nextInventoryNumber(draft.kategorija, effectiveCounters)} placeholder="Prvo odaberi kategoriju" className="inv-auto-number"/>
+                <input type="text" readOnly value={draft.id && draft.inv ? draft.inv : nextInventoryNumber(draft.kategorija, effectiveCounters)} placeholder="Prvo odaberi kategoriju" className="inv-auto-number"/>{!draft.id && <small>Broj se konačno dodjeljuje pri spremanju.</small>}
               </Field>
               <Field label="Proizvođač">{input("proizvodac")}</Field><Field label="Model / tip">{input("model")}</Field>
               <Field label="Serijski broj">{input("serijski")}</Field><Field label="Godina proizvodnje">{input("godina", "number", { min: 1900, max: 2100, step: 1, placeholder: "npr. 2022" })}</Field>
@@ -379,7 +361,7 @@ function InventuraWorkspace({ orgId, vozila = [], clanovi = [] }) {
             </div>
             {error && <div className="inv-error" role="alert">{error}</div>}
           </div>
-          <div className="inv-dialog-footer"><button type="button" className="btn-secondary" onClick={closeForm}>Odustani</button><button type="submit">{draft.id ? "Spremi izmjene" : "Dodaj stavku"}</button></div>
+          <div className="inv-dialog-footer"><button type="button" className="btn-secondary" disabled={busy} onClick={closeForm}>Odustani</button><button type="submit" disabled={busy}>{busy ? "Spremanje…" : draft.id ? "Spremi izmjene" : "Dodaj stavku"}</button></div>
         </form>
       </InventoryModal>}
     </div>

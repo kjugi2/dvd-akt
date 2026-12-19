@@ -79,9 +79,7 @@ service cloud.firestore {
         ];
       }
 
-      // Buduće trajne kolekcije inventure: točan format i sigurnost
-      // dodatno će biti testirani pri implementaciji Firestore spremanja.
-      // Broj fizičke stavke je ujedno ID dokumenta te ga ne možemo promijeniti.
+      // Trajni inventar: broj fizičke stavke je ujedno nepromjenjiv ID.
       function categoryPrefix(category) {
         return {
           'Armature': 'A', 'Cijevi': 'C', 'Agregati': 'AG', 'Motorne pile': 'MP',
@@ -175,22 +173,51 @@ service cloud.firestore {
       function validSession(data) {
         return data.mode in ['initial', 'annual', 'control'] &&
           data.status in ['draft', 'locked', 'cancelled'] &&
-          data.correctsId is string &&
-          data.createdBy is string &&
-          data.createdAt is timestamp &&
-          data.updatedBy == request.auth.uid &&
-          data.updatedAt == request.time;
+          data.correctsId is string && data.rootId is string &&
+          data.revision is int && data.revision > 0 &&
+          data.createdBy is string && data.createdAt is timestamp &&
+          data.updatedBy == request.auth.uid && data.updatedAt == request.time &&
+          data.editVersion is int && data.editVersion >= 0 &&
+          data.generation is string && data.chunkCount is int && data.rowCount is int &&
+          data.chunkCount >= 0 && data.rowCount >= 0;
       }
 
-      function correctionAllowed(data) {
-        return data.correctsId == '' ||
-          (canAdmin(orgId) && get(inventoryPath(data.correctsId)).data.status == 'locked');
+      function correctionAllowed(data, inventoryId) {
+        let source = data.correctsId;
+        return (source == '' && data.rootId == inventoryId && data.revision == 1) ||
+          (source != '' && canAdmin(orgId) &&
+            get(inventoryPath(source)).data.status == 'locked' &&
+            get(inventoryPath(source)).data.rootId == data.rootId &&
+            get(inventoryPath(source)).data.mode == data.mode &&
+            get(inventoryPath(source)).data.revision + 1 == data.revision);
       }
 
       function canEditDraft(id) {
         let prior = get(inventoryPath(id)).data;
         return canAccess(orgId) && prior.status == 'draft' &&
           (prior.correctsId == '' || canAdmin(orgId));
+      }
+
+      function chunkPath(id, generation, index) {
+        let key = generation + '_' + string(index);
+        return /databases/$(database)/documents/orgs/$(orgId)/inventure/$(id)/stavke/$(key);
+      }
+
+      // Radni zapis pokazuje samo na dovršenu generaciju stavki.
+      // Svi upisi pojedinih dijelova su nepromjenjivi, a verzija glave
+      // sprječava tiho prepisivanje istodobnih izmjena u aplikaciji.
+      function validManifest(data, id) {
+        return data.generation.matches('^[A-Za-z0-9]{20}$') &&
+          ((data.chunkCount == 0 && data.rowCount == 0) ||
+            (data.chunkCount > 0 &&
+              data.rowCount > (data.chunkCount - 1) * 20 &&
+              data.rowCount <= data.chunkCount * 20 &&
+              exists(chunkPath(id, data.generation, 0)) &&
+              exists(chunkPath(id, data.generation, data.chunkCount - 1))));
+      }
+
+      function manifestUnchanged() {
+        return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['generation','chunkCount','rowCount']);
       }
 
       match /inventure/{inventoryId} {
@@ -200,26 +227,48 @@ service cloud.firestore {
           request.resource.data.status == 'draft' &&
           request.resource.data.createdBy == request.auth.uid &&
           request.resource.data.createdAt == request.time &&
-          correctionAllowed(request.resource.data);
+          request.resource.data.editVersion == 0 &&
+          request.resource.data.generation == '' &&
+          request.resource.data.chunkCount == 0 &&
+          request.resource.data.rowCount == 0 &&
+          correctionAllowed(request.resource.data, inventoryId);
         allow update: if canAccess(orgId) &&
           resource.data.status == 'draft' &&
           (resource.data.correctsId == '' || canAdmin(orgId)) &&
           validSession(request.resource.data) &&
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['createdBy','createdAt','correctsId','mode']) &&
+          request.resource.data.editVersion == resource.data.editVersion + 1 &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['createdBy','createdAt','correctsId','mode','rootId','revision']) &&
           (
-            request.resource.data.status in ['draft','cancelled'] ||
+            (request.resource.data.status == 'draft' &&
+              request.resource.data.generation != resource.data.generation &&
+              validManifest(request.resource.data, inventoryId)) ||
+            (request.resource.data.status == 'cancelled' && manifestUnchanged()) ||
             (canAdmin(orgId) && request.resource.data.status == 'locked' &&
+              manifestUnchanged() && resource.data.generation != '' &&
+              resource.data.rowCount > 0 &&
+              resource.data.date is string && resource.data.date.size() > 0 &&
+              resource.data.commission is list && resource.data.commission.size() > 0 &&
+              (resource.data.correctsId == '' ||
+                (resource.data.correctionReason is string && resource.data.correctionReason.size() > 0)) &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','editVersion','updatedAt','updatedBy','lockedAt','lockedBy']) &&
               request.resource.data.lockedAt == request.time &&
               request.resource.data.lockedBy == request.auth.uid)
           );
-        // Zaključana arhiva je nepromjenjiva. Ispravak otvara novu reviziju
-        // povezanu s izvornim zaključanim zapisnikom, ne prepisuje ga.
         allow delete: if false;
 
         match /stavke/{rowId} {
           allow read: if canAccess(orgId);
-          allow create, update, delete: if canEditDraft(inventoryId) &&
-            getAfter(inventoryPath(inventoryId)).data.status == 'draft';
+          allow create: if canEditDraft(inventoryId) &&
+            getAfter(inventoryPath(inventoryId)).data.status == 'draft' &&
+            request.resource.data.keys().hasOnly(['generation','index','rows']) &&
+            request.resource.data.generation is string &&
+            request.resource.data.generation.matches('^[A-Za-z0-9]{20}$') &&
+            request.resource.data.generation != get(inventoryPath(inventoryId)).data.generation &&
+            request.resource.data.index is int && request.resource.data.index >= 0 &&
+            rowId == request.resource.data.generation + '_' + string(request.resource.data.index) &&
+            request.resource.data.rows is list && request.resource.data.rows.size() > 0 &&
+            request.resource.data.rows.size() <= 20;
+          allow update, delete: if false;
         }
       }
     }

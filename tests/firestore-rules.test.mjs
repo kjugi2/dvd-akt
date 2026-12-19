@@ -1,4 +1,6 @@
 // Isključivo Firestore Emulator. Ne može koristiti projekt firetrack-d9b65.
+import assert from "node:assert/strict";
+import { saveAsset, createInventory, saveInventory, closeInventory, loadInventories } from "../src/services/inventar.js";
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
 import { doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "firebase/firestore";
@@ -30,7 +32,7 @@ try {
     }
     await setDoc(doc(db,"orgs","dvd-a","clanovi","c1"),{ime:"Test"});
     await setDoc(doc(db,"orgs","dvd-b","clanovi","c2"),{ime:"Test B"});
-    await setDoc(doc(db,"orgs","dvd-a","inventure","locked-example"),{status:"locked",createdBy:"seed",mode:"initial",correctsId:""});
+    await setDoc(doc(db,"orgs","dvd-a","inventure","locked-example"),{status:"locked",createdBy:"seed",mode:"initial",correctsId:"",rootId:"locked-example",revision:1,date:"2025-12-31",generation:"",chunkCount:0,rowCount:0});
     await setDoc(doc(db,"orgs","dvd-a","inventure","locked-example","stavke","row1"),{actual:1});
   });
   const auth = (uid,email,verified=true) => env.authenticatedContext(uid,{email,email_verified:verified}).firestore();
@@ -77,21 +79,75 @@ try {
   await deny("Fizičko brisanje inventarske stavke nije dopušteno",deleteDoc(asset));
   await ok("Član uređuje postojeću opremu",updateDoc(asset,{naziv:"Mlaznica C52",updatedBy:"member",updatedAt:serverTimestamp()}));
 
-  const newDraft = (uid,correctsId="") => ({status:"draft",mode:"annual",correctsId,createdAt:serverTimestamp(),createdBy:uid,updatedAt:serverTimestamp(),updatedBy:uid});
-  await deny("Član ne otključava povijesni zapis kroz novu reviziju",setDoc(doc(member,"orgs","dvd-a","inventure","correction-member"),newDraft("member","locked-example")));
-  await ok("Admin može otvoriti korekcijsku reviziju",setDoc(doc(admin,"orgs","dvd-a","inventure","correction-admin"),newDraft("admin","locked-example")));
-  await deny("Član ne uređuje povijesnu korekciju",setDoc(doc(member,"orgs","dvd-a","inventure","correction-admin","stavke","r"),{actual:2}));
+  const gen = "ABCDEFGHIJKLMNOPQRST";
+  const newDraft = (uid,id,correctsId="") => ({status:"draft",mode:correctsId?"initial":"annual",correctsId,
+    rootId:correctsId||id,revision:correctsId?2:1, generation:"",chunkCount:0,rowCount:0,editVersion:0,
+    date:"2026-12-19",commission:["Član"],createdAt:serverTimestamp(),createdBy:uid,updatedAt:serverTimestamp(),updatedBy:uid});
+  await deny("Član ne otključava povijesni zapis kroz novu reviziju",setDoc(doc(member,"orgs","dvd-a","inventure","correction-member"),newDraft("member","correction-member","locked-example")));
+  await ok("Admin može otvoriti korekcijsku reviziju",setDoc(doc(admin,"orgs","dvd-a","inventure","correction-admin"),newDraft("admin","correction-admin","locked-example")));
+  await deny("Član ne uređuje povijesnu korekciju",setDoc(doc(member,"orgs","dvd-a","inventure","correction-admin","stavke",gen+"_0"),{generation:gen,index:0,rows:[{actual:2}]}));
   await deny("Zaključana stavka se ne prepisuje",updateDoc(doc(admin,"orgs","dvd-a","inventure","locked-example","stavke","row1"),{actual:2}));
   const inv = doc(member,"orgs","dvd-a","inventure","working");
-  await ok("Član može otvoriti radnu inventuru",setDoc(inv,newDraft("member")));
-  const row = doc(member,"orgs","dvd-a","inventure","working","stavke","r");
-  await ok("Član može unositi zatečeno stanje",setDoc(row,{actual:1}));
-  await deny("Član ne može zaključati",updateDoc(inv,{status:"locked",lockedAt:serverTimestamp(),lockedBy:"member",updatedAt:serverTimestamp(),updatedBy:"member"}));
-  await ok("Admin zaključava",updateDoc(doc(admin,"orgs","dvd-a","inventure","working"),{status:"locked",lockedAt:serverTimestamp(),lockedBy:"admin",updatedAt:serverTimestamp(),updatedBy:"admin"}));
-  await deny("Član ne može mijenjati zaključanu stavku",updateDoc(row,{actual:3}));
-  await deny("Ni admin ne može prepisati zaključanu reviziju",updateDoc(doc(admin,"orgs","dvd-a","inventure","working"),{status:"draft",updatedAt:serverTimestamp(),updatedBy:"admin"}));
+  await ok("Član može otvoriti radnu inventuru",setDoc(inv,newDraft("member","working")));
+  const row = doc(member,"orgs","dvd-a","inventure","working","stavke",gen+"_0");
+  const lock = (uid,editVersion) => ({status:"locked",editVersion,lockedAt:serverTimestamp(),lockedBy:uid,updatedAt:serverTimestamp(),updatedBy:uid});
+  await deny("Ni admin ne zaključava nepotpunu inventuru",updateDoc(doc(admin,"orgs","dvd-a","inventure","working"),lock("admin",1)));
+  await deny("Ne može se aktivirati generacija bez stavki",updateDoc(inv,{generation:gen,chunkCount:1,rowCount:1,editVersion:1,updatedBy:"member",updatedAt:serverTimestamp()}));
+  await ok("Član može unositi zatečeno stanje",setDoc(row,{generation:gen,index:0,rows:[{actual:1}]}));
+  await ok("Član aktivira spremljene stavke",updateDoc(inv,{generation:gen,chunkCount:1,rowCount:1,editVersion:1,updatedBy:"member",updatedAt:serverTimestamp()}));
+  await deny("Stavka aktivne generacije se ne može prepisati",updateDoc(row,{rows:[{actual:3}]}));
+  await deny("Ne može se dodati dio aktivnoj generaciji",setDoc(doc(member,"orgs","dvd-a","inventure","working","stavke",gen+"_1"),{generation:gen,index:1,rows:[{actual:8}]}));
+  await deny("Član ne može zaključati",updateDoc(inv,lock("member",2)));
+  await ok("Admin zaključava",updateDoc(doc(admin,"orgs","dvd-a","inventure","working"),lock("admin",2)));
+  await deny("Član ne može mijenjati zaključanu stavku",updateDoc(row,{rows:[{actual:3}]}));
+  await deny("Ni admin ne može prepisati zaključanu reviziju",updateDoc(doc(admin,"orgs","dvd-a","inventure","working"),{status:"draft",editVersion:3,updatedAt:serverTimestamp(),updatedBy:"admin"}));
   await ok("Član smije vidjeti zaključanu arhivu",getDoc(inv));
-  console.log("PROLAZ: " + passed + " sigurnosnih provjera.");
+
+  // Puni tok stvarnog servisa aplikacije, u drugom izoliranom društvu.
+  const orgId = "dvd-b";
+  const data = {naziv:"Mlaznica",kategorija:"Armature",kolicina:2,jedinica:"kom",lokacija:"Skladište",stanje:"Ispravno",status:"Na skladištu"};
+  const numbers = await Promise.all([saveAsset(other,orgId,"other",data),saveAsset(other,orgId,"other",{...data,naziv:"Razdjelnica"})]);
+  assert.deepEqual(numbers.sort(),["A001","A002"]); passed++; console.log("OK: Istodobni unosi dobivaju dva različita inventarska broja");
+  const stored = await getDoc(doc(other,"orgs",orgId,"inventar","A001"));
+  await saveAsset(other,orgId,"other",{...stored.data(),id:"A001",kolicina:3});
+  assert.equal((await getDoc(stored.ref)).data().kolicina,3); passed++; console.log("OK: Stvarna izmjena imovine spremljena");
+  const rows = Array.from({length:45},(_,i)=>({...data,id:"TEST"+i,inv:"TEST"+i,locationLabel:"Skladište",actual:2,actualCondition:"Ispravno",actualNote:"",previousQty:null}));
+  const metadata = {date:"2026-12-19",orgName:"DVD Test",scopeKey:"",scopeLabel:"Cijelo društvo",category:"",commission:["Član"],note:"",mode:"initial",previousId:"",previousDate:"",previousRevision:null,correctionReason:"",rows};
+  const draft = await createInventory(other,orgId,"other",metadata);
+  const saved = await saveInventory(other,orgId,"other",draft);
+  let loaded = await loadInventories(other,orgId);
+  assert.equal(loaded.drafts[0].rows.length,45);
+  assert.equal(loaded.drafts[0].chunkCount,3);
+  assert.equal(loaded.drafts[0].rows[44].actual,2);
+  passed++; console.log("OK: 45 stavki spremljeno u tri dijela i ponovno učitano");
+  await assert.rejects(saveInventory(other,orgId,"other",{...draft,note:"Zastarjela izmjena"}),/izmijenjena/);
+  loaded=await loadInventories(other,orgId);
+  assert.equal(loaded.drafts[0].note,""); passed++; console.log("OK: Zastarjela verzija ne prepisuje spremljene izmjene");
+  await closeInventory(other,orgId,"other",saved,"locked");
+  loaded = await loadInventories(other,orgId);
+  const original=loaded.archive[0];
+  assert.equal(loaded.drafts.length,0);
+  assert.equal(original.rows.length,45);
+  await saveAsset(other,orgId,"other",{...data,naziv:"Nova nabava"});
+  assert.equal((await loadInventories(other,orgId)).archive[0].rows.length,45);
+  passed++; console.log("OK: Nova nabava ne mijenja zaključani zapisnik");
+  const correction=await createInventory(other,orgId,"other",{...original,correctionReason:"Ispravak količine",rows:original.rows.map((r,i)=>i===0?{...r,actual:1}:r)},original);
+  const correctionSaved=await saveInventory(other,orgId,"other",correction);
+  await closeInventory(other,orgId,"other",correctionSaved,"locked");
+  loaded=await loadInventories(other,orgId);
+  assert.equal(loaded.archive.length,1);
+  assert.equal(loaded.archive[0].revision,2);
+  assert.equal(loaded.archive[0].rows[0].actual,1);
+  assert.equal(loaded.archive[0].versions[0].rows[0].actual,2);
+  passed++; console.log("OK: Ispravak stvara reviziju 2, revizija 1 ostaje sačuvana");
+  const annual=await createInventory(other,orgId,"other",{...metadata,mode:"annual",date:"2027-12-19",previousId:loaded.archive[0].docId,previousDate:loaded.archive[0].date,previousRevision:2});
+  const annualSaved=await saveInventory(other,orgId,"other",annual);
+  loaded=await loadInventories(other,orgId);
+  assert.equal(loaded.drafts[0].previousRows[0].actual,1);
+  await closeInventory(other,orgId,"other",annualSaved,"cancelled");
+  assert.equal((await loadInventories(other,orgId)).drafts.length,0);
+  passed++; console.log("OK: Godišnja inventura dohvaća posljednju reviziju; odustajanje ne briše arhivu");
+  console.log("PROLAZ: " + passed + " sigurnosnih i funkcionalnih provjera.");
 } finally {
   await env.cleanup();
 }

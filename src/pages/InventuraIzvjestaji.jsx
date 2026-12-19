@@ -1,22 +1,8 @@
-// FireTrack – probna provedba inventure i ispis izvještaja
+// FireTrack – trajna provedba inventure i ispis izvještaja
 import { useEffect, useMemo, useState } from "react";
 
-// Samo prototip: lokalno spremanje po DVD-u na ovom pregledniku.
-export function usePreviewState(orgId, key, initial) {
-  const storageKey = "firetrack:inventura-preview:v3:" + orgId + ":" + key;
-  const [value, setValue] = useState(() => {
-    try {
-      const raw = localStorage.getItem(storageKey);
-      if (raw !== null) return JSON.parse(raw);
-    } catch (e) { console.warn("Probna inventura: čitanje iz preglednika nije uspjelo.", e); }
-    return typeof initial === "function" ? initial() : initial;
-  });
-  useEffect(() => {
-    try { localStorage.setItem(storageKey, JSON.stringify(value)); }
-    catch (e) { console.warn("Probna inventura: lokalno spremanje nije uspjelo.", e); }
-  }, [storageKey, value]);
-  return [value, setValue];
-}
+import { db } from "../lib/firebase";
+import { loadInventories, createInventory, saveInventory, closeInventory } from "../services/inventar";
 
 const STANJA = ["Ispravno", "Za servis", "Neispravno", "Nije pregledano"];
 const NUM = new Intl.NumberFormat("hr-HR", { maximumFractionDigits: 6 });
@@ -119,8 +105,8 @@ function openPrintable({ title, orgName, metadata, headings, rows, summary = "",
   preview.document.open();
   preview.document.write("<!doctype html><html lang='hr'><head><meta charset='utf-8'><title>" + esc(title) + "</title><style>" + reportCSS + "</style></head><body>" +
     "<div class='toolbar'><button id='print-report'>Ispiši / Spremi kao PDF</button> U prozoru za ispis odaberi Spremi kao PDF.</div>" +
-    "<div class='org'>" + esc(orgName || "Vatrogasno društvo") + "</div><h1>" + esc(title) + "</h1><div class='mark'>PROBNI IZVJEŠTAJ – TESTNI PODACI</div><div class='meta'>" + meta + "</div>" +
-    summary + table + extra + "<div class='footer'>FireTrack · Evidencija imovine · Probni prikaz</div></body></html>");
+    "<div class='org'>" + esc(orgName || "Vatrogasno društvo") + "</div><h1>" + esc(title) + "</h1><div class='meta'>" + meta + "</div>" +
+    summary + table + extra + "<div class='footer'>FireTrack · Evidencija imovine</div></body></html>");
   preview.document.close();
   preview.document.getElementById("print-report")?.addEventListener("click", () => preview.print());
   preview.focus();
@@ -204,10 +190,37 @@ function CountTable({ rows, onChange, onRemove, categories, correction = false, 
     })}</tbody>
   </table></div>;
 }
-export default function InventuraIzvjestaji({ orgId, tab, onTab, items, categories, locations, vehicles, locationName, orgName, clanovi }) {
-  const [setup, setSetup] = usePreviewState(orgId, "setup", emptySetup);
-  const [active, setActive] = usePreviewState(orgId, "active", null);
-  const [archive, setArchive] = usePreviewState(orgId, "archive", []);
+export default function InventuraIzvjestaji({ orgId, uid, canAdmin, tab, onTab, items, categories, locations, vehicles, locationName, orgName, clanovi }) {
+  const [setup, setSetup] = useState(emptySetup);
+  const [active, setActive] = useState(null);
+  const [archive, setArchive] = useState([]);
+  const [otherDrafts, setOtherDrafts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [saveMessage, setSaveMessage] = useState("");
+  const applyLoaded = ({ archive: locked, drafts }) => {
+    setArchive(locked);
+    setActive(drafts[0] || null);
+    setOtherDrafts(drafts.slice(1));
+    setDirty(false);
+  };
+  useEffect(() => {
+    let alive = true;
+    loadInventories(db, orgId).then((result) => {
+      if (alive) { applyLoaded(result); setLoading(false); }
+    }).catch((err) => {
+      if (alive) { setLoadError(err.message); setLoading(false); }
+    });
+    return () => { alive = false; };
+  }, [orgId]);
+  useEffect(() => {
+    if (!dirty && !busy) return;
+    const warn = (e) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty, busy]);
   const [selectedId, setSelectedId] = useState(null);
   const [selectedRevision, setSelectedRevision] = useState(null);
   const [error, setError] = useState("");
@@ -224,55 +237,102 @@ export default function InventuraIzvjestaji({ orgId, tab, onTab, items, categori
   const scopeLabel = !scope ? "Cijelo društvo" : scope.startsWith("vehicle:") ? vehicles.find((v) => v.id === scope.slice(8))?.label || "Vozilo nije dostupno" : scope;
   const updateSetup = (key, value) => { setSetup((old) => ({ ...old, [key]: value })); setError(""); };
   const updateCommission = (idx, value) => { setSetup((old) => ({ ...old, commission: old.commission.map((c, i) => i === idx ? value : c) })); setError(""); };
-  function start(e) {
+  const markDirty = () => { setDirty(true); setSaveMessage(""); setError(""); };
+  async function reload() {
+    if (busy) return;
+    if (dirty && !window.confirm("Odbaciti nespremljene lokalne izmjene i učitati stanje iz baze?")) return;
+    setBusy(true); setLoadError(""); setError("");
+    try { applyLoaded(await loadInventories(db,orgId)); setSaveMessage("Učitano iz baze."); }
+    catch (err) { setLoadError(err.message); }
+    finally { setBusy(false); }
+  }
+  async function openDraft(data, source = null) {
+    setBusy(true); setError(""); setSaveMessage("");
+    try {
+      const draft = await createInventory(db,orgId,uid,data,source);
+      setActive(draft); setDirty(true); onTab("count");
+      const saved = await saveInventory(db,orgId,uid,draft);
+      setActive(saved); setDirty(false); setSaveMessage("Radna inventura spremljena.");
+    } catch (err) { setError("Spremanje nije uspjelo: " + err.message); }
+    finally { setBusy(false); }
+  }
+  async function start(e) {
     e.preventDefault();
+    if (busy || active) return;
     if (!setup.date) return setError("Odaberi datum inventure.");
     if (actualMode === "annual" && !prev) return setError("Odaberi datum na koji postoji prethodna zaključana godišnja inventura.");
     const rows = snapshotRows({ items, previous: prev?.rows || [], mode: actualMode, locationName, scope, category });
     if (!rows.length) return setError("Odabrani obuhvat nema inventarskih stavki.");
-    setActive({
-      id: crypto.randomUUID(), date: setup.date, orgName, scopeKey: scope, scopeLabel, category, mode: actualMode,
+    await openDraft({
+      date: setup.date, orgName, scopeKey: scope, scopeLabel, category, mode: actualMode,
       commission: setup.commission.map((s) => s.trim()), note: setup.note.trim(),
-      previousDate: prev?.date || "", previousId: prev?.id || "", previousRevision: prev?.revision || null,
-      previousRows: (prev?.rows || []).map((r) => ({ ...r })), rows, revision: 1,
+      previousDate: prev?.date || "", previousId: prev?.docId || "", previousRevision: prev?.revision || null,
+      previousRows: (prev?.rows || []).map((r) => ({ ...r })), rows, revision: 1, correctionReason: "",
     });
-    setError("");
   }
-  // Nova nabava unesena u živi popis automatski ulazi u otvorenu inventuru
-  // ako pripada njenom obuhvatu. Već zaključane arhive ne dodirujemo.
+  // Nabava se dodaje u otvorenu radnu snimku, nikad u zaključanu arhivu.
+  // Ako je prvo spremanje prekinuto, početni popis možemo ponovo izračunati iz baze.
   useEffect(() => {
-    if (!active || active.correction) return;
+    if (!active || busy || active.correction) return;
     const candidate = snapshotRows({ items, previous: active.previousRows || [], mode: active.mode, locationName,
       scope: active.scopeKey, category: active.category });
     const rowIds = new Set(active.rows.map((r) => r.id));
     const additions = candidate.filter((r) => !rowIds.has(r.id));
-    if (additions.length) setActive((old) => old && old.id === active.id && !old.correction
-      ? { ...old, rows: [...old.rows, ...additions.filter((r) => !old.rows.some((x) => x.id === r.id))] }
-      : old);
-  }, [items, active, locationName, setActive]);
+    if (additions.length) {
+      setActive((old) => old && old.docId === active.docId && !old.correction
+        ? { ...old, rows: [...old.rows, ...additions.filter((r) => !old.rows.some((x) => x.id === r.id))] }
+        : old);
+      setDirty(true); setSaveMessage("");
+    }
+  }, [items, active, busy, locationName]);
+  useEffect(() => {
+    if (!active?.correction || active.generation || active.rows.length || busy) return;
+    const versions = archive.flatMap((s) => [s, ...(s.versions || [])]);
+    const source = versions.find((s) => s.docId === active.correctsId);
+    if (source) {
+      setActive((old) => ({ ...old, rows: source.rows.map((r) => ({ ...r })) }));
+      setDirty(true);
+    }
+  }, [active, archive, busy]);
   function changeRow(id, key, value) {
     setActive((old) => ({ ...old, rows: old.rows.map((r) => r.id === id ? { ...r, [key]: value } : r) }));
-    setError("");
+    markDirty();
   }
-  function changeActive(key, value) { setActive((old) => ({ ...old, [key]: value })); setError(""); }
+  function changeActive(key, value) { setActive((old) => ({ ...old, [key]: value })); markDirty(); }
   function syncCurrent() {
     if (!window.confirm("Osvježiti radni popis iz žive evidencije? Dodaju se nove stavke, a već unesene zatečene količine ostaju spremljene.")) return;
-    setActive((old) => ({ ...old, rows: refreshRows(old, items, locationName) })); setError("");
+    setActive((old) => ({ ...old, rows: refreshRows(old, items, locationName) })); markDirty();
   }
-  function unlock(session) {
-    if (active) return;
+  async function unlock(session) {
+    if (active || busy || !canAdmin) return;
     if (!window.confirm("Otključati zapisnik radi ispravka? Stara zaključana verzija ostaje sačuvana, a promjene ne utječu na živi popis imovine.")) return;
-    const { versions, completedAt, ...copy } = session;
-    setActive({ ...copy, correction: true, correctionReason: "", rows: session.rows.map((r) => ({ ...r })), commission: [...session.commission] });
-    setError(""); onTab("count");
+    await openDraft({ ...session, correctionReason: "", rows: session.rows.map((r) => ({ ...r })), commission: [...session.commission] }, session);
   }
   function addCorrectionRow() {
     setActive((old) => ({ ...old, rows: [...old.rows, { id: crypto.randomUUID(), inv: "", naziv: "", kategorija: "", locationLabel: "", podlokacija: "", kolicina: 0, jedinica: "kom", previousQty: null, actual: "", actualCondition: "", actualNote: "" }] }));
+    markDirty();
   }
   function removeCorrectionRow(id) {
-    if (window.confirm("Ukloniti stavku iz ispravka zapisnika? Živa evidencija neće se mijenjati.")) setActive((old) => ({ ...old, rows: old.rows.filter((r) => r.id !== id) }));
+    if (window.confirm("Ukloniti stavku iz ispravka zapisnika? Živa evidencija neće se mijenjati.")) {
+      setActive((old) => ({ ...old, rows: old.rows.filter((r) => r.id !== id) })); markDirty();
+    }
   }
-  function finish() {
+  async function saveWorking() {
+    if (busy || !active) return;
+    setBusy(true); setError(""); setSaveMessage("");
+    try {
+      const saved = await saveInventory(db,orgId,uid,active);
+      setActive(saved); setDirty(false); setSaveMessage("Radna inventura spremljena u bazu.");
+    } catch (err) { setError("Spremanje nije uspjelo: " + err.message); }
+    finally { setBusy(false); }
+  }
+  async function finish() {
+    if (busy || !canAdmin) return;
+    if (!active.correction) {
+      const known = new Set(active.rows.map((r) => r.id));
+      const missing = snapshotRows({ items, previous: active.previousRows || [], mode: active.mode, locationName, scope: active.scopeKey, category: active.category }).some((r) => !known.has(r.id));
+      if (missing) return setError("U živi popis dodane su nove stavke. Osvježi inventuru i pregledaj ih prije zaključavanja.");
+    }
     if (!active.date || !active.rows.length) return setError("Upiši datum i zadrži barem jednu stavku.");
     if (active.previousDate && active.date < active.previousDate) return setError("Datum inventure ne može biti prije usporedne zaključane inventure.");
     const seen = new Set();
@@ -290,24 +350,58 @@ export default function InventuraIzvjestaji({ orgId, tab, onTab, items, categori
     if (!commission.length) return setError("Upiši barem jednog člana komisije prije zaključavanja.");
     if (active.correction && !active.correctionReason.trim()) return setError("Upiši razlog ispravka zaključane inventure.");
     if (!window.confirm("Zaključati inventuru? Zapisnik će se sačuvati kao zasebna povijesna snimka. Živi popis opreme neće se automatski mijenjati.")) return;
-    const existing = archive.find((s) => s.id === active.id);
-    const { correction, correctionReason, ...base } = active;
-    const oldVersion = existing ? (({ versions, ...rest }) => rest)(existing) : null;
-    const locked = { ...base, commission, revision: existing ? (existing.revision || 1) + 1 : 1,
-      correctionReason: correctionReason?.trim() || "", completedAt: new Date().toISOString(),
-      rows: active.rows.map((r) => ({ ...r, inv: String(r.inv).trim(), naziv: String(r.naziv).trim(), kolicina: Number(r.kolicina), actual: Number(r.actual) })),
-      versions: existing ? [...(existing.versions || []), oldVersion] : [],
-    };
-    setArchive((old) => existing ? old.map((s) => s.id === locked.id ? locked : s) : [locked, ...old]);
-    setSelectedId(locked.id); setSelectedRevision(null); setActive(null); setSetup(emptySetup()); setError(""); onTab("archive");
+    setBusy(true); setError(""); setSaveMessage("");
+    try {
+      const ready = { ...active, commission,
+        correctionReason: active.correctionReason?.trim() || "",
+        rows: active.rows.map((r) => ({ ...r, inv: String(r.inv).trim(), naziv: String(r.naziv).trim(), kolicina: Number(r.kolicina), actual: Number(r.actual) })),
+      };
+      const saved = await saveInventory(db,orgId,uid,ready);
+      setActive(saved); setDirty(false);
+      await closeInventory(db,orgId,uid,saved,"locked");
+      setActive(null);
+      setSetup(emptySetup()); setSelectedId(saved.rootId); setSelectedRevision(null); onTab("archive");
+      try { applyLoaded(await loadInventories(db,orgId)); }
+      catch (err) { setLoadError(err.message); }
+    } catch (err) { setError("Zaključavanje nije uspjelo: " + err.message); }
+    finally { setBusy(false); }
   }
-  function cancel() {
+  async function cancel() {
+    if (busy || !active) return;
     if (!window.confirm(active.correction ? "Odustati od ispravka? Prethodna zaključana verzija ostaje nepromijenjena." : "Odustati od otvorene inventure? Radni popis i zatečeno stanje bit će izgubljeni.")) return;
-    setActive(null); setError("");
+    setBusy(true); setError("");
+    try {
+      await closeInventory(db,orgId,uid,active,"cancelled");
+      setActive(null); setDirty(false); setSaveMessage("");
+      try { applyLoaded(await loadInventories(db,orgId)); }
+      catch (err) { setLoadError(err.message); }
+    } catch (err) { setError("Odustajanje nije uspjelo: " + err.message); }
+    finally { setBusy(false); }
   }
-  if (tab === "assets") return null;
+  async function selectDraft(id) {
+    if (busy || id === active?.docId) return;
+    if (dirty && !window.confirm("Odbaciti nespremljene izmjene?")) return;
+    setBusy(true); setError(""); setSaveMessage("");
+    try {
+      const result = await loadInventories(db,orgId);
+      const next = result.drafts.find((s) => s.docId === id);
+      if (!next) throw new Error("Radna inventura više nije otvorena. Ponovno učitaj stanje.");
+      setArchive(result.archive);
+      setOtherDrafts(result.drafts.filter((s) => s.docId !== id));
+      setActive(next); setDirty(false);
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+  if (tab === "assets") return dirty ? <div className="inv-notice">Radna inventura ima nespremljene izmjene. <button type="button" className="btn-secondary" onClick={() => onTab("count")}>Otvori inventuru</button></div> : null;
+  if (loading) return <p>Učitavanje inventura iz Firestorea…</p>;
+  if (loadError) return <div className="inv-error" role="alert">Učitavanje inventura nije uspjelo: {loadError} <button type="button" disabled={busy} onClick={reload}>Ponovno učitaj</button></div>;
+  const readOnly = !!active?.correction && !canAdmin;
   return <div className="inv-report">
     <style>{REPORT_STYLES}</style>
+    <div className="inv-report-bottom"><span role="status">{busy ? "Spremanje / učitavanje…" : dirty ? "Nespremljene izmjene – spremi radnu inventuru prije izlaska." : saveMessage}</span><div className="inv-actions">{tab === "count" && active && !readOnly && <button type="button" disabled={busy || !dirty} onClick={saveWorking}>Spremi radnu inventuru</button>}<button type="button" className="btn-secondary" disabled={busy} onClick={reload}>Ponovno učitaj iz baze</button></div></div>
+    {otherDrafts.length > 0 && active && <label>Radne inventure <select disabled={busy} value={active.docId} onChange={(e) => selectDraft(e.target.value)}>{[active,...otherDrafts].map((s) => <option key={s.docId} value={s.docId}>{modeName(s.mode)} · {fmtDate(s.date)} · rev. {s.revision}</option>)}</select></label>}
+    {tab === "archive" && error && <div className="inv-error" role="alert">{error}</div>}
+    <fieldset disabled={busy} style={{ border:0, padding:0, margin:0, minWidth:0 }}>
     {tab === "count" && (!active ? <section className="inv-report-panel">
       <h3>{actualMode === "initial" ? "Zaključavanje početne inventure" : "Nova inventura"}</h3>
       <p>{actualMode === "initial" ? "Nakon što uneseš kompletnu opremu u Popis imovine, preuzmi uneseno stanje, provjeri ga i zaključaj." : "Živi popis imovine uključuje sve naknadne nabave. Prethodna zaključana inventura ostaje nepromijenjena."}</p>
@@ -336,31 +430,34 @@ export default function InventuraIzvjestaji({ orgId, tab, onTab, items, categori
         {error && <div className="inv-error" role="alert">{error}</div>}
       </form>
     </section> : <>
-      <div className="inv-list-heading"><div><h3>{active.correction ? "Otključana inventura – ispravak" : modeName(active.mode) + " u tijeku"}</h3><span>{fmtDate(active.date)} · {active.scopeLabel} · {active.category || "Sve kategorije"}</span>{active.previousDate && <p>Prethodno zaključano stanje: {fmtDate(active.previousDate)} (rev. {active.previousRevision || 1})</p>}</div><div className="inv-actions">{!active.correction && <button type="button" className="btn-secondary" onClick={syncCurrent}>Osvježi iz popisa imovine</button>}<button type="button" className="btn-secondary" onClick={cancel}>Odustani</button></div></div>
+      <div className="inv-list-heading"><div><h3>{active.correction ? "Otključana inventura – ispravak" : modeName(active.mode) + " u tijeku"}</h3><span>{fmtDate(active.date)} · {active.scopeLabel} · {active.category || "Sve kategorije"}</span>{active.previousDate && <p>Prethodno zaključano stanje: {fmtDate(active.previousDate)} (rev. {active.previousRevision || 1})</p>}</div><div className="inv-actions">{!active.correction && <button type="button" className="btn-secondary" onClick={syncCurrent}>Osvježi iz popisa imovine</button>}<button type="button" className="btn-secondary" disabled={readOnly} onClick={cancel}>Odustani</button></div></div>
       {active.correction && <div className="inv-period-info">Mijenjaš povijesni zapisnik, a ne aktivni popis imovine. Prethodna revizija bit će sačuvana nakon ponovnog zaključavanja.</div>}
+      {readOnly && <div className="inv-period-info">Samo administrator DVD-a može uređivati ispravak zaključane inventure.</div>}
       <MatchStats rows={active.rows}/>
+      <fieldset disabled={readOnly} style={{ border:0, padding:0, margin:0, minWidth:0 }}>
       <CountTable rows={active.rows} onChange={changeRow} correction={!!active.correction} categories={categories} onRemove={removeCorrectionRow}/>
       {active.correction && <button type="button" className="btn-secondary" onClick={addCorrectionRow}>+ Dodaj stavku u ispravak</button>}
       <section className="inv-report-panel">
         <h4>Datum, komisija i zaključak</h4>
         <div className="inv-report-form">
           <label>Datum inventure<input type="date" value={active.date} onChange={(e) => changeActive("date", e.target.value)}/></label>
-          {[0, 1, 2].map((i) => <label key={i}>Član {i + 1}<input value={active.commission[i] || ""} list="inv-active-commission" onChange={(e) => { const val = e.target.value; setActive((old) => { const commission = [...old.commission]; commission[i] = val; return { ...old, commission }; }); setError(""); }}/></label>)}
+          {[0, 1, 2].map((i) => <label key={i}>Član {i + 1}<input value={active.commission[i] || ""} list="inv-active-commission" onChange={(e) => { const val = e.target.value; setActive((old) => { const commission = [0,1,2].map((j) => old.commission[j] || ""); commission[i] = val; return { ...old, commission }; }); markDirty(); }}/></label>)}
           <datalist id="inv-active-commission">{members.map((m) => <option key={m} value={m}/>)}</datalist>
         </div>
         <label className="inv-report-note">Zaključak / napomena<textarea rows={3} value={active.note} onChange={(e) => changeActive("note", e.target.value)}/></label>
         {active.correction && <label className="inv-report-note">Razlog ispravka *<textarea rows={2} value={active.correctionReason} onChange={(e) => changeActive("correctionReason", e.target.value)}/></label>}
-        <div className="inv-report-bottom"><span>Zaključavanje formira neovisnu povijesnu snimku. Naknadne nabave ostaju u živoj evidenciji.</span><button type="button" onClick={finish}>{active.correction ? "Ponovno zaključaj inventuru" : "Zaključaj inventuru"}</button></div>
+        <div className="inv-report-bottom"><span>Zaključavanje formira neovisnu povijesnu snimku. Naknadne nabave ostaju u živoj evidenciji.</span><div className="inv-actions"><button type="button" className="btn-secondary" onClick={saveWorking}>Spremi radnu inventuru</button>{canAdmin ? <button type="button" onClick={finish}>{active.correction ? "Ponovno zaključaj inventuru" : "Zaključaj inventuru"}</button> : <span>Zaključava administrator DVD-a.</span>}</div></div>
         {error && <div className="inv-error" role="alert">{error}</div>}
       </section>
+      </fieldset>
     </>)}
     {tab === "archive" && <>
       <div className="inv-list-heading"><h3>Arhiva inventura</h3><span>{archive.length} zapisnika</span></div>
       {!archive.length ? <div className="inv-report-panel inv-report-empty">Još nema zaključanih inventura.<button type="button" onClick={() => onTab("count")}>Početna inventura</button></div> : <div className="table-wrap">
         <table className="inv-archive-table"><thead><tr><th>Datum / vrsta</th><th>Obuhvat</th><th>Revizija / status</th><th>Stavki</th><th>Manjak</th><th>Višak</th><th>Akcije</th></tr></thead>
-          <tbody>{archive.map((s) => { const c = counts(s.rows); const unlocked = active?.correction && active?.id === s.id; return <tr key={s.id}>
+          <tbody>{archive.map((s) => { const c = counts(s.rows); const unlocked = active?.correction && active?.rootId === s.id; return <tr key={s.id}>
             <td>{fmtDate(s.date)}<small>{modeName(s.mode)}</small></td><td>{s.scopeLabel}<small>{s.category || "Sve kategorije"}</small></td><td>Rev. {s.revision || 1}<small>{unlocked ? "Otključana – ispravak u tijeku" : "Zaključana"}</small></td><td>{s.rows.length}</td><td>{c.shortage}</td><td>{c.excess}</td>
-            <td><div className="inv-actions"><button type="button" className="btn-secondary" onClick={() => {setSelectedId(s.id);setSelectedRevision(null);}}>Detalji</button><button type="button" onClick={() => printSession(s)}>Ispis / PDF</button><button type="button" className="btn-secondary" disabled={!!active && !unlocked} onClick={() => unlocked ? onTab("count") : unlock(s)}>{unlocked ? "Nastavi ispravak" : "Otključaj"}</button></div></td>
+            <td><div className="inv-actions"><button type="button" className="btn-secondary" onClick={() => {setSelectedId(s.id);setSelectedRevision(null);}}>Detalji</button><button type="button" onClick={() => printSession(s)}>Ispis / PDF</button>{canAdmin && <button type="button" className="btn-secondary" disabled={!!active && !unlocked} onClick={() => unlocked ? onTab("count") : unlock(s)}>{unlocked ? "Nastavi ispravak" : "Otključaj"}</button>}</div></td>
           </tr>; })}</tbody>
         </table>
       </div>}
@@ -372,6 +469,7 @@ export default function InventuraIzvjestaji({ orgId, tab, onTab, items, categori
         <p><strong>Komisija:</strong> {selected.commission.join(", ")}</p><p><strong>Zaključak:</strong> {selected.note || "—"}</p>{selected.correctionReason && <p><strong>Razlog ispravka:</strong> {selected.correctionReason}</p>}
       </div>}
     </>}
+    </fieldset>
   </div>;
 }
 
