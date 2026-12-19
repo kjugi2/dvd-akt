@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import useActiveOrg from "../hooks/useActiveOrg";
-import InventuraIzvjestaji, { printAssetList } from "./InventuraIzvjestaji";
+import InventuraIzvjestaji, { printAssetList, usePreviewState } from "./InventuraIzvjestaji";
 
 const KATEGORIJE = [
   "Armature", "Cijevi", "Agregati", "Motorne pile", "Pjenilo",
@@ -110,8 +110,12 @@ function InventoryModal({ title, onClose, children }) {
   );
 }
 
-export default function Inventura({ vozila = [], clanovi = [] }) {
-  const { orgId } = useActiveOrg();
+export default function Inventura(props) {
+  const { orgId, loading } = useActiveOrg();
+  if (loading || !orgId) return <p>Učitavanje evidencije DVD-a...</p>;
+  return <InventuraWorkspace key={orgId} {...props} orgId={orgId}/>;
+}
+function InventuraWorkspace({ orgId, vozila = [], clanovi = [] }) {
   const [orgInfo, setOrgInfo] = useState(null);
   const [tab, setTab] = useState("assets");
   useEffect(() => {
@@ -126,10 +130,14 @@ export default function Inventura({ vozila = [], clanovi = [] }) {
     return () => { alive = false; };
   }, [orgId]);
   const orgName = orgInfo && orgInfo.id === orgId ? orgInfo.name : orgId || "Vatrogasno društvo";
-  const [items, setItems] = useState(DEMO);
+  const [items, setItems] = usePreviewState(orgId, "items", DEMO);
   // Zadržavanje zadnjeg dodijeljenog rednog broja sprječava ponovnu
   // upotrebu broja nakon brisanja stavke u probnom prikazu.
-  const [numberCounters, setNumberCounters] = useState(() => initialNumberCounters(DEMO));
+  const [numberCounters, setNumberCounters] = usePreviewState(orgId, "numberCounters", () => initialNumberCounters(items));
+  const effectiveCounters = useMemo(() => {
+    const current = initialNumberCounters(items);
+    return Object.fromEntries(Object.keys(current).map((prefix) => [prefix, Math.max(current[prefix], numberCounters[prefix] || 0)]));
+  }, [items, numberCounters]);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [location, setLocation] = useState("");
@@ -207,7 +215,7 @@ export default function Inventura({ vozila = [], clanovi = [] }) {
     if (["kom", "par", "komplet"].includes(data.jedinica) && !Number.isInteger(data.kolicina)) return setError("Za komade, parove i komplete upiši cijeli broj.");
     if (data.serijski && (data.kolicina !== 1 || data.jedinica !== "kom")) return setError("Oprema sa serijskim brojem evidentira se kao jedan komad.");
     const needsNumber = !data.id || !data.inv;
-    if (needsNumber) data.inv = nextInventoryNumber(data.kategorija, numberCounters);
+    if (needsNumber) data.inv = nextInventoryNumber(data.kategorija, effectiveCounters);
     if (!data.inv || items.some((item) => item.id !== data.id && normalize(item.inv) === normalize(data.inv))) return setError("Inventarski broj nije dostupan.");
 
     if (data.cijena !== "") {
@@ -259,12 +267,13 @@ export default function Inventura({ vozila = [], clanovi = [] }) {
       <header className="inv-heading">
         <div><h2>Inventura</h2><p>Popis i evidencija imovine vatrogasnog društva</p></div>
         {tab === "assets" && <div className="inv-actions">
+          <button type="button" className="btn-secondary" onClick={() => setTab("count")}>Nova inventura / zaključavanje</button>
           <button type="button" className="btn-secondary" onClick={exportListPdf} disabled={!filtered.length}>Ispis / PDF popisa</button>
           <button type="button" className="btn-secondary" onClick={exportCSV}>Izvoz CSV</button>
           <button type="button" onClick={() => openForm()}>+ Dodaj opremu</button>
         </div>}
       </header>
-      <div className="inv-notice"><strong>Probni prikaz</strong> — imovina je izmišljena, a vozila i članovi komisije učitavaju se iz evidencije aktivnog DVD-a. Promjene imovine i zapisnici ne spremaju se u Firebase i nestaju nakon osvježavanja ili napuštanja ove stranice.</div>
+      <div className="inv-notice"><strong>Probni prikaz</strong> — imovina je izmišljena, a vozila i članovi komisije učitavaju se iz evidencije aktivnog DVD-a. Probni unosi i zapisnici čuvaju se lokalno u ovom pregledniku, odvojeno po DVD-u. Nisu sinkronizirani u Firebase i nisu namijenjeni službenom popisu.</div>
       <nav className="inv-tabs" aria-label="Inventura">
         {[["assets", "Popis imovine"], ["count", "Provođenje inventure"], ["archive", "Arhiva inventura"]].map(([key, label]) => <button key={key} type="button" className={"inv-tab" + (tab === key ? " inv-active" : "")} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
       </nav>
@@ -318,7 +327,7 @@ export default function Inventura({ vozila = [], clanovi = [] }) {
         </div>
       </div>
       </>}
-      <InventuraIzvjestaji tab={tab} onTab={setTab} items={items} categories={KATEGORIJE} locations={LOKACIJE} vehicles={vehicles} locationName={locationName} orgName={orgName} clanovi={clanovi}/>
+      <InventuraIzvjestaji orgId={orgId} tab={tab} onTab={setTab} items={items} categories={KATEGORIJE} locations={LOKACIJE} vehicles={vehicles} locationName={locationName} orgName={orgName} clanovi={clanovi}/>
       {detail && <InventoryModal title={detail.naziv} onClose={() => setDetailId(null)}>
         <div className="inv-dialog-body">
           <div className="inv-detail-summary"><span className="inv-id">{fmt(detail.inv)}</span><StatusBadge value={detail.stanje}/><span className="inv-status">{detail.status}</span></div>
@@ -336,7 +345,7 @@ export default function Inventura({ vozila = [], clanovi = [] }) {
               <Field label="Naziv opreme *" wide>{input("naziv", "text", { required: true, autoFocus: true, placeholder: "npr. Tlačna cijev C52" })}</Field>
               <Field label="Kategorija *">{select("kategorija", KATEGORIJE, true)}</Field>
               <Field label="Inventarski broj (automatski)">
-                <input type="text" readOnly value={draft.id && draft.inv ? draft.inv : nextInventoryNumber(draft.kategorija, numberCounters)} placeholder="Prvo odaberi kategoriju" className="inv-auto-number"/>
+                <input type="text" readOnly value={draft.id && draft.inv ? draft.inv : nextInventoryNumber(draft.kategorija, effectiveCounters)} placeholder="Prvo odaberi kategoriju" className="inv-auto-number"/>
               </Field>
               <Field label="Proizvođač">{input("proizvodac")}</Field><Field label="Model / tip">{input("model")}</Field>
               <Field label="Serijski broj">{input("serijski")}</Field><Field label="Godina proizvodnje">{input("godina", "number", { min: 1900, max: 2100, step: 1, placeholder: "npr. 2022" })}</Field>
