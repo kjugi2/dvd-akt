@@ -1,5 +1,6 @@
 // src/pages/Clanovi.jsx
 import { useState, useMemo, useEffect } from "react";
+import { useParams } from "react-router-dom";
 import DatePicker, { registerLocale } from "react-datepicker";
 import hr from "date-fns/locale/hr";
 import { ClanoviAPI } from "../services/db";
@@ -22,6 +23,8 @@ function fromYMD(ymd) {
 }
 
 export default function Clanovi() {
+  const { orgId } = useParams();
+
   const [clanovi, setClanovi] = useState([]);
 
   const [showForm, setShowForm] = useState(false);
@@ -35,24 +38,29 @@ export default function Clanovi() {
   const [lijecnickiDate, setLijecnickiDate] = useState(null);
   const [editId, setEditId] = useState(null);
 
-  // realtime subscribe + ESC za zatvaranje
+  // ✅ realtime subscribe PO DVD-u
   useEffect(() => {
+    if (!orgId) return;
+
     let unsub;
     (async () => {
-      unsub = await ClanoviAPI.subscribe(setClanovi);
+      unsub = await ClanoviAPI.subscribe(orgId, setClanovi);
     })();
+
     const onEsc = (e) => {
       if (e.key === "Escape") {
         resetForm();
         setShowForm(false);
       }
     };
+
     window.addEventListener("keydown", onEsc);
+
     return () => {
       unsub && unsub();
       window.removeEventListener("keydown", onEsc);
     };
-  }, []);
+  }, [orgId]);
 
   const resetForm = () => {
     setIme("");
@@ -66,9 +74,13 @@ export default function Clanovi() {
     setEditId(null);
   };
 
+  // ✅ SAMO ime i prezime su obavezni
+  const requiredOk = ime.trim() && prezime.trim();
+
   const dodajClana = async () => {
-    if (!ime.trim() || !prezime.trim() || !uloga) return;
-    await ClanoviAPI.create({
+    if (!requiredOk) return;
+
+    await ClanoviAPI.create(orgId, {
       ime,
       prezime,
       uloga,
@@ -78,13 +90,15 @@ export default function Clanovi() {
       oib,
       lijecnicki: toYMD(lijecnickiDate),
     });
+
     resetForm();
-    setShowForm(false); // subscribe će povući novi zapis
+    setShowForm(false);
   };
 
   const spremiClana = async () => {
-    if (!editId || !ime.trim() || !prezime.trim() || !uloga) return;
-    await ClanoviAPI.update(editId, {
+    if (!editId || !requiredOk) return;
+
+    await ClanoviAPI.update(orgId, editId, {
       ime,
       prezime,
       uloga,
@@ -94,6 +108,7 @@ export default function Clanovi() {
       oib,
       lijecnicki: toYMD(lijecnickiDate),
     });
+
     resetForm();
     setShowForm(false);
   };
@@ -101,6 +116,7 @@ export default function Clanovi() {
   const uredi = (id) => {
     const c = clanovi.find((x) => x.id === id);
     if (!c) return;
+
     setEditId(id);
     setIme(c.ime || "");
     setPrezime(c.prezime || "");
@@ -115,7 +131,7 @@ export default function Clanovi() {
 
   const obrisi = async (id) => {
     if (!window.confirm("Sigurno obrisati člana?")) return;
-    await ClanoviAPI.remove(id);
+    await ClanoviAPI.remove(orgId, id);
   };
 
   const filtered = useMemo(() => clanovi, [clanovi]);
@@ -154,7 +170,7 @@ export default function Clanovi() {
                 <td>{i + 1}</td>
                 <td>{c.ime}</td>
                 <td>{c.prezime}</td>
-                <td>{c.uloga}</td>
+                <td>{c.uloga || "—"}</td>
                 <td>{c.telefon || "—"}</td>
                 <td>{c.email || "—"}</td>
                 <td>{c.datumRodenja || "—"}</td>
@@ -181,28 +197,31 @@ export default function Clanovi() {
         </table>
       </div>
 
-      {/* Modal forma */}
       {showForm && (
-        <div className="modal-overlay" onClick={() => { resetForm(); setShowForm(false); }}>
+        <div
+          className="modal-overlay"
+          onClick={() => {
+            resetForm();
+            setShowForm(false);
+          }}
+        >
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h3>{editId ? "Uredi člana" : "Dodaj člana"}</h3>
 
             <div className="modal-body">
               <div className="form-col">
-                <label>Ime</label>
+                <label>Ime *</label>
                 <input
                   type="text"
-                  placeholder="Ime"
                   value={ime}
                   onChange={(e) => setIme(e.target.value)}
                 />
               </div>
 
               <div className="form-col">
-                <label>Prezime</label>
+                <label>Prezime *</label>
                 <input
                   type="text"
-                  placeholder="Prezime"
                   value={prezime}
                   onChange={(e) => setPrezime(e.target.value)}
                 />
@@ -210,20 +229,17 @@ export default function Clanovi() {
 
               <div className="form-col">
                 <label>Uloga</label>
-                <select value={uloga} onChange={(e) => setUloga(e.target.value)}>
-                  <option value="">Odaberi ulogu…</option>
-                  <option>Član</option>
-                  <option>Zapovjednik</option>
-                  <option>Tajnik</option>
-                  <option>Ostalo</option>
-                </select>
+                <input
+                  type="text"
+                  value={uloga}
+                  onChange={(e) => setUloga(e.target.value)}
+                />
               </div>
 
               <div className="form-col">
                 <label>Telefon</label>
                 <input
                   type="text"
-                  placeholder="npr. 0911234567"
                   value={telefon}
                   onChange={(e) => setTelefon(e.target.value)}
                 />
@@ -233,64 +249,22 @@ export default function Clanovi() {
                 <label>Email</label>
                 <input
                   type="email"
-                  placeholder="ime.prezime@email.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />
               </div>
 
-              <div className="form-col">
-                <label>Datum rođenja</label>
-                <DatePicker
-                  selected={datumRodenjaDate}
-                  onChange={(d) => setDatumRodenjaDate(d)}
-                  dateFormat="dd.MM.yyyy"
-                  placeholderText="Odaberi datum"
-                  locale="hr"
-                  showMonthDropdown
-                  showYearDropdown
-                  dropdownMode="select"
-                  isClearable
-                  withPortal
-                  portalId="root"
-                  popperClassName="react-datepicker-popper"
-                />
-              </div>
-
-              <div className="form-col">
-                <label>OIB</label>
-                <input
-                  type="text"
-                  placeholder="11 znamenki"
-                  value={oib}
-                  onChange={(e) => setOib(e.target.value)}
-                />
-              </div>
-
-              <div className="form-col">
-                <label>Liječnički pregled</label>
-                <DatePicker
-                  selected={lijecnickiDate}
-                  onChange={(d) => setLijecnickiDate(d)}
-                  dateFormat="dd.MM.yyyy"
-                  placeholderText="Odaberi datum"
-                  locale="hr"
-                  showMonthDropdown
-                  showYearDropdown
-                  dropdownMode="select"
-                  isClearable
-                  withPortal
-                  portalId="root"
-                  popperClassName="react-datepicker-popper"
-                />
-              </div>
-
               <div className="form-row">
                 {editId ? (
-                  <button onClick={spremiClana}>Spremi izmjene</button>
+                  <button onClick={spremiClana} disabled={!requiredOk}>
+                    Spremi izmjene
+                  </button>
                 ) : (
-                  <button onClick={dodajClana}>Spremi</button>
+                  <button onClick={dodajClana} disabled={!requiredOk}>
+                    Spremi
+                  </button>
                 )}
+
                 <button
                   className="btn-secondary"
                   onClick={() => {

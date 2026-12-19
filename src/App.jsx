@@ -1,197 +1,227 @@
 // src/App.jsx
-import { useEffect } from "react";
-import { Routes, Route } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Routes, Route, Navigate } from "react-router-dom";
 
 import Sidebar from "./components/Sidebar";
 import Footer from "./components/Footer";
-import "react-datepicker/dist/react-datepicker.css"; // za DatePicker
-
-import Pocetna from "./pages/Pocetna";
-import Dogadaji from "./pages/Dogadaji";
-import Statistika from "./pages/Statistika";
-import Clanovi from "./pages/Clanovi";
-import Vozila from "./pages/Vozila";
-// import Oprema from "./pages/Oprema"; // ⛔ maknuto iz navigacije/ruta
-import KnjigaZaduzenja from "./pages/KnjigaZaduzenja";
-import KontrolnaKnjiga from "./pages/KontrolnaKnjiga";
-import Inventura from "./pages/Inventura";
-
-import MasovnoZaduzenje from "./pages/MasovnoZaduzenje";
-
-import "./App.css";
-import { useLocalArray } from "./hooks/useLocalStorage";
-
-// 🔹 Badge “Prijavljen: Superadmin”
+import AuthGate from "./components/AuthGate";
 import UserBadge from "./components/UserBadge.jsx";
 
-/* ✅ NOVE STRANICE */
-import DogadajiOprema from "./pages/DogadajiOprema";
-import DogadajiPopisAktivnosti from "./pages/DogadajiPopisAktivnosti";
-import IzvjestajiSjednica from "./pages/IzvjestajiSjednica";
+import SuperAdminGate from "./components/SuperAdminGate";
+import SuperAdmin from "./pages/SuperAdmin";
+import SuperAdminOrg from "./pages/SuperAdminOrg";
 
-/* ✅ Firestore API (globalni subscribe) */
-import { ClanoviAPI, VozilaAPI } from "./services/db";
+import OrgGate from "./components/OrgGate";
+import OrgRedirect from "./components/OrgRedirect";
+import AppOrgRoutes from "./components/AppOrgRoutes";
 
-export default function App() {
-  // Globalni stateovi (localStorage kao cache)
-  const [clanovi, setClanovi]   = useLocalArray("clanovi", []);
-  const [vozila, setVozila]     = useLocalArray("vozila", []);
-  const [oprema, setOprema]     = useLocalArray("oprema", []); // koristi se na Početnoj/Događajima po potrebi
-  const [dogadaji, setDogadaji] = useLocalArray("dogadaji", []);
+import "react-datepicker/dist/react-datepicker.css";
+import "./App.css";
 
-  // Knjiga zaduženja – mora postojati i biti nizovi
-  const [skladiste, setSkladiste] = useLocalArray("skladiste", []);   // [{id,naziv,ukupno}]
-  const [zaduzenja, setZaduzenja] = useLocalArray("zaduzenja", []);   // [{id,clanId,artikalId,oznaka,datumYMD}]
+import { useActiveOrg } from "./hooks/useActiveOrg";
 
-  // ⬇️ NOVO: globalni realtime subscribe za ČLANOVE i VOZILA
+/* Pages */
+import Prijava from "./pages/Prijava";
+import Registracija from "./pages/Registracija";
+
+/* Firestore API */
+import { ClanoviAPI, VozilaAPI, DogadajiAPI } from "./services/db";
+
+/* ========== APP LAYOUT (za org dio) ========== */
+function AppLayout({
+  clanovi,
+  setClanovi,
+  vozila,
+  setVozila,
+  oprema,
+  setOprema,
+  dogadaji,
+  setDogadaji,
+  skladiste,
+  setSkladiste,
+  zaduzenja,
+  setZaduzenja,
+}) {
+  const { loading, orgId, role } = useActiveOrg();
+
+  // Očisti stare podatke kad nema orgId ili si superadmin
   useEffect(() => {
-    let unsubClanovi, unsubVozila;
+    if (loading) return;
+
+    const clearAll = () => {
+      setClanovi([]);
+      setVozila([]);
+      setOprema([]);
+      setDogadaji([]);
+      setSkladiste([]);
+      setZaduzenja([]);
+    };
+
+    if (!orgId || role === "superadmin") {
+      clearAll();
+      return;
+    }
+
+    // promjena orga -> reset prije sub
+    clearAll();
+  }, [
+    loading,
+    orgId,
+    role,
+    setClanovi,
+    setVozila,
+    setOprema,
+    setDogadaji,
+    setSkladiste,
+    setZaduzenja,
+  ]);
+
+  // Subscribe PO DVD-u (trenutno samo ova 3)
+  useEffect(() => {
+    if (loading) return;
+    if (!orgId) return;
+    if (role === "superadmin") return;
+
+    let unsubClanovi = null;
+    let unsubVozila = null;
+    let unsubDogadaji = null;
 
     (async () => {
-      unsubClanovi = await ClanoviAPI.subscribe((list) => setClanovi(list));
-      unsubVozila  = await VozilaAPI.subscribe((list) => setVozila(list));
-      // Ako želiš i opremu globalno, otkomentiraj sljedeće dvije linije:
-      // const { OpremaAPI } = await import("./services/db");
-      // opremaUnsub = await OpremaAPI.subscribe((list) => setOprema(list));
+      unsubClanovi = await ClanoviAPI.subscribe(orgId, (list) => setClanovi(list));
+      unsubVozila = await VozilaAPI.subscribe(orgId, (list) => setVozila(list));
+      unsubDogadaji = await DogadajiAPI.subscribe(orgId, (list) => setDogadaji(list));
     })();
 
     return () => {
-      unsubClanovi && unsubClanovi();
-      unsubVozila && unsubVozila();
-      // opremaUnsub && opremaUnsub();
+      if (typeof unsubClanovi === "function") unsubClanovi();
+      if (typeof unsubVozila === "function") unsubVozila();
+      if (typeof unsubDogadaji === "function") unsubDogadaji();
     };
-  }, [setClanovi, setVozila]);
+  }, [loading, orgId, role, setClanovi, setVozila, setDogadaji]);
 
   return (
     <div className="app-container">
       <Sidebar />
 
       <div className="main-content">
+        {/* ✅ TOP BAR (crna linija gore) */}
+        <div className="ft-topbar">
+          <div className="ft-topbar-left">
+            <span className="ft-topbar-title"></span>
+          </div>
+          <div className="ft-topbar-right">
+            <UserBadge />
+          </div>
+        </div>
+
         <div className="content content--fluid">
           <Routes>
-            {/* Početna */}
+            {/* Glavne rute po DVD-u */}
             <Route
-              path="/"
+              path="/app/:orgId/*"
               element={
-                <Pocetna
-                  clanovi={clanovi}
-                  vozila={vozila}
-                  oprema={oprema}
-                  dogadaji={dogadaji}
-                />
+                <OrgGate>
+                  <AppOrgRoutes
+                    clanovi={clanovi}
+                    setClanovi={setClanovi}
+                    vozila={vozila}
+                    setVozila={setVozila}
+                    oprema={oprema}
+                    setOprema={setOprema}
+                    dogadaji={dogadaji}
+                    setDogadaji={setDogadaji}
+                    skladiste={skladiste}
+                    setSkladiste={setSkladiste}
+                    zaduzenja={zaduzenja}
+                    setZaduzenja={setZaduzenja}
+                  />
+                </OrgGate>
               }
             />
 
-            {/* Događaji */}
-            <Route
-              path="/dogadaji"
-              element={
-                <Dogadaji
-                  dogadaji={dogadaji}
-                  setDogadaji={setDogadaji}
-                  clanovi={clanovi}   // ✅ sada je punjeno iz Firestore-a
-                  vozila={vozila}     // ✅ sada je punjeno iz Firestore-a
-                  oprema={oprema}
-                />
-              }
-            />
+            {/* Legacy rute (Sidebar linkovi) */}
+            <Route path="/" element={<OrgRedirect to="/" />} />
+            <Route path="/dogadaji" element={<OrgRedirect to="/dogadaji" />} />
+            <Route path="/dogadaji-oprema" element={<OrgRedirect to="/dogadaji-oprema" />} />
+            <Route path="/dogadaji-aktivnosti" element={<OrgRedirect to="/dogadaji-aktivnosti" />} />
+            <Route path="/statistika" element={<OrgRedirect to="/statistika" />} />
+            <Route path="/clanovi" element={<OrgRedirect to="/clanovi" />} />
+            <Route path="/vozila" element={<OrgRedirect to="/vozila" />} />
+            <Route path="/knjiga-zaduzenja" element={<OrgRedirect to="/knjiga-zaduzenja" />} />
+            <Route path="/masovno-zaduzivanje" element={<OrgRedirect to="/masovno-zaduzivanje" />} />
+            <Route path="/kontrolna-knjiga" element={<OrgRedirect to="/kontrolna-knjiga" />} />
+            <Route path="/inventura" element={<OrgRedirect to="/inventura" />} />
+            <Route path="/izvjestaji-sjednica" element={<OrgRedirect to="/izvjestaji-sjednica" />} />
 
-            {/* ✅ Novo: Događaji – oprema (katalog/picker opreme) */}
-            <Route path="/dogadaji-oprema" element={<DogadajiOprema />} />
-
-            {/* ✅ Novo: Događaji – popis aktivnosti */}
-            <Route
-              path="/dogadaji-aktivnosti"
-              element={
-                <DogadajiPopisAktivnosti
-                  dogadaji={dogadaji}
-                  setDogadaji={setDogadaji}
-                />
-              }
-            />
-
-            {/* Statistika */}
-            <Route path="/statistika" element={<Statistika />} />
-
-            {/* Članovi */}
-            <Route
-              path="/clanovi"
-              element={<Clanovi /* ova stranica ionako ima svoj subscribe */ />}
-            />
-
-            {/* Vozila */}
-            <Route
-              path="/vozila"
-              element={<Vozila /* ova stranica može imati svoj subscribe, ali i globalni je tu */ />}
-            />
-
-            {/* ⛔ Stara Oprema – maknuto iz ruta */}
-            {/*
-            <Route
-              path="/oprema"
-              element={<Oprema oprema={oprema} setOprema={setOprema} />}
-            />
-            */}
-
-            {/* Knjiga zaduženja */}
-            <Route
-              path="/knjiga-zaduzenja"
-              element={
-                <KnjigaZaduzenja
-                  clanovi={clanovi}
-                  skladiste={skladiste}
-                  setSkladiste={setSkladiste}
-                  zaduzenja={zaduzenja}
-                  setZaduzenja={setZaduzenja}
-                />
-              }
-            />
-
-            {/* Masovno zaduživanje */}
-            <Route
-              path="/masovno-zaduzivanje"
-              element={
-                <MasovnoZaduzenje
-                  clanovi={clanovi}
-                  skladiste={skladiste}
-                  zaduzenja={zaduzenja}
-                  setZaduzenja={setZaduzenja}
-                />
-              }
-            />
-
-            {/* Kontrolna knjiga */}
-            <Route
-              path="/kontrolna-knjiga"
-              element={<KontrolnaKnjiga clanovi={clanovi} />}
-            />
-
-            {/* Inventura */}
-            <Route path="/inventura" element={<Inventura />} />
-
-            {/* ✅ Novo: Izvještaji sjednica */}
-            <Route path="/izvjestaji-sjednica" element={<IzvjestajiSjednica />} />
-
-            {/* Fallback na početnu */}
-            <Route
-              path="*"
-              element={
-                <Pocetna
-                  clanovi={clanovi}
-                  vozila={vozila}
-                  oprema={oprema}
-                  dogadaji={dogadaji}
-                />
-              }
-            />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </div>
 
         <Footer />
       </div>
-
-      {/* 🔹 Fiksni badge gore desno */}
-      <UserBadge name="Superadmin" />
     </div>
+  );
+}
+
+/* ========== ROOT ROUTER ========== */
+export default function App() {
+  const [clanovi, setClanovi] = useState([]);
+  const [vozila, setVozila] = useState([]);
+  const [oprema, setOprema] = useState([]);
+  const [dogadaji, setDogadaji] = useState([]);
+  const [skladiste, setSkladiste] = useState([]);
+  const [zaduzenja, setZaduzenja] = useState([]);
+
+  return (
+    <Routes>
+      {/* Public auth pages */}
+      <Route path="/prijava" element={<Prijava />} />
+      <Route path="/registracija" element={<Registracija />} />
+
+      {/* Superadmin pages */}
+      <Route
+        path="/superadmin"
+        element={
+          <AuthGate>
+            <SuperAdminGate>
+              <SuperAdmin />
+            </SuperAdminGate>
+          </AuthGate>
+        }
+      />
+      <Route
+        path="/superadmin/:orgId"
+        element={
+          <AuthGate>
+            <SuperAdminGate>
+              <SuperAdminOrg />
+            </SuperAdminGate>
+          </AuthGate>
+        }
+      />
+
+      {/* Everything else */}
+      <Route
+        path="/*"
+        element={
+          <AuthGate>
+            <AppLayout
+              clanovi={clanovi}
+              setClanovi={setClanovi}
+              vozila={vozila}
+              setVozila={setVozila}
+              oprema={oprema}
+              setOprema={setOprema}
+              dogadaji={dogadaji}
+              setDogadaji={setDogadaji}
+              skladiste={skladiste}
+              setSkladiste={setSkladiste}
+              zaduzenja={zaduzenja}
+              setZaduzenja={setZaduzenja}
+            />
+          </AuthGate>
+        }
+      />
+    </Routes>
   );
 }

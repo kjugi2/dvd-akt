@@ -1,0 +1,32 @@
+// src/components/AuthGate.jsx
+import { useEffect, useState } from "react";
+import { Navigate, useLocation } from "react-router-dom";
+import { onAuthStateChanged } from "firebase/auth";
+import { auth } from "../lib/firebase";
+
+export default function AuthGate({ children }) {
+  const loc = useLocation();
+  const [user, setUser] = useState(undefined); // undefined = čekamo
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setUser(u); // u je user ili null (na logout)
+    });
+
+    return () => unsub();
+  }, []);
+
+  if (user === undefined) {
+    return (
+      <div style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}>
+        Učitavanje...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/prijava" replace state={{ from: loc.pathname }} />;
+  }
+
+  return children;
+}

@@ -1,11 +1,12 @@
 // src/pages/KnjigaZaduzenja.jsx
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { v4 as uuidv4 } from "uuid";
 import DatePicker, { registerLocale } from "react-datepicker";
 import hr from "date-fns/locale/hr";
 registerLocale("hr", hr);
 
 import { SkladisteAPI, ZaduzenjaAPI } from "../services/db";
+import useActiveOrg from "../hooks/useActiveOrg";
 
 /* datum -> "YYYY-MM-DD" */
 function toYMD(date) {
@@ -17,22 +18,33 @@ function toYMD(date) {
 }
 
 export default function KnjigaZaduzenja({ clanovi = [] }) {
-  // čitamo iz Firestore-a
-  const [skladiste, setSkladiste] = useState([]);   // {id, naziv, ukupno}
-  const [zaduzenja, setZaduzenja] = useState([]);   // {id, clanId, artikalId, oznaka?, datumYMD}
+  const { orgId } = useActiveOrg();
 
-  // subscribe na obje kolekcije (realtime)
+  // čitamo iz Firestore-a (po orgId)
+  const [skladiste, setSkladiste] = useState([]); // {id, naziv, ukupno, orgId}
+  const [zaduzenja, setZaduzenja] = useState([]); // {id, clanId, artikalId, oznaka?, datumYMD, orgId}
+
+  // subscribe na obje kolekcije (realtime) - filtrirano po orgId
   useEffect(() => {
+    if (!orgId) return;
+
     let unsubs = [];
     (async () => {
-      unsubs.push(await SkladisteAPI.subscribe(setSkladiste));
-      unsubs.push(await ZaduzenjaAPI.subscribe(setZaduzenja));
+      unsubs.push(
+        await SkladisteAPI.subscribe(setSkladiste, [["orgId", "==", orgId]])
+      );
+      unsubs.push(
+        await ZaduzenjaAPI.subscribe(setZaduzenja, [["orgId", "==", orgId]])
+      );
     })();
-    return () => { unsubs.forEach(u => u && u()); };
-  }, []);
+
+    return () => {
+      unsubs.forEach((u) => u && u());
+    };
+  }, [orgId]);
 
   /* ===== Sigurni nizovi ===== */
-  const safeClanovi   = Array.isArray(clanovi)   ? clanovi   : [];
+  const safeClanovi = Array.isArray(clanovi) ? clanovi : [];
   const safeSkladiste = Array.isArray(skladiste) ? skladiste : [];
   const safeZaduzenja = Array.isArray(zaduzenja) ? zaduzenja : [];
 
@@ -41,6 +53,8 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
   const [kolicina, setKolicina] = useState(1);
 
   const dodajUNabavu = async () => {
+    if (!orgId) return;
+
     const naziv = nazivArtikla.trim();
     const kol = Number(kolicina);
     if (!naziv || !kol || kol < 1) return;
@@ -51,9 +65,11 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
 
     try {
       if (postoji) {
-        await SkladisteAPI.update(postoji.id, { ukupno: (postoji.ukupno || 0) + kol });
+        await SkladisteAPI.update(postoji.id, {
+          ukupno: (postoji.ukupno || 0) + kol,
+        });
       } else {
-        await SkladisteAPI.create({ naziv, ukupno: kol });
+        await SkladisteAPI.create({ orgId, naziv, ukupno: kol });
       }
       setNazivArtikla("");
       setKolicina(1);
@@ -81,26 +97,37 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
     [safeSkladiste, countZaduzenjaByArtikal]
   );
 
-  const getDostupno = (artikalId) => {
-    const a = safeSkladiste.find((x) => x.id === artikalId);
-    if (!a) return 0;
-    const zauzeto = safeZaduzenja.filter((z) => z.artikalId === artikalId).length;
-    return (a.ukupno || 0) - zauzeto;
-  };
-  const getDostupnoExcluding = (artikalId, excludeZadId) => {
-    const a = safeSkladiste.find((x) => x.id === artikalId);
-    if (!a) return 0;
-    const zauzeto = safeZaduzenja.filter(
-      (z) => z.id !== excludeZadId && z.artikalId === artikalId
-    ).length;
-    return (a.ukupno || 0) - zauzeto;
-  };
+  const getDostupno = useCallback(
+    (artikalId) => {
+      const a = safeSkladiste.find((x) => x.id === artikalId);
+      if (!a) return 0;
+      const zauzeto = safeZaduzenja.filter((z) => z.artikalId === artikalId)
+        .length;
+      return (a.ukupno || 0) - zauzeto;
+    },
+    [safeSkladiste, safeZaduzenja]
+  );
+
+  const getDostupnoExcluding = useCallback(
+    (artikalId, excludeZadId) => {
+      const a = safeSkladiste.find((x) => x.id === artikalId);
+      if (!a) return 0;
+      const zauzeto = safeZaduzenja.filter(
+        (z) => z.id !== excludeZadId && z.artikalId === artikalId
+      ).length;
+      return (a.ukupno || 0) - zauzeto;
+    },
+    [safeSkladiste, safeZaduzenja]
+  );
 
   /* ===== Sažeci zalihe ===== */
   const stockSummary = useMemo(() => {
     const totalItems = artikliSDostupnim.length;
     const totalPieces = artikliSDostupnim.reduce((s, a) => s + (a.ukupno || 0), 0);
-    const totalAvailable = artikliSDostupnim.reduce((s, a) => s + (a.dostupno || 0), 0);
+    const totalAvailable = artikliSDostupnim.reduce(
+      (s, a) => s + (a.dostupno || 0),
+      0
+    );
     const kriticni = artikliSDostupnim.filter((a) => (a.dostupno || 0) <= 0);
     return { totalItems, totalPieces, totalAvailable, kriticni };
   }, [artikliSDostupnim]);
@@ -113,16 +140,19 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
 
   const odabraniArtikal = artikliSDostupnim.find((a) => a.id === artikalId);
   const mozeZaduziti =
-    !!clanId && !!artikalId && odabraniArtikal && odabraniArtikal.dostupno > 0;
+    !!orgId && !!clanId && !!artikalId && odabraniArtikal && odabraniArtikal.dostupno > 0;
 
   const zaduzi = async () => {
     if (!mozeZaduziti) return;
+
     const novi = {
+      orgId,
       clanId,
       artikalId,
       oznaka: oznaka.trim() || null,
       datumYMD: toYMD(datumZad) || toYMD(new Date()),
     };
+
     try {
       await ZaduzenjaAPI.create(novi);
       setClanId("");
@@ -140,12 +170,12 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
   const [fltArtikalId, setFltArtikalId] = useState("");
   const [search, setSearch] = useState("");
 
-  const clanPoId    = (id) => safeClanovi.find((c) => c.id === id);
+  const clanPoId = (id) => safeClanovi.find((c) => c.id === id);
   const artikalPoId = (id) => safeSkladiste.find((a) => a.id === id);
 
   const zaduzenjaSortFilt = useMemo(() => {
     let list = [...safeZaduzenja];
-    if (fltClanId)    list = list.filter((z) => z.clanId === fltClanId);
+    if (fltClanId) list = list.filter((z) => z.clanId === fltClanId);
     if (fltArtikalId) list = list.filter((z) => z.artikalId === fltArtikalId);
 
     if (search.trim()) {
@@ -154,11 +184,12 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
         const c = clanPoId(z.clanId);
         const a = artikalPoId(z.artikalId);
         return (
-          (c && (`${c.ime} ${c.prezime}`.toLowerCase().includes(q) ||
-                 `${c.prezime} ${c.ime}`.toLowerCase().includes(q))) ||
+          (c &&
+            (`${c.ime} ${c.prezime}`.toLowerCase().includes(q) ||
+              `${c.prezime} ${c.ime}`.toLowerCase().includes(q))) ||
           (a && (a.naziv || "").toLowerCase().includes(q)) ||
-          (z.oznaka && z.oznaka.toLowerCase().includes(q)) ||
-          (z.datumYMD && z.datumYMD.includes(q))
+          (z.oznaka && String(z.oznaka).toLowerCase().includes(q)) ||
+          (z.datumYMD && String(z.datumYMD).includes(q))
         );
       });
     }
@@ -211,7 +242,8 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
 
   /* ===== Uređivanje zalihe (artikl) ===== */
   const [editArtikal, setEditArtikal] = useState(null); // {id, naziv, ukupno}
-  const openEditArtikal = (a) => setEditArtikal({ id: a.id, naziv: a.naziv, ukupno: a.ukupno ?? 0 });
+  const openEditArtikal = (a) =>
+    setEditArtikal({ id: a.id, naziv: a.naziv, ukupno: a.ukupno ?? 0 });
   const closeEditArtikal = () => setEditArtikal(null);
 
   const saveEditArtikal = async () => {
@@ -223,7 +255,9 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
 
     const vecZaduzeno = safeZaduzenja.filter((z) => z.artikalId === id).length;
     if (broj < vecZaduzeno) {
-      alert(`Ukupna količina (${broj}) ne može biti manja od već zaduženih (${vecZaduzeno}).`);
+      alert(
+        `Ukupna količina (${broj}) ne može biti manja od već zaduženih (${vecZaduzeno}).`
+      );
       return;
     }
     try {
@@ -252,13 +286,21 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
 
   /* ===== Uređivanje zaduženja ===== */
   const [editZad, setEditZad] = useState(null); // {id, clanId, artikalId, oznaka, datumYMD}
-  const openEditZad = (z) => setEditZad({ id: z.id, clanId: z.clanId, artikalId: z.artikalId, oznaka: z.oznaka || "", datumYMD: z.datumYMD || "" });
+  const openEditZad = (z) =>
+    setEditZad({
+      id: z.id,
+      clanId: z.clanId,
+      artikalId: z.artikalId,
+      oznaka: z.oznaka || "",
+      datumYMD: z.datumYMD || "",
+    });
   const closeEditZad = () => setEditZad(null);
 
   const saveEditZad = async () => {
     if (!editZad) return;
     const { id, clanId: ecid, artikalId: eaid, oznaka, datumYMD } = editZad;
     if (!ecid || !eaid) return;
+
     const dostupno = getDostupnoExcluding(eaid, id);
     if (dostupno < 1) {
       alert("Nema dostupnih komada odabranog artikla za ovo zaduženje.");
@@ -282,11 +324,9 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
   const [massOpen, setMassOpen] = useState(false);
   const [massClanId, setMassClanId] = useState("");
   const [massDatum, setMassDatum] = useState(null);
-  const [massRows, setMassRows] = useState([{ id: uuidv4(), artikalId: "", kolicina: 1, oznaka: "" }]);
-
-  const massAddRow = () => setMassRows((r) => [...r, { id: uuidv4(), artikalId: "", kolicina: 1, oznaka: "" }]);
-  const massRemoveRow = (id) => setMassRows((r) => (r.length > 1 ? r.filter((x) => x.id !== id) : r));
-  const massUpdateRow = (id, patch) => setMassRows((r) => r.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  const [massRows, setMassRows] = useState([
+    { id: uuidv4(), artikalId: "", kolicina: 1, oznaka: "" },
+  ]);
 
   const massRequestedByArtikal = useMemo(() => {
     const m = new Map();
@@ -317,9 +357,10 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
       }
     }
     return errs;
-  }, [massRows, massRequestedByArtikal, safeZaduzenja]);
+  }, [massRows, massRequestedByArtikal, getDostupno]);
 
   const massCanSubmit =
+    !!orgId &&
     !!massClanId &&
     massRows.length > 0 &&
     Object.keys(massErrors).length === 0 &&
@@ -327,12 +368,15 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
 
   const massSubmit = async () => {
     if (!massCanSubmit) return;
+
     const dateYMD = toYMD(massDatum) || toYMD(new Date());
     const toInsert = [];
+
     for (const row of massRows) {
       const k = Math.max(0, parseInt(row.kolicina || 0, 10));
       for (let i = 0; i < k; i++) {
         toInsert.push({
+          orgId,
           clanId: massClanId,
           artikalId: row.artikalId,
           oznaka: (row.oznaka || "").trim() || null,
@@ -340,12 +384,11 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
         });
       }
     }
+
     try {
-      // serijski inserti (jednostavno); po želji kasnije prebacimo na batch
       for (const rec of toInsert) {
         await ZaduzenjaAPI.create(rec);
       }
-      // reset
       setMassClanId("");
       setMassDatum(null);
       setMassRows([{ id: uuidv4(), artikalId: "", kolicina: 1, oznaka: "" }]);
@@ -363,8 +406,18 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
   const artikliFiltrirani = useMemo(() => {
     if (!quickSearch.trim()) return artikliSDostupnim;
     const q = quickSearch.trim().toLowerCase();
-    return artikliSDostupnim.filter((a) => (a.naziv || "").toLowerCase().includes(q));
+    return artikliSDostupnim.filter((a) =>
+      (a.naziv || "").toLowerCase().includes(q)
+    );
   }, [quickSearch, artikliSDostupnim]);
+
+  if (!orgId) {
+    return (
+      <div className="info">
+        Učitavam DVD… (nema orgId)
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -400,10 +453,20 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
 
             {stockSummary.kriticni.length > 0 && (
               <div>
-                <div style={{ fontSize: 13, color: "#666", marginBottom: 6 }}>Kritični (0 dostupno):</div>
+                <div style={{ fontSize: 13, color: "#666", marginBottom: 6 }}>
+                  Kritični (0 dostupno):
+                </div>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   {stockSummary.kriticni.map((a) => (
-                    <span key={a.id} className="badge" style={{ background: "#ffebee", borderColor: "#f3c7c7", color: "#8a1313" }}>
+                    <span
+                      key={a.id}
+                      className="badge"
+                      style={{
+                        background: "#ffebee",
+                        borderColor: "#f3c7c7",
+                        color: "#8a1313",
+                      }}
+                    >
                       {a.naziv}
                     </span>
                   ))}
@@ -567,11 +630,7 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
       {/* ====== FILTERI / AKCIJE ====== */}
       <div className="list-header">
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <select
-            value={fltClanId}
-            onChange={(e) => setFltClanId(e.target.value)}
-            className="search"
-          >
+          <select value={fltClanId} onChange={(e) => setFltClanId(e.target.value)} className="search">
             <option value="">Filter po članu…</option>
             {safeClanovi.map((c) => (
               <option key={c.id} value={c.id}>
@@ -580,11 +639,7 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
             ))}
           </select>
 
-          <select
-            value={fltArtikalId}
-            onChange={(e) => setFltArtikalId(e.target.value)}
-            className="search"
-          >
+          <select value={fltArtikalId} onChange={(e) => setFltArtikalId(e.target.value)} className="search">
             <option value="">Filter po artiklu…</option>
             {safeSkladiste.map((a) => (
               <option key={a.id} value={a.id}>
@@ -692,7 +747,9 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
 
             <div className="form-row">
               <button onClick={saveEditArtikal}>Spremi</button>
-              <button className="btn-secondary" onClick={closeEditArtikal}>Odustani</button>
+              <button className="btn-secondary" onClick={closeEditArtikal}>
+                Odustani
+              </button>
             </div>
           </div>
         </div>
@@ -737,7 +794,8 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
                       : ` - dostupno: ${dostupno}`;
                   return (
                     <option key={a.id} value={a.id} disabled={disabled}>
-                      {a.naziv}{suffix}
+                      {a.naziv}
+                      {suffix}
                     </option>
                   );
                 })}
@@ -770,20 +828,18 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
 
             <div className="form-row">
               <button onClick={saveEditZad}>Spremi</button>
-              <button className="btn-secondary" onClick={closeEditZad}>Odustani</button>
+              <button className="btn-secondary" onClick={closeEditZad}>
+                Odustani
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ===== MODAL: Masovno zaduživanje (ugrađeno) ===== */}
+      {/* ===== MODAL: Masovno zaduživanje ===== */}
       {massOpen && (
         <div className="modal-overlay" onMouseDown={(e) => e.stopPropagation()}>
-          <div
-            className="modal"
-            onMouseDown={(e) => e.stopPropagation()}
-            style={{ width: "min(1100px, 96vw)" }}
-          >
+          <div className="modal" onMouseDown={(e) => e.stopPropagation()} style={{ width: "min(1100px, 96vw)" }}>
             <h3>Masovno zaduživanje</h3>
 
             <div className="form-row">
@@ -823,16 +879,17 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
                 <tbody>
                   {massRows.map((row) => {
                     const free = row.artikalId ? getDostupno(row.artikalId) : 0;
-                    let err = "";
-                    if (!row.artikalId) err = "Odaberi artikl.";
-                    const k = Math.max(0, parseInt(row.kolicina || 0, 10));
-                    if (!err && k < 1) err = "Količina mora biti ≥ 1.";
+                    const err = massErrors[row.id] || "";
                     return (
                       <tr key={row.id}>
                         <td>
                           <select
                             value={row.artikalId}
-                            onChange={(e) => setMassRows((r) => r.map((x) => x.id === row.id ? { ...x, artikalId: e.target.value } : x))}
+                            onChange={(e) =>
+                              setMassRows((r) =>
+                                r.map((x) => (x.id === row.id ? { ...x, artikalId: e.target.value } : x))
+                              )
+                            }
                           >
                             <option value="">Odaberi artikl…</option>
                             {safeSkladiste.map((a) => (
@@ -847,7 +904,11 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
                             type="number"
                             min={1}
                             value={row.kolicina}
-                            onChange={(e) => setMassRows((r) => r.map((x) => x.id === row.id ? { ...x, kolicina: e.target.value } : x))}
+                            onChange={(e) =>
+                              setMassRows((r) =>
+                                r.map((x) => (x.id === row.id ? { ...x, kolicina: e.target.value } : x))
+                              )
+                            }
                             style={{ maxWidth: 130 }}
                           />
                         </td>
@@ -856,7 +917,11 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
                             type="text"
                             placeholder="oznaka / inventarski br."
                             value={row.oznaka}
-                            onChange={(e) => setMassRows((r) => r.map((x) => x.id === row.id ? { ...x, oznaka: e.target.value } : x))}
+                            onChange={(e) =>
+                              setMassRows((r) =>
+                                r.map((x) => (x.id === row.id ? { ...x, oznaka: e.target.value } : x))
+                              )
+                            }
                           />
                         </td>
                         <td>
@@ -876,30 +941,31 @@ export default function KnjigaZaduzenja({ clanovi = [] }) {
                           <div className="actions">
                             <button
                               className="btn-danger"
-                              onClick={() => setMassRows((r) => (r.length > 1 ? r.filter((x) => x.id !== row.id) : r))}
+                              onClick={() =>
+                                setMassRows((r) => (r.length > 1 ? r.filter((x) => x.id !== row.id) : r))
+                              }
                               disabled={massRows.length === 1}
                             >
                               Ukloni
                             </button>
                           </div>
-                          {err && (
-                            <div style={{ color: "#b3261e", fontSize: 12, marginTop: 6 }}>
-                              {err}
-                            </div>
-                          )}
+                          {err && <div style={{ color: "#b3261e", fontSize: 12, marginTop: 6 }}>{err}</div>}
                         </td>
                       </tr>
                     );
                   })}
-                  {massRows.length === 0 && (
-                    <tr><td colSpan="5">Dodaj barem jednu stavku.</td></tr>
-                  )}
+                  {massRows.length === 0 && <tr><td colSpan="5">Dodaj barem jednu stavku.</td></tr>}
                 </tbody>
               </table>
             </div>
 
             <div className="drawer-actions" style={{ borderTop: "none", paddingTop: 0 }}>
-              <button className="btn-secondary" onClick={() => setMassRows((r) => [...r, { id: uuidv4(), artikalId: "", kolicina: 1, oznaka: "" }])}>Dodaj stavku</button>
+              <button
+                className="btn-secondary"
+                onClick={() => setMassRows((r) => [...r, { id: uuidv4(), artikalId: "", kolicina: 1, oznaka: "" }])}
+              >
+                Dodaj stavku
+              </button>
               <div style={{ flex: 1 }} />
               <button onClick={massSubmit} disabled={!massCanSubmit}>
                 Zaduži odabrane

@@ -1,5 +1,7 @@
 {
   "projects": {
-    "default": "dvd-dogadaji"
-  }
+    "default": "firetrack-d9b65"
+  },
+  "targets": {},
+  "etags": {}
 }

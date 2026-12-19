@@ -1,77 +1,85 @@
 // src/components/Sidebar.jsx
 import { NavLink } from "react-router-dom";
-import logo from "/logo.png"; // promijeni putanju ako treba
+import logo from "/logo.png";
+import { useActiveOrg } from "../hooks/useActiveOrg";
 
 export default function Sidebar() {
-  // Ovo će se pojaviti u DevTools konzoli čim se Sidebar rendera
-  console.log("Sidebar LOADED @", new Date().toISOString());
+  const { loading, orgId, role } = useActiveOrg();
 
   const linkClass = ({ isActive }) => `navlink${isActive ? " active" : ""}`;
 
+  const base = orgId ? `/app/${orgId}` : "";
+  const toOrg = (path) => `${base}${path}`;
+
+  const disabled = loading;
+
+  const Nav = ({ to, children, end = false }) => (
+    <NavLink
+      to={to}
+      end={end}
+      className={linkClass}
+      onClick={(e) => {
+        if (disabled) e.preventDefault();
+      }}
+      style={disabled ? { opacity: 0.5, pointerEvents: "none" } : undefined}
+    >
+      {children}
+    </NavLink>
+  );
+
+  // SUPERADMIN VIEW
+  if (role === "superadmin") {
+    return (
+      <aside className="sidebar">
+        <img src={logo} alt="Logo" />
+        <h2>FireTrack</h2>
+        <nav>
+          <Nav to="/superadmin" end>
+            Superadmin
+          </Nav>
+        </nav>
+      </aside>
+    );
+  }
+
   return (
     <aside className="sidebar">
-      {/* TEST oznaka da znamo da gledaš pravi fajl */}
-      <div style={{ fontSize: 10, opacity: 0.6, marginBottom: 4 }}>
-        [SIDEBAR v2]
-      </div>
-
       <img src={logo} alt="Logo" />
       <h2>FireTrack</h2>
 
       <nav>
-        <NavLink to="/" end className={linkClass}>
+        <Nav to={toOrg("/")} end>
           Početna
-        </NavLink>
+        </Nav>
 
-        <NavLink to="/dogadaji" className={linkClass}>
-          Događaji
-        </NavLink>
+        <Nav to={toOrg("/dogadaji")}>Događaji</Nav>
 
-        {/* ✅ Novo */}
-        <NavLink to="/dogadaji-oprema" className={linkClass}>
-          Događaji – oprema
-        </NavLink>
+        <Nav to={toOrg("/dogadaji-oprema")}>Događaji – oprema</Nav>
 
-        {/* ✅ Novo */}
-        <NavLink to="/dogadaji-aktivnosti" className={linkClass}>
+        <Nav to={toOrg("/dogadaji-aktivnosti")}>
           Događaji – popis aktivnosti
-        </NavLink>
+        </Nav>
 
-        <NavLink to="/statistika" className={linkClass}>
-          Statistika
-        </NavLink>
+        <Nav to={toOrg("/statistika")}>Statistika</Nav>
 
-        <NavLink to="/clanovi" className={linkClass}>
-          Članovi
-        </NavLink>
+        <Nav to={toOrg("/clanovi")}>Članovi</Nav>
 
-        <NavLink to="/vozila" className={linkClass}>
-          Vozila
-        </NavLink>
+        <Nav to={toOrg("/vozila")}>Vozila</Nav>
 
-        {/* ⛔ Maknuto iz menija: Oprema */}
-        {/*
-        <NavLink to="/oprema" className={linkClass}>
-          Oprema
-        </NavLink>
-        */}
+        <Nav to={toOrg("/knjiga-zaduzenja")}>Knjiga zaduženja</Nav>
 
-        <NavLink to="/knjiga-zaduzenja" className={linkClass}>
-          Knjiga zaduženja
-        </NavLink>
-
-        <NavLink to="/kontrolna-knjiga" className={linkClass}>
+        <Nav to={toOrg("/kontrolna-knjiga")}>
           Kontrolna knjiga opreme
-        </NavLink>
+        </Nav>
 
-        <NavLink to="/inventura" className={linkClass}>
-          Inventura
-        </NavLink>
+        <Nav to={toOrg("/inventura")}>Inventura</Nav>
 
-        {/* ✅ Novo */}
-        <NavLink to="/izvjestaji-sjednica" className={linkClass}>
+        {/* 🔥 NOVA STRANICA */}
+        <Nav to={toOrg("/atesti")}>Pregled opreme – atesti</Nav>
+
+        <Nav to={toOrg("/izvjestaji-sjednica")}>
           Izvještaji sjednica
-        </NavLink>
+        </Nav>
       </nav>
     </aside>
   );

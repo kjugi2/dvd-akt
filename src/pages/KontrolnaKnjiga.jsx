@@ -3,7 +3,9 @@ import { useEffect, useMemo, useState } from "react";
 import DatePicker, { registerLocale } from "react-datepicker";
 import hr from "date-fns/locale/hr";
 import "react-datepicker/dist/react-datepicker.css";
+
 import { KontrolnaKnjigaAPI } from "../services/db";
+import useActiveOrg from "../hooks/useActiveOrg";
 
 registerLocale("hr", hr);
 
@@ -28,8 +30,9 @@ function timeToMinutes(str) {
   return h * 60 + m;
 }
 function minutesToHhMm(mins) {
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
+  const mSafe = Math.max(0, Number(mins) || 0);
+  const h = Math.floor(mSafe / 60);
+  const m = mSafe % 60;
   return `${h}h ${m}m`;
 }
 function parseLiters(val) {
@@ -100,7 +103,9 @@ function Modal({ open, onClose, title, children, maxWidth = 900 }) {
 
 /* ===== Glavna stranica ===== */
 export default function KontrolnaKnjiga({ clanovi = [] }) {
-  // podatke čitamo iz Firestore-a (kontrolnaKnjiga)
+  const { orgId, orgName } = useActiveOrg(); // očekujem da hook vraća barem orgId
+
+  // podaci iz Firestore-a (kontrolnaKnjiga) – filtrirano po orgId
   const [oprema, setOprema] = useState([]);
 
   const [addEquipOpen, setAddEquipOpen] = useState(false);
@@ -122,12 +127,16 @@ export default function KontrolnaKnjiga({ clanovi = [] }) {
 
   // Realtime subscribe + ESC zatvaranje
   useEffect(() => {
+    if (!orgId) return;
+
     let unsub;
     (async () => {
-      unsub = await KontrolnaKnjigaAPI.subscribe(setOprema);
+      // samo dokumenti za taj DVD
+      unsub = await KontrolnaKnjigaAPI.subscribe(setOprema, [["orgId", "==", orgId]]);
     })();
+
     return () => unsub && unsub();
-  }, []);
+  }, [orgId]);
 
   useEffect(() => {
     const onEsc = (e) => {
@@ -151,6 +160,11 @@ export default function KontrolnaKnjiga({ clanovi = [] }) {
 
   /* ==== OPREMA (Firestore) ==== */
   async function addOrUpdateEquipment() {
+    if (!orgId) {
+      alert("Nema odabranog DVD-a (orgId).");
+      return;
+    }
+
     const naziv = newEquipName.trim();
     if (!naziv || !newEquipCat) return;
 
@@ -159,15 +173,18 @@ export default function KontrolnaKnjiga({ clanovi = [] }) {
         await KontrolnaKnjigaAPI.update(editEquip.id, {
           naziv,
           kategorija: newEquipCat,
-          // unosi ostaju kakvi jesu (ne diramo ih ovdje)
+          // orgId ne mijenjamo (ali ga “zadržimo” ako je slučajno falio)
+          orgId: editEquip.orgId || orgId,
         });
       } else {
         await KontrolnaKnjigaAPI.create({
+          orgId,
           naziv,
           kategorija: newEquipCat,
           unosi: [], // start empty
         });
       }
+
       setNewEquipName("");
       setNewEquipCat("");
       setEditEquip(null);
@@ -179,7 +196,7 @@ export default function KontrolnaKnjiga({ clanovi = [] }) {
   }
 
   async function deleteEquipment(id) {
-    if (!confirm("Obrisati ovu opremu i sve unose?")) return;
+    if (!window.confirm("Obrisati ovu opremu i sve unose?")) return;
     try {
       await KontrolnaKnjigaAPI.remove(id);
     } catch (err) {
@@ -191,15 +208,16 @@ export default function KontrolnaKnjiga({ clanovi = [] }) {
   /* ==== UNOSI (kao array na dokumentu) ==== */
   function openAddEntry(equipId, entry = null) {
     setActiveEquipId(equipId);
+
     if (entry) {
       setEditEntry(entry);
-      setFNaziv(entry.naziv);
-      setFDatum(fromYMD(entry.datumYMD));
-      setFTimeFrom(entry.vrijemeOd);
-      setFTimeTo(entry.vrijemeDo);
-      setFOpis(entry.opis);
-      setFGorivo(entry.dodanoGorivo);
-      setFKorisnik(entry.korisnik);
+      setFNaziv(entry.naziv || "");
+      setFDatum(fromYMD(entry.datumYMD) || new Date());
+      setFTimeFrom(entry.vrijemeOd || "");
+      setFTimeTo(entry.vrijemeDo || "");
+      setFOpis(entry.opis || "");
+      setFGorivo(entry.dodanoGorivo || "");
+      setFKorisnik(entry.korisnik || "");
     } else {
       setEditEntry(null);
       setFNaziv("");
@@ -210,27 +228,29 @@ export default function KontrolnaKnjiga({ clanovi = [] }) {
       setFGorivo("");
       setFKorisnik("");
     }
+
     setAddEntryOpen(true);
   }
 
   async function saveEntry() {
     if (!activeEquipId) return;
-    const minutes =
-      fTimeFrom && fTimeTo
-        ? timeToMinutes(fTimeTo) - timeToMinutes(fTimeFrom)
-        : 0;
+
+    const diff =
+      fTimeFrom && fTimeTo ? timeToMinutes(fTimeTo) - timeToMinutes(fTimeFrom) : 0;
+    const minutes = Math.max(0, diff);
+
     const entry = {
-      // id je timestamp + random suffix da izbjegnemo kolizije
       id: editEntry?.id || `e_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-      naziv: fNaziv,
+      naziv: fNaziv || "",
       datumYMD: toYMD(fDatum),
-      vrijemeOd: fTimeFrom,
-      vrijemeDo: fTimeTo,
+      vrijemeOd: fTimeFrom || "",
+      vrijemeDo: fTimeTo || "",
       trajanje: minutes > 0 ? minutesToHhMm(minutes) : "—",
-      opis: fOpis.trim(),
-      dodanoGorivo: fGorivo.trim(),
-      korisnik: fKorisnik,
+      opis: (fOpis || "").trim(),
+      dodanoGorivo: (fGorivo || "").trim(),
+      korisnik: fKorisnik || "",
     };
+
     if (!entry.datumYMD || !entry.korisnik) {
       alert("Popuni obavezna polja (datum i korisnik).");
       return;
@@ -240,9 +260,10 @@ export default function KontrolnaKnjiga({ clanovi = [] }) {
       const equip = oprema.find((o) => o.id === activeEquipId);
       if (!equip) return;
 
+      const current = Array.isArray(equip.unosi) ? equip.unosi : [];
       const newUnosi = editEntry
-        ? equip.unosi.map((u) => (u.id === entry.id ? entry : u))
-        : [entry, ...(equip.unosi || [])];
+        ? current.map((u) => (u.id === entry.id ? entry : u))
+        : [entry, ...current];
 
       await KontrolnaKnjigaAPI.update(activeEquipId, { unosi: newUnosi });
 
@@ -255,11 +276,12 @@ export default function KontrolnaKnjiga({ clanovi = [] }) {
   }
 
   async function deleteEntry(equipId, entryId) {
-    if (!confirm("Obrisati ovaj unos?")) return;
+    if (!window.confirm("Obrisati ovaj unos?")) return;
     try {
       const equip = oprema.find((o) => o.id === equipId);
       if (!equip) return;
-      const newUnosi = (equip.unosi || []).filter((u) => u.id !== entryId);
+      const current = Array.isArray(equip.unosi) ? equip.unosi : [];
+      const newUnosi = current.filter((u) => u.id !== entryId);
       await KontrolnaKnjigaAPI.update(equipId, { unosi: newUnosi });
     } catch (err) {
       console.error("Greška brisanja unosa:", err);
@@ -271,22 +293,39 @@ export default function KontrolnaKnjiga({ clanovi = [] }) {
   const grouped = useMemo(() => {
     const res = {};
     kategorije.forEach((k) => (res[k] = { items: [], stats: { count: 0, min: 0, lit: 0 } }));
-    oprema.forEach((o) => {
+
+    (oprema || []).forEach((o) => {
       const key = o.kategorija || "Ostalo";
       if (!res[key]) res[key] = { items: [], stats: { count: 0, min: 0, lit: 0 } };
       res[key].items.push(o);
-      (o.unosi || []).forEach((u) => {
+
+      const unosi = Array.isArray(o.unosi) ? o.unosi : [];
+      unosi.forEach((u) => {
         res[key].stats.count += 1;
-        res[key].stats.min += timeToMinutes(u.vrijemeDo) - timeToMinutes(u.vrijemeOd);
+        const m = Math.max(0, timeToMinutes(u.vrijemeDo) - timeToMinutes(u.vrijemeOd));
+        res[key].stats.min += m;
         res[key].stats.lit += parseLiters(u.dodanoGorivo);
       });
     });
+
     return res;
   }, [oprema]);
+
+  if (!orgId) {
+    return (
+      <div style={{ padding: 20 }}>
+        <h2>Kontrolna knjiga</h2>
+        <div className="info">Nema odabranog DVD-a (orgId). Otvori aplikaciju kroz /app/:orgId/…</div>
+      </div>
+    );
+  }
 
   return (
     <div style={{ padding: 20 }}>
       <h2>Kontrolna knjiga</h2>
+      <div style={{ color: "#666", marginBottom: 10 }}>
+        DVD: <b>{orgName || orgId}</b>
+      </div>
 
       <button
         onClick={() => {
@@ -318,110 +357,112 @@ export default function KontrolnaKnjiga({ clanovi = [] }) {
             <div style={{ color: "#555", marginBottom: 8, fontSize: 14 }}>
               {st.count} unosa • {minutesToHhMm(st.min)} • {st.lit.toFixed(2)} L
             </div>
+
             {grouped[cat].items.length ? (
-              grouped[cat].items.map((item) => (
-                <div
-                  key={item.id}
-                  style={{
-                    border: "1px solid #ccc",
-                    borderRadius: 12,
-                    marginBottom: 16,
-                    overflow: "hidden",
-                    background: "#fff",
-                  }}
-                >
+              grouped[cat].items.map((item) => {
+                const unosi = Array.isArray(item.unosi) ? item.unosi : [];
+                return (
                   <div
+                    key={item.id}
                     style={{
-                      padding: 12,
-                      background: "#f6f6f6",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 8,
+                      border: "1px solid #ccc",
+                      borderRadius: 12,
+                      marginBottom: 16,
+                      overflow: "hidden",
+                      background: "#fff",
                     }}
                   >
-                    <b>{item.naziv}</b>
-                    <span style={{ color: "#777" }}>
-                      {(item.unosi || []).length} unosa
-                    </span>
-                    <div style={{ flex: 1 }} />
-                    <button onClick={() => openAddEntry(item.id)}>+ Dodaj unos</button>
-                    <button
-                      onClick={() => {
-                        setEditEquip(item);
-                        setNewEquipName(item.naziv);
-                        setNewEquipCat(item.kategorija || "");
-                        setAddEquipOpen(true);
+                    <div
+                      style={{
+                        padding: 12,
+                        background: "#f6f6f6",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
                       }}
-                      className="btn-secondary"
-                      style={{ marginLeft: 6 }}
                     >
-                      Uredi opremu
-                    </button>
-                    <button
-                      onClick={() => deleteEquipment(item.id)}
-                      className="btn-danger"
-                      style={{ marginLeft: 6 }}
-                    >
-                      Obriši
-                    </button>
-                  </div>
+                      <b>{item.naziv}</b>
+                      <span style={{ color: "#777" }}>{unosi.length} unosa</span>
+                      <div style={{ flex: 1 }} />
+                      <button onClick={() => openAddEntry(item.id)}>+ Dodaj unos</button>
+                      <button
+                        onClick={() => {
+                          setEditEquip(item);
+                          setNewEquipName(item.naziv || "");
+                          setNewEquipCat(item.kategorija || "");
+                          setAddEquipOpen(true);
+                        }}
+                        className="btn-secondary"
+                        style={{ marginLeft: 6 }}
+                      >
+                        Uredi opremu
+                      </button>
+                      <button
+                        onClick={() => deleteEquipment(item.id)}
+                        className="btn-danger"
+                        style={{ marginLeft: 6 }}
+                      >
+                        Obriši
+                      </button>
+                    </div>
 
-                  <div style={{ overflowX: "auto" }}>
-                    <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 920 }}>
-                      <thead>
-                        <tr style={{ background: "#eee" }}>
-                          <th style={th}>Vrsta rada</th>
-                          <th style={th}>Datum</th>
-                          <th style={th}>Vrijeme od</th>
-                          <th style={th}>Vrijeme do</th>
-                          <th style={th}>Trajanje</th>
-                          <th style={th}>Opis</th>
-                          <th style={th}>Dodano gorivo</th>
-                          <th style={th}>Korisnik</th>
-                          <th style={thRight}>Akcije</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(item.unosi || []).length ? (
-                          (item.unosi || []).map((u) => (
-                            <tr key={u.id}>
-                              <td style={td}>{u.naziv || "—"}</td>
-                              <td style={td}>{u.datumYMD || "—"}</td>
-                              <td style={td}>{u.vrijemeOd || "—"}</td>
-                              <td style={td}>{u.vrijemeDo || "—"}</td>
-                              <td style={td}>{u.trajanje || "—"}</td>
-                              <td style={td}>{u.opis || "—"}</td>
-                              <td style={td}>{u.dodanoGorivo || "—"}</td>
-                              <td style={td}>{u.korisnik || "—"}</td>
-                              <td style={tdRight}>
-                                <button
-                                  onClick={() => openAddEntry(item.id, u)}
-                                  className="btn-secondary"
-                                  style={{ marginRight: 6 }}
-                                >
-                                  Uredi
-                                </button>
-                                <button
-                                  onClick={() => deleteEntry(item.id, u.id)}
-                                  className="btn-danger"
-                                >
-                                  Obriši
-                                </button>
+                    <div style={{ overflowX: "auto" }}>
+                      <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 920 }}>
+                        <thead>
+                          <tr style={{ background: "#eee" }}>
+                            <th style={th}>Vrsta rada</th>
+                            <th style={th}>Datum</th>
+                            <th style={th}>Vrijeme od</th>
+                            <th style={th}>Vrijeme do</th>
+                            <th style={th}>Trajanje</th>
+                            <th style={th}>Opis</th>
+                            <th style={th}>Dodano gorivo</th>
+                            <th style={th}>Korisnik</th>
+                            <th style={thRight}>Akcije</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {unosi.length ? (
+                            unosi.map((u) => (
+                              <tr key={u.id}>
+                                <td style={td}>{u.naziv || "—"}</td>
+                                <td style={td}>{u.datumYMD || "—"}</td>
+                                <td style={td}>{u.vrijemeOd || "—"}</td>
+                                <td style={td}>{u.vrijemeDo || "—"}</td>
+                                <td style={td}>{u.trajanje || "—"}</td>
+                                <td style={td}>{u.opis || "—"}</td>
+                                <td style={td}>{u.dodanoGorivo || "—"}</td>
+                                <td style={td}>{u.korisnik || "—"}</td>
+                                <td style={tdRight}>
+                                  <button
+                                    onClick={() => openAddEntry(item.id, u)}
+                                    className="btn-secondary"
+                                    style={{ marginRight: 6 }}
+                                  >
+                                    Uredi
+                                  </button>
+                                  <button
+                                    onClick={() => deleteEntry(item.id, u.id)}
+                                    className="btn-danger"
+                                  >
+                                    Obriši
+                                  </button>
+                                </td>
+                              </tr>
+                            ))
+                          ) : (
+                            <tr>
+                              <td colSpan={9} style={{ padding: 12, color: "#777" }}>
+                                Nema unosa.
                               </td>
                             </tr>
-                          ))
-                        ) : (
-                          <tr>
-                            <td colSpan={9} style={{ padding: 12, color: "#777" }}>
-                              Nema unosa.
-                            </td>
-                          </tr>
-                        )}
-                      </tbody>
-                    </table>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             ) : (
               <div style={{ color: "#777", marginLeft: 6 }}>Nema opreme.</div>
             )}
@@ -442,17 +483,14 @@ export default function KontrolnaKnjiga({ clanovi = [] }) {
         <div style={{ display: "grid", gap: 12 }}>
           <div style={field}>
             <label style={label}>Kategorija</label>
-            <select
-              value={newEquipCat}
-              onChange={(e) => setNewEquipCat(e.target.value)}
-              style={input}
-            >
+            <select value={newEquipCat} onChange={(e) => setNewEquipCat(e.target.value)} style={input}>
               <option value="">— Odaberi kategoriju —</option>
               {kategorije.map((k) => (
                 <option key={k}>{k}</option>
               ))}
             </select>
           </div>
+
           <div style={field}>
             <label style={label}>Naziv</label>
             <input
@@ -462,6 +500,7 @@ export default function KontrolnaKnjiga({ clanovi = [] }) {
               style={input}
             />
           </div>
+
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
             <button className="btn-secondary" onClick={() => setAddEquipOpen(false)}>
               Odustani
@@ -490,11 +529,7 @@ export default function KontrolnaKnjiga({ clanovi = [] }) {
         >
           <div style={field}>
             <label style={label}>Vrsta rada</label>
-            <select
-              value={fNaziv}
-              onChange={(e) => setFNaziv(e.target.value)}
-              style={input}
-            >
+            <select value={fNaziv} onChange={(e) => setFNaziv(e.target.value)} style={input}>
               <option value="">— Odaberi —</option>
               <option>Probni rad</option>
               <option>Intervencija</option>
@@ -505,32 +540,17 @@ export default function KontrolnaKnjiga({ clanovi = [] }) {
 
           <div style={field}>
             <label style={label}>Datum</label>
-            <DatePicker
-              selected={fDatum}
-              onChange={(d) => setFDatum(d)}
-              dateFormat="dd.MM.yyyy."
-              locale="hr"
-            />
+            <DatePicker selected={fDatum} onChange={(d) => setFDatum(d)} dateFormat="dd.MM.yyyy." locale="hr" />
           </div>
 
           <div style={field}>
             <label style={label}>Vrijeme od</label>
-            <input
-              type="time"
-              value={fTimeFrom}
-              onChange={(e) => setFTimeFrom(e.target.value)}
-              style={input}
-            />
+            <input type="time" value={fTimeFrom} onChange={(e) => setFTimeFrom(e.target.value)} style={input} />
           </div>
 
           <div style={field}>
             <label style={label}>Vrijeme do</label>
-            <input
-              type="time"
-              value={fTimeTo}
-              onChange={(e) => setFTimeTo(e.target.value)}
-              style={input}
-            />
+            <input type="time" value={fTimeTo} onChange={(e) => setFTimeTo(e.target.value)} style={input} />
           </div>
 
           <div style={{ ...field, gridColumn: "1 / -1" }}>
@@ -545,23 +565,14 @@ export default function KontrolnaKnjiga({ clanovi = [] }) {
 
           <div style={field}>
             <label style={label}>Dodano gorivo (L)</label>
-            <input
-              value={fGorivo}
-              onChange={(e) => setFGorivo(e.target.value)}
-              placeholder="npr. 0.5"
-              style={input}
-            />
+            <input value={fGorivo} onChange={(e) => setFGorivo(e.target.value)} placeholder="npr. 0.5" style={input} />
           </div>
 
           <div style={field}>
             <label style={label}>Tko je koristio</label>
-            <select
-              value={fKorisnik}
-              onChange={(e) => setFKorisnik(e.target.value)}
-              style={input}
-            >
+            <select value={fKorisnik} onChange={(e) => setFKorisnik(e.target.value)} style={input}>
               <option value="">— Odaberi člana —</option>
-              {clanovi.map((c) => (
+              {(clanovi || []).map((c) => (
                 <option key={c.id} value={`${c.ime} ${c.prezime}`}>
                   {c.ime} {c.prezime}
                 </option>

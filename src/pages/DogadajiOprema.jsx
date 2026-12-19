@@ -1,6 +1,7 @@
 // src/pages/DogadajiOprema.jsx
 import { useEffect, useState } from "react";
 import { OpremaAPI } from "../services/db";
+import { useActiveOrg } from "../hooks/useActiveOrg";
 
 // isto normaliziraj i u komponenti (drži u sync s API helperom)
 const normalizeName = (s) =>
@@ -12,6 +13,8 @@ const normalizeName = (s) =>
     .replace(/\s+/g, " ");
 
 export default function DogadajiOprema() {
+  const { orgId, loading, role, error } = useActiveOrg();
+
   const [oprema, setOprema] = useState([]);
   const [novoIme, setNovoIme] = useState("");
 
@@ -19,14 +22,18 @@ export default function DogadajiOprema() {
   const [editId, setEditId] = useState(null);
   const [editNaziv, setEditNaziv] = useState("");
 
-  // realtime subscribe
+  // realtime subscribe (org-aware)
   useEffect(() => {
+    if (loading) return;
+    if (!orgId) return;
+
     let unsub;
     (async () => {
-      unsub = await OpremaAPI.subscribe(setOprema);
+      unsub = await OpremaAPI.subscribe(orgId, setOprema);
     })();
+
     return () => unsub && unsub();
-  }, []);
+  }, [loading, orgId]);
 
   const postojiDuplikat = (name, ignoreId = null) => {
     const key = normalizeName(name);
@@ -39,6 +46,11 @@ export default function DogadajiOprema() {
     const val = (novoIme || "").trim();
     if (!val) return;
 
+    if (!orgId) {
+      alert("Nema orgId (odaberi DVD / prijavi se).");
+      return;
+    }
+
     // lokalna provjera
     if (postojiDuplikat(val)) {
       alert("Ta oprema već postoji.");
@@ -47,7 +59,7 @@ export default function DogadajiOprema() {
 
     // backend provjera + kreiraj-ili-vrati
     try {
-      await OpremaAPI.createIfNotExists(val);
+      await OpremaAPI.createIfNotExists(orgId, val);
       setNovoIme("");
     } catch (err) {
       console.error(err);
@@ -56,11 +68,21 @@ export default function DogadajiOprema() {
   };
 
   const obrisi = async (id) => {
+    if (!orgId) {
+      alert("Nema orgId (odaberi DVD / prijavi se).");
+      return;
+    }
     if (!window.confirm("Obrisati ovu opremu?")) return;
-    await OpremaAPI.remove(id);
-    if (editId === id) {
-      setEditId(null);
-      setEditNaziv("");
+
+    try {
+      await OpremaAPI.remove(orgId, id);
+      if (editId === id) {
+        setEditId(null);
+        setEditNaziv("");
+      }
+    } catch (err) {
+      console.error(err);
+      alert("Ne mogu obrisati opremu.");
     }
   };
 
@@ -78,6 +100,11 @@ export default function DogadajiOprema() {
     const val = (editNaziv || "").trim();
     if (!editId || !val) return;
 
+    if (!orgId) {
+      alert("Nema orgId (odaberi DVD / prijavi se).");
+      return;
+    }
+
     // spriječi preimenovanje u već postojeće ime (case-insensitive)
     if (postojiDuplikat(val, editId)) {
       alert("Već postoji oprema s tim imenom.");
@@ -85,7 +112,7 @@ export default function DogadajiOprema() {
     }
 
     try {
-      await OpremaAPI.updateName(editId, val);
+      await OpremaAPI.updateName(orgId, editId, val);
       setEditId(null);
       setEditNaziv("");
     } catch (err) {
@@ -110,6 +137,25 @@ export default function DogadajiOprema() {
       odustaniEdit();
     }
   };
+
+  // UI stanja
+  if (loading) return <div>Učitavam…</div>;
+  if (error) return <div style={{ color: "#900" }}>Greška: {error}</div>;
+
+  // superadmin nema orgId dok ne odabere org (po tvom hooku)
+  if (!orgId) {
+    return (
+      <div className="oprema-wrap">
+        <h2>Događaji – oprema</h2>
+        <p style={{ color: "#900" }}>
+          Nema orgId (nije odabran DVD / URL nije /app/:orgId/...).
+        </p>
+        {role === "superadmin" && (
+          <p>Ulogiran si kao superadmin — prvo odaberi/otvori neki DVD.</p>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="oprema-wrap">
@@ -143,7 +189,10 @@ export default function DogadajiOprema() {
               return (
                 <tr key={it.id}>
                   <td>{i + 1}</td>
-                  <td onDoubleClick={() => startEdit(it)} title="Dvoklik za uređivanje">
+                  <td
+                    onDoubleClick={() => startEdit(it)}
+                    title="Dvoklik za uređivanje"
+                  >
                     {isEditing ? (
                       <input
                         autoFocus

@@ -1,5 +1,6 @@
 // src/pages/Vozila.jsx
 import { useState, useMemo, useEffect } from "react";
+import { useParams } from "react-router-dom";
 import DatePicker, { registerLocale } from "react-datepicker";
 import hr from "date-fns/locale/hr";
 registerLocale("hr", hr);
@@ -22,7 +23,8 @@ function fromYMD(ymd) {
 }
 
 export default function Vozila() {
-  // === LOKALNO STANJE (kao u Clanovi.jsx) ===
+  const { orgId } = useParams();
+
   const [vozila, setVozila] = useState([]);
   const [lastError, setLastError] = useState("");
 
@@ -43,17 +45,32 @@ export default function Vozila() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmId, setConfirmId] = useState(null);
 
-  /* === UČITAVANJE IZ BAZE (REALTIME) === */
+  const resetForm = () => {
+    setTip("");
+    setModel("");
+    setRegistracija("");
+    setTehnickiDate(null);
+    setServisDate(null);
+    setStatus("");
+    setEditId(null);
+    setSaving(false);
+    setLastError("");
+  };
+
+  /* === UČITAVANJE IZ BAZE (REALTIME) — PO DVD-u === */
   useEffect(() => {
+    if (!orgId) return;
+
     let unsub;
     (async () => {
       try {
-        unsub = await VozilaAPI.subscribe(setVozila);
+        unsub = await VozilaAPI.subscribe(orgId, setVozila);
       } catch (err) {
         console.error("Greška pri subscribe-u na vozila:", err);
         setLastError(err?.message || String(err));
       }
     })();
+
     // ESC zatvaranje forma/confirm
     const onEsc = (e) => {
       if (e.key === "Escape") {
@@ -66,24 +83,15 @@ export default function Vozila() {
         }
       }
     };
+
     window.addEventListener("keydown", onEsc);
     return () => {
       unsub && unsub();
       window.removeEventListener("keydown", onEsc);
     };
-  }, [showForm, confirmOpen]);
-
-  const resetForm = () => {
-    setTip("");
-    setModel("");
-    setRegistracija("");
-    setTehnickiDate(null);
-    setServisDate(null);
-    setStatus("");
-    setEditId(null);
-    setSaving(false);
-    setLastError("");
-  };
+    // NOTE: showForm/confirmOpen NE stavljamo u deps da ne resubscribe-a stalno
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orgId]);
 
   // Dodavanje u Firestore
   const dodajVozilo = async () => {
@@ -102,10 +110,9 @@ export default function Vozila() {
         servis: toYMD(servisDate) || "",
         status,
       };
-      console.log("[Vozila] create payload:", payload);
-      await VozilaAPI.create(payload);
+      await VozilaAPI.create(orgId, payload);
       resetForm();
-      setShowForm(false); // subscribe će donijeti novi zapis
+      setShowForm(false);
     } catch (err) {
       console.error("Greška pri dodavanju vozila:", err);
       setLastError(err?.message || String(err));
@@ -130,8 +137,7 @@ export default function Vozila() {
         servis: toYMD(servisDate) || "",
         status,
       };
-      console.log("[Vozila] update payload:", editId, payload);
-      await VozilaAPI.update(editId, payload);
+      await VozilaAPI.update(orgId, editId, payload);
       resetForm();
       setShowForm(false);
     } catch (err) {
@@ -168,7 +174,7 @@ export default function Vozila() {
     setConfirmId(null);
     if (!id) return;
     try {
-      await VozilaAPI.remove(id);
+      await VozilaAPI.remove(orgId, id);
     } catch (err) {
       console.error("Greška pri brisanju vozila:", err);
       setLastError(err?.message || String(err));
@@ -186,7 +192,6 @@ export default function Vozila() {
     <div className="main-content">
       <h2>Vozila</h2>
 
-      {/* Error banner ako nešto pođe po zlu (rules, offline, sl.) */}
       {lastError && (
         <div
           style={{
@@ -255,9 +260,16 @@ export default function Vozila() {
         </table>
       </div>
 
-      {/* Modal forma */}
       {showForm && (
-        <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => { resetForm(); setShowForm(false); }}>
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => {
+            resetForm();
+            setShowForm(false);
+          }}
+        >
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h3>{editId ? "Uredi vozilo" : "Dodaj vozilo"}</h3>
 
@@ -274,11 +286,7 @@ export default function Vozila() {
 
               <div className="form-col">
                 <label>Model</label>
-                <input
-                  type="text"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                />
+                <input type="text" value={model} onChange={(e) => setModel(e.target.value)} />
               </div>
 
               <div className="form-col">
@@ -346,6 +354,7 @@ export default function Vozila() {
                     {saving ? "Spremam..." : "Spremi"}
                   </button>
                 )}
+
                 <button
                   className="btn-secondary"
                   onClick={() => {
@@ -361,9 +370,16 @@ export default function Vozila() {
         </div>
       )}
 
-      {/* Custom confirm modal za brisanje */}
       {confirmOpen && (
-        <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => { setConfirmOpen(false); setConfirmId(null); }}>
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => {
+            setConfirmOpen(false);
+            setConfirmId(null);
+          }}
+        >
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h3>Potvrda brisanja</h3>
             <div className="modal-body">
@@ -371,7 +387,9 @@ export default function Vozila() {
                 Sigurno obrisati vozilo{" "}
                 <b>
                   {voziloZaPotvrdu
-                    ? `${voziloZaPotvrdu.model || "bez modela"} (${voziloZaPotvrdu.registracija || "bez registracije"})`
+                    ? `${voziloZaPotvrdu.model || "bez modela"} (${
+                        voziloZaPotvrdu.registracija || "bez registracije"
+                      })`
                     : "?"}
                 </b>
                 ?

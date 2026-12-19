@@ -1,21 +1,24 @@
 // src/pages/Oprema.jsx
-import { useState, useMemo, useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { makeId } from "../utils/id";
 import { toSlug } from "../utils/slug";
 import { OPREMA_KATEGORIJE } from "../constants/opremaKategorije";
 import Modal from "../components/Modal";
 
-<Link className="cat-btn" to="/oprema/cijevi">Vatrogasne cijevi</Link>
-
+import { OpremaAPI } from "../services/db";
+import useActiveOrg from "../hooks/useActiveOrg";
 
 const CIJEV_TIP_OPCIJE = ["Tlačna", "Usisna"];
 const CIJEV_PROMJER_OPCIJE = ["A", "B", "C", "D"];
 
-export default function Oprema({ oprema = [], setOprema }) {
+export default function Oprema() {
   const { kat } = useParams();
+  const { orgId } = useActiveOrg();
+
+  const [oprema, setOprema] = useState([]);
+  const [lastError, setLastError] = useState("");
+
   const [naziv, setNaziv] = useState("");
-  const [kategorija, setKategorija] = useState("Armature");
   const [inv, setInv] = useState("");
   const [editId, setEditId] = useState(null);
   const [q, setQ] = useState("");
@@ -29,73 +32,128 @@ export default function Oprema({ oprema = [], setOprema }) {
 
   const isCijevi = selectedCategory === "Vatrogasne cijevi";
 
+  // realtime subscribe (org-aware)
   useEffect(() => {
-    if (!selectedCategory) setKategorija("Armature");
-  }, [selectedCategory]);
+    if (!orgId) return;
+    let unsub;
+
+    (async () => {
+      try {
+        unsub = await OpremaAPI.subscribe(setOprema, [["orgId", "==", orgId]]);
+      } catch (err) {
+        console.error("Greška pri subscribe-u na opremu:", err);
+        setLastError(err?.message || String(err));
+      }
+    })();
+
+    return () => unsub && unsub();
+  }, [orgId]);
+
+  // ESC za zatvaranje modala / reset forme
+  useEffect(() => {
+    const onEsc = (e) => {
+      if (e.key === "Escape") {
+        if (openModal) setOpenModal(false);
+        resetForm();
+      }
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openModal]);
 
   const resetForm = () => {
     setNaziv("");
     setInv("");
     setEditId(null);
-    if (!selectedCategory) setKategorija("Armature");
     setCTip("Tlačna");
     setCPromjer("C");
+    setLastError("");
   };
 
-  const dodaj = () => {
-    const cat = selectedCategory ?? kategorija;
-    if (naziv.trim() === "" || !cat) return;
+  const dodaj = async () => {
+    if (!orgId) {
+      alert("Nema odabranog DVD-a (orgId).");
+      return;
+    }
+    if (!selectedCategory) return; // ne dodajemo bez kategorije route-a
+    if (!naziv.trim()) return;
 
     const base = {
-      id: makeId(),
+      orgId,
       naziv: naziv.trim(),
-      kategorija: cat,
-      inv: inv.trim(),
+      kategorija: selectedCategory,
+      inv: inv.trim() || "",
     };
 
     const payload = isCijevi ? { ...base, tip: cTip, promjer: cPromjer } : base;
-    setOprema([...oprema, payload]);
-    resetForm();
+
+    try {
+      await OpremaAPI.create(payload);
+      resetForm();
+    } catch (err) {
+      console.error("Greška dodavanja opreme:", err);
+      setLastError(err?.message || String(err));
+    }
   };
 
-  const spremi = () => {
-    const cat = selectedCategory ?? kategorija;
-    if (!editId || naziv.trim() === "" || !cat) return;
+  const spremi = async () => {
+    if (!orgId) {
+      alert("Nema odabranog DVD-a (orgId).");
+      return;
+    }
+    if (!editId) return;
+    if (!selectedCategory) return;
+    if (!naziv.trim()) return;
 
-    setOprema(
-      oprema.map((o) => {
-        if (o.id !== editId) return o;
-        const base = {
-          ...o,
-          naziv: naziv.trim(),
-          kategorija: cat,
-          inv: inv.trim(),
-        };
-        return isCijevi ? { ...base, tip: cTip, promjer: cPromjer } : base;
-      })
-    );
-    resetForm();
+    const base = {
+      // orgId ostaje isti
+      orgId,
+      naziv: naziv.trim(),
+      kategorija: selectedCategory,
+      inv: inv.trim() || "",
+    };
+
+    const payload = isCijevi ? { ...base, tip: cTip, promjer: cPromjer } : base;
+
+    try {
+      await OpremaAPI.update(editId, payload);
+      resetForm();
+      setOpenModal(false);
+    } catch (err) {
+      console.error("Greška spremanja opreme:", err);
+      setLastError(err?.message || String(err));
+    }
   };
 
   const uredi = (id) => {
     const o = oprema.find((x) => x.id === id);
     if (!o) return;
-    setEditId(id);
-    setNaziv(o.naziv);
-    setInv(o.inv || "");
-    setKategorija(o.kategorija);
 
+    setEditId(id);
+    setNaziv(o.naziv || "");
+    setInv(o.inv || "");
+
+    // cijevi: povuci i tip/promjer te otvori modal
     if (o.kategorija === "Vatrogasne cijevi") {
       setCTip(o.tip || "Tlačna");
       setCPromjer(o.promjer || "C");
       setOpenModal(true);
+    } else {
+      // za druge kategorije nema posebnog modala
+      setOpenModal(false);
     }
   };
 
-  const obrisi = (id) => {
+  const obrisi = async (id) => {
     if (!window.confirm("Sigurno obrisati opremu?")) return;
-    setOprema(oprema.filter((o) => o.id !== id));
-    if (editId === id) resetForm();
+    try {
+      await OpremaAPI.remove(id);
+      if (editId === id) resetForm();
+    } catch (err) {
+      console.error("Greška brisanja opreme:", err);
+      setLastError(err?.message || String(err));
+    }
   };
 
   const listForView = useMemo(() => {
@@ -103,20 +161,20 @@ export default function Oprema({ oprema = [], setOprema }) {
     return oprema.filter((o) => o.kategorija === selectedCategory);
   }, [oprema, selectedCategory]);
 
-  const filtered = useMemo(
-    () =>
-      listForView.filter((o) => {
-        const ql = q.toLowerCase();
-        return (
-          (o.naziv || "").toLowerCase().includes(ql) ||
-          (o.kategorija || "").toLowerCase().includes(ql) ||
-          ((o.inv || "") + "").toLowerCase().includes(ql) ||
-          ((o.tip || "") + "").toLowerCase().includes(ql) ||
-          ((o.promjer || "") + "").toLowerCase().includes(ql)
-        );
-      }),
-    [listForView, q]
-  );
+  const filtered = useMemo(() => {
+    const ql = q.trim().toLowerCase();
+    if (!ql) return listForView;
+
+    return listForView.filter((o) => {
+      return (
+        (o.naziv || "").toLowerCase().includes(ql) ||
+        (o.kategorija || "").toLowerCase().includes(ql) ||
+        String(o.inv || "").toLowerCase().includes(ql) ||
+        String(o.tip || "").toLowerCase().includes(ql) ||
+        String(o.promjer || "").toLowerCase().includes(ql)
+      );
+    });
+  }, [listForView, q]);
 
   // Root: kategorije
   if (!kat) {
@@ -124,6 +182,12 @@ export default function Oprema({ oprema = [], setOprema }) {
       <div style={{ padding: 24 }}>
         <h2>Oprema</h2>
         <p>Odaberi kategoriju:</p>
+
+        {/* brzi shortcut */}
+        <div style={{ marginBottom: 10 }}>
+          <Link className="cat-btn" to="/oprema/cijevi">Vatrogasne cijevi</Link>
+        </div>
+
         <div className="category-grid">
           {OPREMA_KATEGORIJE.map((k) => (
             <Link key={k} className="cat-btn" to={`/oprema/${toSlug(k)}`}>
@@ -155,12 +219,27 @@ export default function Oprema({ oprema = [], setOprema }) {
         <Link to="/oprema">← Sve kategorije</Link>
       </div>
 
+      {lastError && (
+        <div
+          style={{
+            background: "#ffe6e6",
+            border: "1px solid #ffb3b3",
+            color: "#900",
+            padding: "8px 12px",
+            borderRadius: 6,
+            margin: "10px 0 12px",
+          }}
+        >
+          <b>Greška:</b> {lastError}
+        </div>
+      )}
+
+      {/* Forma dodavanja */}
       {isCijevi ? (
         <div style={{ margin: "8px 0 16px" }}>
           <button
             onClick={() => {
               resetForm();
-              setKategorija("Vatrogasne cijevi");
               setOpenModal(true);
             }}
           >
@@ -171,19 +250,11 @@ export default function Oprema({ oprema = [], setOprema }) {
         <div className="form-row">
           <input
             type="text"
-            placeholder="Naziv opreme"
+            placeholder="Naziv opreme (obavezno)"
             value={naziv}
             onChange={(e) => setNaziv(e.target.value)}
           />
-          <select
-            value={selectedCategory ? selectedCategory : kategorija}
-            onChange={(e) => setKategorija(e.target.value)}
-            disabled={!!selectedCategory}
-          >
-            {OPREMA_KATEGORIJE.map((k) => (
-              <option key={k}>{k}</option>
-            ))}
-          </select>
+
           <input
             type="text"
             placeholder="Inventarski broj (opcionalno)"
@@ -192,13 +263,20 @@ export default function Oprema({ oprema = [], setOprema }) {
           />
 
           {editId === null ? (
-            <button onClick={dodaj}>Dodaj</button>
+            <button onClick={dodaj} disabled={!naziv.trim()}>
+              Dodaj
+            </button>
           ) : (
             <>
-              <button className="btn-secondary" onClick={spremi}>
+              <button className="btn-secondary" onClick={spremi} disabled={!naziv.trim()}>
                 Spremi izmjene
               </button>
-              <button className="btn-secondary" onClick={resetForm}>
+              <button
+                className="btn-secondary"
+                onClick={() => {
+                  resetForm();
+                }}
+              >
                 Odustani
               </button>
             </>
@@ -259,13 +337,13 @@ export default function Oprema({ oprema = [], setOprema }) {
       </div>
 
       {/* Modal za dodavanje/uređivanje cijevi */}
-      <Modal open={openModal} onClose={() => setOpenModal(false)}>
+      <Modal open={openModal} onClose={() => { setOpenModal(false); resetForm(); }}>
         <h3>{editId ? "Uredi vatrogasnu cijev" : "Dodaj vatrogasnu cijev"}</h3>
 
         <div className="form-row" style={{ marginTop: 12 }}>
           <input
             type="text"
-            placeholder="Naziv (npr. C52 15 m)"
+            placeholder="Naziv (obavezno) (npr. C52 15 m)"
             value={naziv}
             onChange={(e) => setNaziv(e.target.value)}
             autoFocus
@@ -291,14 +369,7 @@ export default function Oprema({ oprema = [], setOprema }) {
           />
         </div>
 
-        <div
-          style={{
-            display: "flex",
-            gap: 8,
-            marginTop: 12,
-            justifyContent: "flex-end",
-          }}
-        >
+        <div style={{ display: "flex", gap: 8, marginTop: 12, justifyContent: "flex-end" }}>
           <button
             className="btn-secondary"
             onClick={() => {
@@ -308,16 +379,20 @@ export default function Oprema({ oprema = [], setOprema }) {
           >
             Odustani
           </button>
+
           <button
-            onClick={() => {
-              setKategorija("Vatrogasne cijevi");
+            onClick={async () => {
+              // samo zaštita
+              if (!naziv.trim()) return;
+
               if (editId) {
-                spremi();
+                await spremi();
               } else {
-                dodaj();
+                await dodaj();
+                setOpenModal(false);
               }
-              setOpenModal(false);
             }}
+            disabled={!naziv.trim()}
           >
             {editId ? "Spremi" : "Dodaj"}
           </button>

@@ -1,7 +1,12 @@
 // src/lib/firebase.js
 import { initializeApp } from "firebase/app";
 import { getFirestore } from "firebase/firestore";
-import { getAuth, onAuthStateChanged, signInAnonymously } from "firebase/auth";
+import {
+  getAuth,
+  setPersistence,
+  browserLocalPersistence,
+  onAuthStateChanged,
+} from "firebase/auth";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -14,23 +19,20 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 
-// Firestore
 export const db = getFirestore(app);
-
-// Auth + “authReady”
 export const auth = getAuth(app);
 
+// ✅ drži prijavu u browseru
+setPersistence(auth, browserLocalPersistence).catch((e) => {
+  console.error("[Auth] setPersistence failed:", e);
+});
+
+// ✅ authReady: resolve čim Firebase kaže “ovo je user (ili null)”
 let resolveAuthReady;
 export const authReady = new Promise((resolve) => {
   resolveAuthReady = resolve;
 });
 
 onAuthStateChanged(auth, (user) => {
-  if (user) {
-    resolveAuthReady(user);
-  } else {
-    signInAnonymously(auth).catch((err) => {
-      console.error("[Auth] Anonymous sign-in failed:", err);
-    });
-  }
+  resolveAuthReady(user ?? null);
 });

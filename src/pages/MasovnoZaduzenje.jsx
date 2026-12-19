@@ -1,11 +1,12 @@
 // src/pages/MasovnoZaduzenje.jsx
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { v4 as uuidv4 } from "uuid";
 import DatePicker, { registerLocale } from "react-datepicker";
 import hr from "date-fns/locale/hr";
 registerLocale("hr", hr);
 
 import { SkladisteAPI, ZaduzenjaAPI } from "../services/db";
+import useActiveOrg from "../hooks/useActiveOrg";
 
 /* datum -> "YYYY-MM-DD" */
 function toYMD(date) {
@@ -18,26 +19,52 @@ function toYMD(date) {
 
 /**
  * Ako dobije prop `open={true}` -> rendera se kao drawer (popout).
- * Inače se ponaša kao obična stranica (unutarnji <div>).
+ * Inače se ponaša kao obična stranica.
  */
 export default function MasovnoZaduzenje({
   clanovi = [],
-  open,               // boolean | undefined
-  onClose = () => {}, // callback kad se klikne zatvori/overlay
+  open, // boolean | undefined
+  onClose = () => {},
 }) {
+  const { orgId } = useActiveOrg();
+
   const [skladiste, setSkladiste] = useState([]);
   const [zaduzenja, setZaduzenja] = useState([]);
 
+  // ---- forma ----
+  const [clanId, setClanId] = useState("");
+  const [datum, setDatum] = useState(null);
+  const [rows, setRows] = useState([
+    { id: uuidv4(), artikalId: "", kolicina: 1, oznaka: "" },
+  ]);
+
+  // reset kad promijeniš DVD
   useEffect(() => {
+    setClanId("");
+    setDatum(null);
+    setRows([{ id: uuidv4(), artikalId: "", kolicina: 1, oznaka: "" }]);
+  }, [orgId]);
+
+  // subscribe po orgId
+  useEffect(() => {
+    if (!orgId) return;
+
     let unsubs = [];
     (async () => {
-      unsubs.push(await SkladisteAPI.subscribe(setSkladiste));
-      unsubs.push(await ZaduzenjaAPI.subscribe(setZaduzenja));
+      unsubs.push(
+        await SkladisteAPI.subscribe(setSkladiste, [["orgId", "==", orgId]])
+      );
+      unsubs.push(
+        await ZaduzenjaAPI.subscribe(setZaduzenja, [["orgId", "==", orgId]])
+      );
     })();
-    return () => { unsubs.forEach(u => u && u()); };
-  }, []);
 
-  const safeClanovi   = Array.isArray(clanovi)   ? clanovi   : [];
+    return () => {
+      unsubs.forEach((u) => u && u());
+    };
+  }, [orgId]);
+
+  const safeClanovi = Array.isArray(clanovi) ? clanovi : [];
   const safeSkladiste = Array.isArray(skladiste) ? skladiste : [];
   const safeZaduzenja = Array.isArray(zaduzenja) ? zaduzenja : [];
 
@@ -50,21 +77,25 @@ export default function MasovnoZaduzenje({
     return m;
   }, [safeZaduzenja]);
 
-  const getDostupno = (artikalId) => {
-    const a = safeSkladiste.find((x) => x.id === artikalId);
-    if (!a) return 0;
-    const zauzeto = zauzetoCountByArtikal.get(artikalId) || 0;
-    return Math.max(0, (a.ukupno || 0) - zauzeto);
-  };
+  const getDostupno = useCallback(
+    (artikalId) => {
+      const a = safeSkladiste.find((x) => x.id === artikalId);
+      if (!a) return 0;
+      const zauzeto = zauzetoCountByArtikal.get(artikalId) || 0;
+      return Math.max(0, (a.ukupno || 0) - zauzeto);
+    },
+    [safeSkladiste, zauzetoCountByArtikal]
+  );
 
-  // ---- forma ----
-  const [clanId, setClanId] = useState("");
-  const [datum, setDatum]   = useState(null);
-  const [rows, setRows]     = useState([{ id: uuidv4(), artikalId: "", kolicina: 1, oznaka: "" }]);
+  // ---- rows helpers ----
+  const addRow = () =>
+    setRows((r) => [...r, { id: uuidv4(), artikalId: "", kolicina: 1, oznaka: "" }]);
 
-  const addRow    = () => setRows((r) => [...r, { id: uuidv4(), artikalId: "", kolicina: 1, oznaka: "" }]);
-  const removeRow = (id) => setRows((r) => (r.length > 1 ? r.filter((x) => x.id !== id) : r));
-  const updateRow = (id, patch) => setRows((r) => r.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  const removeRow = (id) =>
+    setRows((r) => (r.length > 1 ? r.filter((x) => x.id !== id) : r));
+
+  const updateRow = (id, patch) =>
+    setRows((r) => r.map((x) => (x.id === id ? { ...x, ...patch } : x)));
 
   // validacije (ukupna tražena količina istog artikla <= dostupno)
   const requestedByArtikal = useMemo(() => {
@@ -96,9 +127,10 @@ export default function MasovnoZaduzenje({
       }
     }
     return errs;
-  }, [rows, requestedByArtikal, zauzetoCountByArtikal]);
+  }, [rows, requestedByArtikal, getDostupno]);
 
   const canSubmit =
+    !!orgId &&
     !!clanId &&
     rows.length > 0 &&
     Object.keys(validationErrors).length === 0 &&
@@ -106,12 +138,15 @@ export default function MasovnoZaduzenje({
 
   const submit = async () => {
     if (!canSubmit) return;
+
     const dateYMD = toYMD(datum) || toYMD(new Date());
+
     const toInsert = [];
     for (const row of rows) {
       const k = Math.max(0, parseInt(row.kolicina || 0, 10));
       for (let i = 0; i < k; i++) {
         toInsert.push({
+          orgId,
           clanId,
           artikalId: row.artikalId,
           oznaka: (row.oznaka || "").trim() || null,
@@ -119,6 +154,7 @@ export default function MasovnoZaduzenje({
         });
       }
     }
+
     try {
       for (const rec of toInsert) {
         await ZaduzenjaAPI.create(rec);
@@ -138,17 +174,22 @@ export default function MasovnoZaduzenje({
     return c ? `${c.prezime} ${c.ime}` : "—";
   };
 
-  // -------- SHELL: drawer ili stranica --------
   const Inner = (
     <div>
       <h2 style={{ marginTop: 0 }}>Masovno zaduženje</h2>
+
+      {!orgId && (
+        <div className="info" style={{ marginBottom: 12 }}>
+          Učitavam DVD… (nema orgId)
+        </div>
+      )}
 
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="card-header">
           <h3 style={{ margin: 0 }}>1) Odaberi člana i datum</h3>
         </div>
         <div className="form-row">
-          <select value={clanId} onChange={(e) => setClanId(e.target.value)}>
+          <select value={clanId} onChange={(e) => setClanId(e.target.value)} disabled={!orgId}>
             <option value="">Odaberi člana…</option>
             {safeClanovi.map((c) => (
               <option key={c.id} value={c.id}>
@@ -175,7 +216,9 @@ export default function MasovnoZaduzenje({
         <div className="card-header">
           <h3 style={{ margin: 0 }}>2) Dodaj stavke opreme</h3>
           <div className="card-actions">
-            <button className="btn-secondary" onClick={addRow}>Dodaj stavku</button>
+            <button className="btn-secondary" onClick={addRow} disabled={!orgId}>
+              Dodaj stavku
+            </button>
           </div>
         </div>
 
@@ -183,23 +226,24 @@ export default function MasovnoZaduzenje({
           <table>
             <thead>
               <tr>
-                <th style={{minWidth: 240}}>Artikl</th>
-                <th style={{width: 140}}>Količina</th>
+                <th style={{ minWidth: 240 }}>Artikl</th>
+                <th style={{ width: 140 }}>Količina</th>
                 <th>Oznaka (opcionalno)</th>
-                <th style={{width: 140}}>Dostupno</th>
-                <th style={{width: 140}}>Akcije</th>
+                <th style={{ width: 140 }}>Dostupno</th>
+                <th style={{ width: 140 }}>Akcije</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((row) => {
                 const free = row.artikalId ? getDostupno(row.artikalId) : 0;
-                const err  = validationErrors[row.id];
+                const err = validationErrors[row.id];
                 return (
                   <tr key={row.id}>
                     <td>
                       <select
                         value={row.artikalId}
                         onChange={(e) => updateRow(row.id, { artikalId: e.target.value })}
+                        disabled={!orgId}
                       >
                         <option value="">Odaberi artikl…</option>
                         {safeSkladiste.map((a) => (
@@ -216,6 +260,7 @@ export default function MasovnoZaduzenje({
                         value={row.kolicina}
                         onChange={(e) => updateRow(row.id, { kolicina: e.target.value })}
                         style={{ maxWidth: 120 }}
+                        disabled={!orgId}
                       />
                     </td>
                     <td>
@@ -224,6 +269,7 @@ export default function MasovnoZaduzenje({
                         placeholder="oznaka / inventarski br."
                         value={row.oznaka}
                         onChange={(e) => updateRow(row.id, { oznaka: e.target.value })}
+                        disabled={!orgId}
                       />
                     </td>
                     <td>
@@ -244,7 +290,7 @@ export default function MasovnoZaduzenje({
                         <button
                           className="btn-danger"
                           onClick={() => removeRow(row.id)}
-                          disabled={rows.length === 1}
+                          disabled={!orgId || rows.length === 1}
                         >
                           Ukloni
                         </button>
@@ -259,7 +305,9 @@ export default function MasovnoZaduzenje({
                 );
               })}
               {rows.length === 0 && (
-                <tr><td colSpan="5">Nema stavki. Dodaj barem jednu.</td></tr>
+                <tr>
+                  <td colSpan="5">Nema stavki. Dodaj barem jednu.</td>
+                </tr>
               )}
             </tbody>
           </table>
@@ -302,11 +350,17 @@ export default function MasovnoZaduzenje({
       >
         <div className="drawer-header">
           <h3 style={{ margin: 0 }}>Masovno zaduženje</h3>
-          <button className="btn-icon" onClick={onClose}>✕</button>
+          <button className="btn-icon" onClick={onClose}>
+            ✕
+          </button>
         </div>
+
         <div className="drawer-body">{Inner}</div>
+
         <div className="drawer-actions">
-          <button className="btn-secondary" onClick={onClose}>Zatvori</button>
+          <button className="btn-secondary" onClick={onClose}>
+            Zatvori
+          </button>
         </div>
       </div>
     </div>
