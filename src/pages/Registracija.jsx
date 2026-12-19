@@ -1,10 +1,9 @@
 // src/pages/Registracija.jsx
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { createUserWithEmailAndPassword, signOut } from "firebase/auth";
-import { doc, getDoc } from "firebase/firestore";
-import { auth, db } from "../lib/firebase";
-import "./Prijava.css";
+import { createUserWithEmailAndPassword, sendEmailVerification, signOut } from "firebase/auth";
+import { auth } from "../lib/firebase";
+import "./prijava.css";
 
 function emailKey(email) {
   return email.trim().toLowerCase();
@@ -26,17 +25,17 @@ export default function Registracija() {
     try {
       const em = emailKey(email);
 
-      await createUserWithEmailAndPassword(auth, em, lozinka);
-
-      const snap = await getDoc(doc(db, "userIndex", em));
-      if (!snap.exists() || snap.data()?.active !== true) {
-        await signOut(auth);
-        setGreska("Nemaš pristup (nisi dodan u sustav). Javi se adminu.");
-        return;
+      const cred = await createUserWithEmailAndPassword(auth, em, lozinka);
+      let message;
+      try {
+        await sendEmailVerification(cred.user);
+        message = "Račun je kreiran. Potvrdi e-mail preko primljene poveznice pa se prijavi. Pristup DVD-u mora odobriti SuperAdmin.";
+      } catch (verificationError) {
+        console.error("[Auth] verification failed:", verificationError?.code);
+        message = "Račun je kreiran, ali potvrda nije poslana. Prijavi se kako bi ponovno zatražio potvrdu.";
       }
-
-      const { orgId } = snap.data();
-      nav(`/app/${orgId}`, { replace: true });
+      await signOut(auth);
+      nav("/prijava", { replace: true, state: { message } });
     } catch (err) {
       console.error("[Auth] signUp error:", err);
       const code = err?.code;
