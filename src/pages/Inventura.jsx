@@ -6,6 +6,27 @@ const KATEGORIJE = [
   "Gorivo i mazivo", "Osobna zaštitna oprema", "Ostala oprema",
   "Informatička oprema", "Baterije i punjači", "Alati",
 ];
+const INV_PREFIX = {
+  "Armature": "A", "Cijevi": "C", "Agregati": "AG", "Motorne pile": "MP",
+  "Pjenilo": "P", "Gorivo i mazivo": "GM", "Osobna zaštitna oprema": "OZO",
+  "Ostala oprema": "OO", "Informatička oprema": "IO", "Baterije i punjači": "BP",
+  "Alati": "AL",
+};
+
+function initialNumberCounters(items) {
+  return Object.fromEntries(Object.values(INV_PREFIX).map((prefix) => [
+    prefix,
+    items.reduce((highest, item) => {
+      const suffix = String(item.inv || "").startsWith(prefix) ? String(item.inv).slice(prefix.length) : "";
+      return /^\d+$/.test(suffix) ? Math.max(highest, Number(suffix)) : highest;
+    }, 0),
+  ]));
+}
+function nextInventoryNumber(category, counters) {
+  const prefix = INV_PREFIX[category];
+  return prefix ? prefix + String((counters[prefix] || 0) + 1).padStart(3, "0") : "";
+}
+
 const LOKACIJE = ["Spremište", "Ured", "Skladište", "Vozila"];
 const PODLOKACIJE = {
   "Spremište": ["Ormar 1", "Ormar 2", "Polica 1", "Polica 2", "Vješalica", "Podna zona"],
@@ -25,14 +46,14 @@ const EMPTY = {
   zaduzenaOsoba: "", zadnjaInventura: "", napomena: "",
 };
 const DEMO = [
-  { id: "1", inv: "FT-001", naziv: "Hidraulični razupirač", kategorija: "Alati", proizvodac: "Holmatro", kolicina: 1, lokacija: "Skladište", podlokacija: "Regal 1", stanje: "Ispravno", status: "Na skladištu" },
-  { id: "2", inv: "FT-002", naziv: "Tlačna cijev C52 15 m", kategorija: "Cijevi", kolicina: 8, lokacija: "Skladište", podlokacija: "Regal 2", stanje: "Ispravno", status: "Na skladištu" },
-  { id: "3", inv: "FT-003", naziv: "Izolacijski aparat", kategorija: "Osobna zaštitna oprema", proizvodac: "Dräger", kolicina: 1, lokacija: "Spremište", podlokacija: "Ormar 1", stanje: "Za servis", status: "Na skladištu" },
-  { id: "4", inv: "FT-004", naziv: "Motorna pila", kategorija: "Motorne pile", kolicina: 1, lokacija: "Skladište", stanje: "Neispravno", status: "Izvan uporabe" },
-  { id: "5", inv: "FT-005", naziv: "Vatrogasna kaciga", kategorija: "Osobna zaštitna oprema", kolicina: 5, lokacija: "Spremište", podlokacija: "Polica 2", stanje: "Ispravno", status: "Na skladištu" },
-  { id: "6", inv: "FT-006", naziv: "Turbo mlaznica C52", kategorija: "Armature", kolicina: 2, lokacija: "Skladište", stanje: "Ispravno", status: "Na skladištu" },
-  { id: "7", inv: "FT-007", naziv: "Ručna radiostanica", kategorija: "Ostala oprema", kolicina: 3, lokacija: "Spremište", stanje: "Ispravno", status: "Na skladištu" },
-  { id: "8", inv: "FT-008", naziv: "Radni stol", kategorija: "Ostala oprema", kolicina: 1, lokacija: "Ured", stanje: "Nije pregledano", status: "U uporabi" },
+  { id: "1", inv: "AL001", naziv: "Hidraulični razupirač", kategorija: "Alati", proizvodac: "Holmatro", kolicina: 1, lokacija: "Skladište", podlokacija: "Regal 1", stanje: "Ispravno", status: "Na skladištu" },
+  { id: "2", inv: "C001", naziv: "Tlačna cijev C52 15 m", kategorija: "Cijevi", kolicina: 8, lokacija: "Skladište", podlokacija: "Regal 2", stanje: "Ispravno", status: "Na skladištu" },
+  { id: "3", inv: "OZO001", naziv: "Izolacijski aparat", kategorija: "Osobna zaštitna oprema", proizvodac: "Dräger", kolicina: 1, lokacija: "Spremište", podlokacija: "Ormar 1", stanje: "Za servis", status: "Na skladištu" },
+  { id: "4", inv: "MP001", naziv: "Motorna pila", kategorija: "Motorne pile", kolicina: 1, lokacija: "Skladište", stanje: "Neispravno", status: "Izvan uporabe" },
+  { id: "5", inv: "OZO002", naziv: "Vatrogasna kaciga", kategorija: "Osobna zaštitna oprema", kolicina: 5, lokacija: "Spremište", podlokacija: "Polica 2", stanje: "Ispravno", status: "Na skladištu" },
+  { id: "6", inv: "A001", naziv: "Turbo mlaznica C52", kategorija: "Armature", kolicina: 2, lokacija: "Skladište", stanje: "Ispravno", status: "Na skladištu" },
+  { id: "7", inv: "OO001", naziv: "Ručna radiostanica", kategorija: "Ostala oprema", kolicina: 3, lokacija: "Spremište", stanje: "Ispravno", status: "Na skladištu" },
+  { id: "8", inv: "OO002", naziv: "Radni stol", kategorija: "Ostala oprema", kolicina: 1, lokacija: "Ured", stanje: "Nije pregledano", status: "U uporabi" },
 ].map((item) => ({ ...EMPTY, ...item }));
 
 const FIELDS = [
@@ -87,6 +108,9 @@ function InventoryModal({ title, onClose, children }) {
 
 export default function Inventura({ vozila = [] }) {
   const [items, setItems] = useState(DEMO);
+  // Zadržavanje zadnjeg dodijeljenog rednog broja sprječava ponovnu
+  // upotrebu broja nakon brisanja stavke u probnom prikazu.
+  const [numberCounters, setNumberCounters] = useState(() => initialNumberCounters(DEMO));
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [location, setLocation] = useState("");
@@ -163,10 +187,18 @@ export default function Inventura({ vozila = [] }) {
     data.kolicina = Number(data.kolicina);
     if (["kom", "par", "komplet"].includes(data.jedinica) && !Number.isInteger(data.kolicina)) return setError("Za komade, parove i komplete upiši cijeli broj.");
     if (data.serijski && (data.kolicina !== 1 || data.jedinica !== "kom")) return setError("Oprema sa serijskim brojem evidentira se kao jedan komad.");
-    if (data.inv && items.some((item) => item.id !== data.id && normalize(item.inv) === normalize(data.inv))) return setError("Inventarski broj već postoji.");
+    const needsNumber = !data.id || !data.inv;
+    if (needsNumber) data.inv = nextInventoryNumber(data.kategorija, numberCounters);
+    if (!data.inv || items.some((item) => item.id !== data.id && normalize(item.inv) === normalize(data.inv))) return setError("Inventarski broj nije dostupan.");
+
     if (data.cijena !== "") {
       data.cijena = Number(data.cijena);
       if (!Number.isFinite(data.cijena) || data.cijena < 0) return setError("Nabavna cijena mora biti nenegativan broj.");
+    }
+    if (needsNumber) {
+      const prefix = INV_PREFIX[data.kategorija];
+      const allocated = Number(data.inv.slice(prefix.length));
+      setNumberCounters((old) => ({ ...old, [prefix]: Math.max(old[prefix] || 0, allocated) }));
     }
     if (data.id) setItems((old) => old.map((item) => item.id === data.id ? data : item));
     else setItems((old) => [...old, { ...data, id: crypto.randomUUID() }]);
@@ -268,8 +300,10 @@ export default function Inventura({ vozila = [] }) {
             <h4>Osnovni podaci</h4>
             <div className="inv-fields">
               <Field label="Naziv opreme *" wide>{input("naziv", "text", { required: true, autoFocus: true, placeholder: "npr. Tlačna cijev C52" })}</Field>
-              <Field label="Inventarski broj">{input("inv", "text", { placeholder: "npr. DVD-2026-001" })}</Field>
               <Field label="Kategorija *">{select("kategorija", KATEGORIJE, true)}</Field>
+              <Field label="Inventarski broj (automatski)">
+                <input type="text" readOnly value={draft.id && draft.inv ? draft.inv : nextInventoryNumber(draft.kategorija, numberCounters)} placeholder="Prvo odaberi kategoriju" className="inv-auto-number"/>
+              </Field>
               <Field label="Proizvođač">{input("proizvodac")}</Field><Field label="Model / tip">{input("model")}</Field>
               <Field label="Serijski broj">{input("serijski")}</Field><Field label="Godina proizvodnje">{input("godina", "number", { min: 1900, max: 2100, step: 1, placeholder: "npr. 2022" })}</Field>
             </div>
@@ -363,6 +397,7 @@ const STYLES = `
 .inv-fields, .inv-details { display: grid; grid-template-columns: 1fr 1fr; gap: 13px 15px; }
 .inv-field { display: grid; gap: 6px; min-width: 0; font-size: 13px; font-weight: 600; }
 .inv-dialog .inv-field input, .inv-dialog .inv-field select, .inv-dialog .inv-field textarea { min-width: 0; width: 100%; font-size: 14px; font-weight: 400; padding: 9px 10px; }
+.inv-page .inv-dialog .inv-auto-number { background: #f3f3f3; font-weight: 600; color: #333; font-variant-numeric: tabular-nums; }
 .inv-wide { grid-column: 1 / -1; }
 .inv-detail-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
 .inv-details > div { background: #f8f8f8; border: 1px solid #eee; border-radius: 6px; padding: 10px 12px; display: grid; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
