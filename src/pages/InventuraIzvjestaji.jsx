@@ -1,5 +1,22 @@
 // FireTrack – probna provedba inventure i ispis izvještaja
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+
+// Samo prototip: lokalno spremanje po DVD-u na ovom pregledniku.
+export function usePreviewState(orgId, key, initial) {
+  const storageKey = "firetrack:inventura-preview:v3:" + orgId + ":" + key;
+  const [value, setValue] = useState(() => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw !== null) return JSON.parse(raw);
+    } catch (e) { console.warn("Probna inventura: čitanje iz preglednika nije uspjelo.", e); }
+    return typeof initial === "function" ? initial() : initial;
+  });
+  useEffect(() => {
+    try { localStorage.setItem(storageKey, JSON.stringify(value)); }
+    catch (e) { console.warn("Probna inventura: lokalno spremanje nije uspjelo.", e); }
+  }, [storageKey, value]);
+  return [value, setValue];
+}
 
 const STANJA = ["Ispravno", "Za servis", "Neispravno", "Nije pregledano"];
 const NUM = new Intl.NumberFormat("hr-HR", { maximumFractionDigits: 6 });
@@ -11,7 +28,55 @@ const today = () => {
 const fmtDate = (date) => date ? date.split("-").reverse().join(".") + "." : "—";
 const discrepancy = (row) => row.actual === "" ? null : Math.round((Number(row.actual) - Number(row.kolicina)) * 1e6) / 1e6;
 const signedQty = (diff) => diff == null ? "—" : (diff > 0 ? "+" : "") + humanQty(diff);
-const emptySetup = () => ({ date: today(), scope: "", category: "", commission: ["", "", ""], note: "" });
+const emptySetup = () => ({ date: today(), mode: "", scope: "", category: "", commission: ["", "", ""], note: "" });
+const JEDINICE = ["kom", "par", "komplet", "m", "l", "kg"];
+const FULL_MODES = ["initial", "annual"];
+const modeName = (mode) => ({ initial: "Početna inventura", annual: "Godišnja inventura", control: "Kontrolna inventura" }[mode] || "Inventura");
+const isFull = (s) => FULL_MODES.includes(s.mode) || (!s.scopeKey && !s.category && !s.mode);
+const previousFull = (archive, date) => archive.filter((s) => isFull(s) && s.date <= date)
+  .sort((a, b) => b.date.localeCompare(a.date) || String(b.completedAt || "").localeCompare(String(a.completedAt || "")))[0] || null;
+const scopeIncludes = (row, scope, category) =>
+  (!category || row.kategorija === category) && (!scope || (scope.startsWith("vehicle:") ? row.lokacija === "Vozila" && row.voziloId === scope.slice(8) : row.lokacija === scope));
+const aggregatePrevious = (snapshot) => new Map((snapshot || []).map((p) => [p.id, p]));
+function snapshotRows({ items, previous, mode, locationName, scope = "", category = "" }) {
+  const prior = aggregatePrevious(previous);
+  const current = items.filter((r) => r.status !== "Rashodovano" && scopeIncludes(r, scope, category));
+  const rows = current.map((r) => ({
+    ...r, locationLabel: locationName(r), previousQty: prior.has(r.id) ? Number(prior.get(r.id).actual) : (mode === "annual" ? 0 : null),
+    priorPresent: prior.has(r.id), actual: mode === "initial" ? Number(r.kolicina) : "",
+    actualCondition: mode === "initial" ? (r.stanje || "Nije pregledano") : "", actualNote: "", inactive: false,
+  }));
+  // U godišnjoj inventuri obuhvaćamo i stavke iz prethodne zaključane inventure
+  // koje su u međuvremenu uklonjene ili rashodovane; očekivano stanje im je 0.
+  if (mode === "annual") {
+    const currentIds = new Set(current.map((r) => r.id));
+    for (const p of previous || []) {
+      if (currentIds.has(p.id)) continue;
+      const live = items.find((r) => r.id === p.id);
+      if (!live && Number(p.actual) === 0) continue;
+      rows.push({ ...p, kolicina: 0, previousQty: Number(p.actual), priorPresent: true, actual: "", actualCondition: "",
+        actualNote: "", inactive: true, inactiveReason: live?.status === "Rashodovano" ? "Rashodovano" : "Nije u aktivnom popisu" });
+    }
+  }
+  return rows.sort((a, b) => String(a.inv).localeCompare(String(b.inv), "hr", { numeric: true }));
+}
+function refreshRows(active, items, locationName) {
+  const baseline = snapshotRows({ items, previous: active.previousRows || [], mode: active.mode, locationName,
+    scope: active.scopeKey, category: active.category });
+  const old = new Map(active.rows.map((r) => [r.id, r]));
+  const fresh = baseline.map((r) => {
+    const before = old.get(r.id);
+    if (!before) return r;
+    old.delete(r.id);
+    const autoInitial = active.mode === "initial" && Number(before.actual) === Number(before.kolicina) && !before.actualNote;
+    return { ...r, actual: autoInitial ? r.kolicina : before.actual, actualCondition: before.actualCondition || r.actualCondition, actualNote: before.actualNote };
+  });
+  // Ne brišemo već popisanu stavku samo zato što je uklonjena iz žive evidencije.
+  for (const before of old.values()) {
+    fresh.push({ ...before, kolicina: 0, inactive: true, inactiveReason: "Nije više u odabranom obuhvatu" });
+  }
+  return fresh;
+}
 
 // U izvještaj se upisuje samo HTML-escaped tekst, uključujući nazive i napomene korisnika.
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({
@@ -94,15 +159,15 @@ function printSession(session) {
     "</span><span><b>Višak:</b> " + c.excess + "</span><span><b>Za servis / neispravno:</b> " + c.bad + "</span></div>";
   openPrintable({
     title: "ZAPISNIK O PROVEDENOJ INVENTURI", orgName: session.orgName,
-    metadata: [["Datum inventure", fmtDate(session.date)], ["Obuhvat", session.scopeLabel], ["Kategorija", session.category || "Sve kategorije"], ["Inventurna komisija", session.commission.join(", ") || "—"]],
+    metadata: [["Datum inventure", fmtDate(session.date)], ["Vrsta / revizija", modeName(session.mode) + " · " + (session.revision || 1)], ["Obuhvat", session.scopeLabel], ["Kategorija", session.category || "Sve kategorije"], ["Prethodna inventura", session.previousDate ? fmtDate(session.previousDate) + " (rev. " + (session.previousRevision || 1) + ")" : "—"], ["Inventurna komisija", session.commission.join(", ") || "—"], ...(session.correctionReason ? [["Razlog ispravka", session.correctionReason]] : [])],
     summary,
-    headings: ["Inv. broj", "Naziv", "Lokacija / pozicija", "Evid.", "Zatečeno", "Razlika", "JM", "Zatečeno stanje", "Napomena"],
+    headings: ["Inv. broj", "Naziv", "Lokacija / pozicija", "Prethodno", "Evid.", "Zatečeno", "Razlika", "JM", "Zatečeno stanje", "Napomena"],
     rows: session.rows.map((r) => {
       const diff = discrepancy(r);
       return [reportCell(r.inv), reportCell(r.naziv), reportCell([r.locationLabel, r.podlokacija].filter(Boolean).join(" / ")),
-        reportCell(humanQty(r.kolicina), "num"), reportCell(humanQty(r.actual), "num"),
+        reportCell(humanQty(r.previousQty), "num"), reportCell(humanQty(r.kolicina), "num"), reportCell(humanQty(r.actual), "num"),
         reportCell(signedQty(diff), "num" + (diff < 0 ? " minus" : diff > 0 ? " plus" : "")),
-        reportCell(r.jedinica), reportCell(r.actualCondition), reportCell(r.actualNote)];
+        reportCell(r.jedinica), reportCell(r.actualCondition), reportCell([r.inactiveReason, r.actualNote].filter(Boolean).join(" · "))];
     }),
     extra: "<div class='note'><b>Zaključak / napomena komisije:</b> " + esc(session.note || "—") + "</div><div class='signatures'>" + signatures + "</div>",
   });
@@ -119,125 +184,192 @@ function MatchStats({ rows }) {
   </div>;
 }
 
-function CountTable({ rows, onChange, locked = false }) {
+function CountTable({ rows, onChange, onRemove, categories, correction = false, locked = false }) {
+  const field = (r, key, placeholder, type = "text") => <input type={type} value={r[key] ?? ""} placeholder={placeholder} min={type === "number" ? 0 : undefined} step={type === "number" ? "any" : undefined} onChange={(e) => onChange(r.id, key, e.target.value)} aria-label={placeholder + ": " + r.naziv}/>;
   return <div className="table-wrap inv-count-wrap"><table className="inv-count-table">
-    <thead><tr><th>Inv. broj / naziv</th><th>Lokacija / pozicija</th><th>Evid.</th><th>Zatečeno</th><th>Razlika</th><th>Stanje</th><th>Napomena</th></tr></thead>
+    <thead><tr><th>Inv. broj / naziv</th><th>Lokacija / pozicija</th><th>Prethodno</th><th>Evid.</th><th>Zatečeno</th><th>Razlika</th><th>Stanje</th><th>Napomena</th>{correction && <th>Akcije</th>}</tr></thead>
     <tbody>{rows.map((r) => {
       const diff = discrepancy(r);
       return <tr key={r.id}>
-        <td><small>{r.inv || "—"}</small><strong>{r.naziv}</strong></td>
-        <td>{r.locationLabel}{r.podlokacija && <small>{r.podlokacija}</small>}</td>
-        <td className="inv-qty">{humanQty(r.kolicina)} <small>{r.jedinica}</small></td>
+        <td>{correction ? <div className="inv-cell-edit">{field(r,"inv","Inventarski broj")}{field(r,"naziv","Naziv opreme")}<select value={r.kategorija || ""} aria-label="Kategorija" onChange={(e) => onChange(r.id, "kategorija", e.target.value)}><option value="">Odaberi kategoriju</option>{categories.map((c) => <option key={c}>{c}</option>)}</select></div> : <><small>{r.inv || "—"}</small><strong>{r.naziv}</strong>{r.priorPresent === false && r.previousQty === 0 && <small className="inv-new-item">Nova stavka</small>}</>}</td>
+        <td>{correction ? <div className="inv-cell-edit">{field(r,"locationLabel","Lokacija")}{field(r,"podlokacija","Podlokacija")}</div> : <>{r.locationLabel}{r.podlokacija && <small>{r.podlokacija}</small>}</>}{r.inactive && <small className="inv-inactive-item">{r.inactiveReason || "Izvan aktivnog popisa"}</small>}</td>
+        <td className="inv-qty">{humanQty(r.previousQty)}</td>
+        <td className="inv-qty">{correction ? <div className="inv-cell-edit">{field(r,"kolicina","Evidentirana količina","number")}<select value={r.jedinica} onChange={(e) => onChange(r.id,"jedinica",e.target.value)} aria-label="Jedinica mjere">{JEDINICE.map((u) => <option key={u}>{u}</option>)}</select></div> : <>{humanQty(r.kolicina)} <small>{r.jedinica}</small></>}</td>
         <td>{locked ? humanQty(r.actual) : <input type="number" min="0" step={["kom", "par", "komplet"].includes(r.jedinica) ? "1" : "any"} value={r.actual} placeholder="—" onChange={(e) => onChange(r.id, "actual", e.target.value)} aria-label={"Zatečena količina: " + r.naziv}/>}</td>
         <td><span className={diff < 0 ? "inv-diff inv-danger" : diff > 0 ? "inv-diff inv-good" : "inv-diff"}>{signedQty(diff)}</span></td>
         <td>{locked ? r.actualCondition : <select value={r.actualCondition} onChange={(e) => onChange(r.id, "actualCondition", e.target.value)} aria-label={"Zatečeno stanje: " + r.naziv}><option value="">Odaberi…</option>{STANJA.map((s) => <option key={s}>{s}</option>)}</select>}</td>
         <td>{locked ? r.actualNote || "—" : <input type="text" value={r.actualNote} placeholder="Napomena…" onChange={(e) => onChange(r.id, "actualNote", e.target.value)} aria-label={"Napomena: " + r.naziv}/>}</td>
+        {correction && <td><button type="button" className="btn-danger inv-small" onClick={() => onRemove(r.id)}>Ukloni</button></td>}
       </tr>;
     })}</tbody>
   </table></div>;
 }
-
-export default function InventuraIzvjestaji({ tab, onTab, items, categories, locations, vehicles, locationName, orgName, clanovi }) {
-  const [setup, setSetup] = useState(emptySetup);
-  const [active, setActive] = useState(null);
-  const [archive, setArchive] = useState([]);
+export default function InventuraIzvjestaji({ orgId, tab, onTab, items, categories, locations, vehicles, locationName, orgName, clanovi }) {
+  const [setup, setSetup] = usePreviewState(orgId, "setup", emptySetup);
+  const [active, setActive] = usePreviewState(orgId, "active", null);
+  const [archive, setArchive] = usePreviewState(orgId, "archive", []);
   const [selectedId, setSelectedId] = useState(null);
+  const [selectedRevision, setSelectedRevision] = useState(null);
   const [error, setError] = useState("");
-  const selected = archive.find((s) => s.id === selectedId);
+  const record = archive.find((s) => s.id === selectedId);
+  const selected = selectedRevision != null && record ? (record.versions || []).find((v) => v.revision === selectedRevision) || record : record;
   const members = useMemo(() => [...new Set((clanovi || []).map((c) => [c.ime, c.prezime].filter(Boolean).join(" ")).filter(Boolean))].sort((a, b) => a.localeCompare(b, "hr")), [clanovi]);
-  const eligible = items.filter((r) => r.status !== "Rashodovano" && (!setup.category || r.kategorija === setup.category)
-    && (!setup.scope || (setup.scope.startsWith("vehicle:") ? r.lokacija === "Vozila" && r.voziloId === setup.scope.slice(8) : r.lokacija === setup.scope)));
-  const scopeLabel = !setup.scope ? "Cijelo društvo" : setup.scope.startsWith("vehicle:") ? vehicles.find((v) => v.id === setup.scope.slice(8))?.label || "Vozilo nije dostupno" : setup.scope;
+  const hasFull = archive.some(isFull);
+  const mode = setup.mode || (hasFull ? "annual" : "initial");
+  const actualMode = !hasFull && mode === "annual" ? "initial" : hasFull && mode === "initial" ? "annual" : mode;
+  const scope = actualMode === "control" ? setup.scope : "";
+  const category = actualMode === "control" ? setup.category : "";
+  const prev = actualMode === "annual" ? previousFull(archive, setup.date) : null;
+  const eligible = items.filter((r) => r.status !== "Rashodovano" && scopeIncludes(r, scope, category));
+  const scopeLabel = !scope ? "Cijelo društvo" : scope.startsWith("vehicle:") ? vehicles.find((v) => v.id === scope.slice(8))?.label || "Vozilo nije dostupno" : scope;
   const updateSetup = (key, value) => { setSetup((old) => ({ ...old, [key]: value })); setError(""); };
   const updateCommission = (idx, value) => { setSetup((old) => ({ ...old, commission: old.commission.map((c, i) => i === idx ? value : c) })); setError(""); };
   function start(e) {
     e.preventDefault();
-    if (!setup.date || !eligible.length) return setError("Odaberi datum i obuhvat koji sadrži barem jednu stavku.");
+    if (!setup.date) return setError("Odaberi datum inventure.");
+    if (actualMode === "annual" && !prev) return setError("Odaberi datum na koji postoji prethodna zaključana godišnja inventura.");
+    const rows = snapshotRows({ items, previous: prev?.rows || [], mode: actualMode, locationName, scope, category });
+    if (!rows.length) return setError("Odabrani obuhvat nema inventarskih stavki.");
     setActive({
-      id: crypto.randomUUID(), date: setup.date, orgName, scopeLabel, category: setup.category,
-      commission: setup.commission.map((s) => s.trim()).filter(Boolean), note: setup.note.trim(),
-      rows: eligible.map((r) => ({ ...r, locationLabel: locationName(r), actual: "", actualCondition: "", actualNote: "" })),
+      id: crypto.randomUUID(), date: setup.date, orgName, scopeKey: scope, scopeLabel, category, mode: actualMode,
+      commission: setup.commission.map((s) => s.trim()), note: setup.note.trim(),
+      previousDate: prev?.date || "", previousId: prev?.id || "", previousRevision: prev?.revision || null,
+      previousRows: (prev?.rows || []).map((r) => ({ ...r })), rows, revision: 1,
     });
     setError("");
   }
+  // Nova nabava unesena u živi popis automatski ulazi u otvorenu inventuru
+  // ako pripada njenom obuhvatu. Već zaključane arhive ne dodirujemo.
+  useEffect(() => {
+    if (!active || active.correction) return;
+    const candidate = snapshotRows({ items, previous: active.previousRows || [], mode: active.mode, locationName,
+      scope: active.scopeKey, category: active.category });
+    const rowIds = new Set(active.rows.map((r) => r.id));
+    const additions = candidate.filter((r) => !rowIds.has(r.id));
+    if (additions.length) setActive((old) => old && old.id === active.id && !old.correction
+      ? { ...old, rows: [...old.rows, ...additions.filter((r) => !old.rows.some((x) => x.id === r.id))] }
+      : old);
+  }, [items, active, locationName, setActive]);
   function changeRow(id, key, value) {
     setActive((old) => ({ ...old, rows: old.rows.map((r) => r.id === id ? { ...r, [key]: value } : r) }));
     setError("");
   }
+  function changeActive(key, value) { setActive((old) => ({ ...old, [key]: value })); setError(""); }
+  function syncCurrent() {
+    if (!window.confirm("Osvježiti radni popis iz žive evidencije? Dodaju se nove stavke, a već unesene zatečene količine ostaju spremljene.")) return;
+    setActive((old) => ({ ...old, rows: refreshRows(old, items, locationName) })); setError("");
+  }
+  function unlock(session) {
+    if (active) return;
+    if (!window.confirm("Otključati zapisnik radi ispravka? Stara zaključana verzija ostaje sačuvana, a promjene ne utječu na živi popis imovine.")) return;
+    const { versions, completedAt, ...copy } = session;
+    setActive({ ...copy, correction: true, correctionReason: "", rows: session.rows.map((r) => ({ ...r })), commission: [...session.commission] });
+    setError(""); onTab("count");
+  }
+  function addCorrectionRow() {
+    setActive((old) => ({ ...old, rows: [...old.rows, { id: crypto.randomUUID(), inv: "", naziv: "", kategorija: "", locationLabel: "", podlokacija: "", kolicina: 0, jedinica: "kom", previousQty: null, actual: "", actualCondition: "", actualNote: "" }] }));
+  }
+  function removeCorrectionRow(id) {
+    if (window.confirm("Ukloniti stavku iz ispravka zapisnika? Živa evidencija neće se mijenjati.")) setActive((old) => ({ ...old, rows: old.rows.filter((r) => r.id !== id) }));
+  }
   function finish() {
-    const invalid = active.rows.find((r) => r.actual === "" || !Number.isFinite(Number(r.actual)) || Number(r.actual) < 0
-      || (["kom", "par", "komplet"].includes(r.jedinica) && !Number.isInteger(Number(r.actual))) || !r.actualCondition);
-    if (invalid) return setError("Provjeri količinu i stanje za stavku: " + invalid.naziv + ". Popuni svaku stavku prije završetka.");
+    if (!active.date || !active.rows.length) return setError("Upiši datum i zadrži barem jednu stavku.");
+    if (active.previousDate && active.date < active.previousDate) return setError("Datum inventure ne može biti prije usporedne zaključane inventure.");
+    const seen = new Set();
+    for (const row of active.rows) {
+      const inv = String(row.inv || "").trim();
+      const whole = ["kom", "par", "komplet"].includes(row.jedinica);
+      if (!inv || !String(row.naziv || "").trim() || !String(row.locationLabel || "").trim() || !row.kategorija)
+        return setError("Popuni inventarski broj, naziv, kategoriju i lokaciju svih stavki.");
+      if (seen.has(inv.toLocaleLowerCase("hr"))) return setError("Ponovljeni inventarski broj: " + inv);
+      seen.add(inv.toLocaleLowerCase("hr"));
+      if (row.actual === "" || row.kolicina === "" || !Number.isFinite(Number(row.actual)) || !Number.isFinite(Number(row.kolicina)) || Number(row.actual) < 0 || Number(row.kolicina) < 0 || (whole && (!Number.isInteger(Number(row.actual)) || !Number.isInteger(Number(row.kolicina)))) || !row.actualCondition)
+        return setError("Provjeri evidentiranu i zatečenu količinu te stanje za: " + row.naziv + ".");
+    }
     const commission = active.commission.map((c) => (c || "").trim()).filter(Boolean);
-    if (!commission.length) return setError("Upiši barem jednog člana komisije prije završetka.");
-    if (!window.confirm("Zaključiti ovu probnu inventuru? Zatečene količine neće automatski mijenjati popis imovine.")) return;
-    const closed = { ...active, commission, completedAt: new Date().toISOString(), rows: active.rows.map((r) => ({ ...r, actual: Number(r.actual) })) };
-    setArchive((old) => [closed, ...old]);
-    setSelectedId(closed.id);
-    setActive(null);
-    setSetup(emptySetup());
-    setError("");
-    onTab("archive");
+    if (!commission.length) return setError("Upiši barem jednog člana komisije prije zaključavanja.");
+    if (active.correction && !active.correctionReason.trim()) return setError("Upiši razlog ispravka zaključane inventure.");
+    if (!window.confirm("Zaključati inventuru? Zapisnik će se sačuvati kao zasebna povijesna snimka. Živi popis opreme neće se automatski mijenjati.")) return;
+    const existing = archive.find((s) => s.id === active.id);
+    const { correction, correctionReason, ...base } = active;
+    const oldVersion = existing ? (({ versions, ...rest }) => rest)(existing) : null;
+    const locked = { ...base, commission, revision: existing ? (existing.revision || 1) + 1 : 1,
+      correctionReason: correctionReason?.trim() || "", completedAt: new Date().toISOString(),
+      rows: active.rows.map((r) => ({ ...r, inv: String(r.inv).trim(), naziv: String(r.naziv).trim(), kolicina: Number(r.kolicina), actual: Number(r.actual) })),
+      versions: existing ? [...(existing.versions || []), oldVersion] : [],
+    };
+    setArchive((old) => existing ? old.map((s) => s.id === locked.id ? locked : s) : [locked, ...old]);
+    setSelectedId(locked.id); setSelectedRevision(null); setActive(null); setSetup(emptySetup()); setError(""); onTab("archive");
   }
   function cancel() {
-    if (!window.confirm("Odustati od ove probne inventure? Uneseno popisano stanje bit će izgubljeno.")) return;
+    if (!window.confirm(active.correction ? "Odustati od ispravka? Prethodna zaključana verzija ostaje nepromijenjena." : "Odustati od otvorene inventure? Radni popis i zatečeno stanje bit će izgubljeni.")) return;
     setActive(null); setError("");
   }
-
   if (tab === "assets") return null;
   return <div className="inv-report">
     <style>{REPORT_STYLES}</style>
     {tab === "count" && (!active ? <section className="inv-report-panel">
-      <h3>Nova inventura</h3>
+      <h3>{actualMode === "initial" ? "Zaključavanje početne inventure" : "Nova inventura"}</h3>
+      <p>{actualMode === "initial" ? "Nakon što uneseš kompletnu opremu u Popis imovine, preuzmi uneseno stanje, provjeri ga i zaključaj." : "Živi popis imovine uključuje sve naknadne nabave. Prethodna zaključana inventura ostaje nepromijenjena."}</p>
       <form onSubmit={start}>
         <div className="inv-report-form">
+          <label>Vrsta inventure <select value={actualMode} onChange={(e) => updateSetup("mode", e.target.value)}>
+            {!hasFull && <option value="initial">Početna inventura</option>}
+            {hasFull && <option value="annual">Godišnja inventura</option>}
+            <option value="control">Kontrolna inventura</option>
+          </select></label>
           <label>Datum inventure <input type="date" required value={setup.date} onChange={(e) => updateSetup("date", e.target.value)}/></label>
-          <label>Lokacija <select value={setup.scope} onChange={(e) => updateSetup("scope", e.target.value)}>
+          {actualMode === "control" && <><label>Lokacija <select value={setup.scope} onChange={(e) => updateSetup("scope", e.target.value)}>
             <option value="">Cijelo društvo</option>
             {locations.filter((l) => l !== "Vozila").map((l) => <option key={l}>{l}</option>)}
             <optgroup label="Vozila"><option value="Vozila">Sva vozila</option>{vehicles.map((v) => <option key={v.id} value={"vehicle:" + v.id}>{v.label}</option>)}</optgroup>
-          </select></label>
-          <label>Kategorija <select value={setup.category} onChange={(e) => updateSetup("category", e.target.value)}><option value="">Sve kategorije</option>{categories.map((c) => <option key={c}>{c}</option>)}</select></label>
+          </select></label><label>Kategorija <select value={setup.category} onChange={(e) => updateSetup("category", e.target.value)}><option value="">Sve kategorije</option>{categories.map((c) => <option key={c}>{c}</option>)}</select></label></>}
         </div>
+        {actualMode === "annual" && <div className="inv-period-info">Usporedba s posljednjom zaključanom godišnjom inventurom: <strong>{prev ? fmtDate(prev.date) + " (rev. " + (prev.revision || 1) + ")" : "Nema zaključane inventure do odabranog datuma."}</strong></div>}
         <h4>Inventurna komisija</h4>
         <div className="inv-report-form">
           {setup.commission.map((name, idx) => <label key={idx}>Član {idx + 1}<input value={name} list="inv-commission-members" placeholder="Odaberi člana ili upiši ime" onChange={(e) => updateCommission(idx, e.target.value)}/></label>)}
           <datalist id="inv-commission-members">{members.map((m) => <option key={m} value={m}/>)}</datalist>
         </div>
         <label className="inv-report-note">Napomena komisije<textarea rows={3} value={setup.note} onChange={(e) => updateSetup("note", e.target.value)}/></label>
-        <div className="inv-report-bottom"><span>Obuhvaćeno {eligible.length} aktivnih inventarskih stavki.</span><button type="submit" disabled={!eligible.length}>Započni inventuru</button></div>
+        <div className="inv-report-bottom"><span>U živoj evidenciji: {eligible.length} aktivnih stavki.</span><button type="submit">{actualMode === "initial" ? "Preuzmi početno stanje" : "Započni inventuru"}</button></div>
         {error && <div className="inv-error" role="alert">{error}</div>}
       </form>
     </section> : <>
-      <div className="inv-list-heading"><div><h3>Inventura u tijeku</h3><span>{fmtDate(active.date)} · {active.scopeLabel} · {active.category || "Sve kategorije"}</span></div><button type="button" className="btn-secondary" onClick={cancel}>Odustani</button></div>
+      <div className="inv-list-heading"><div><h3>{active.correction ? "Otključana inventura – ispravak" : modeName(active.mode) + " u tijeku"}</h3><span>{fmtDate(active.date)} · {active.scopeLabel} · {active.category || "Sve kategorije"}</span>{active.previousDate && <p>Prethodno zaključano stanje: {fmtDate(active.previousDate)} (rev. {active.previousRevision || 1})</p>}</div><div className="inv-actions">{!active.correction && <button type="button" className="btn-secondary" onClick={syncCurrent}>Osvježi iz popisa imovine</button>}<button type="button" className="btn-secondary" onClick={cancel}>Odustani</button></div></div>
+      {active.correction && <div className="inv-period-info">Mijenjaš povijesni zapisnik, a ne aktivni popis imovine. Prethodna revizija bit će sačuvana nakon ponovnog zaključavanja.</div>}
       <MatchStats rows={active.rows}/>
-      <CountTable rows={active.rows} onChange={changeRow}/>
+      <CountTable rows={active.rows} onChange={changeRow} correction={!!active.correction} categories={categories} onRemove={removeCorrectionRow}/>
+      {active.correction && <button type="button" className="btn-secondary" onClick={addCorrectionRow}>+ Dodaj stavku u ispravak</button>}
       <section className="inv-report-panel">
-        <h4>Komisija i zaključak</h4>
+        <h4>Datum, komisija i zaključak</h4>
         <div className="inv-report-form">
+          <label>Datum inventure<input type="date" value={active.date} onChange={(e) => changeActive("date", e.target.value)}/></label>
           {[0, 1, 2].map((i) => <label key={i}>Član {i + 1}<input value={active.commission[i] || ""} list="inv-active-commission" onChange={(e) => { const val = e.target.value; setActive((old) => { const commission = [...old.commission]; commission[i] = val; return { ...old, commission }; }); setError(""); }}/></label>)}
           <datalist id="inv-active-commission">{members.map((m) => <option key={m} value={m}/>)}</datalist>
         </div>
-        <label className="inv-report-note">Zaključak / napomena<textarea rows={3} value={active.note} onChange={(e) => setActive((old) => ({ ...old, note: e.target.value }))}/></label>
-        <div className="inv-report-bottom"><span>Završetak sprema probni zapisnik, bez automatskih izmjena imovine.</span><button type="button" onClick={finish}>Završi inventuru</button></div>
+        <label className="inv-report-note">Zaključak / napomena<textarea rows={3} value={active.note} onChange={(e) => changeActive("note", e.target.value)}/></label>
+        {active.correction && <label className="inv-report-note">Razlog ispravka *<textarea rows={2} value={active.correctionReason} onChange={(e) => changeActive("correctionReason", e.target.value)}/></label>}
+        <div className="inv-report-bottom"><span>Zaključavanje formira neovisnu povijesnu snimku. Naknadne nabave ostaju u živoj evidenciji.</span><button type="button" onClick={finish}>{active.correction ? "Ponovno zaključaj inventuru" : "Zaključaj inventuru"}</button></div>
         {error && <div className="inv-error" role="alert">{error}</div>}
       </section>
     </>)}
     {tab === "archive" && <>
-      <div className="inv-list-heading"><h3>Arhiva inventura</h3><span>{archive.length} provedenih</span></div>
-      {!archive.length ? <div className="inv-report-panel inv-report-empty">Još nema provedenih probnih inventura.<button type="button" onClick={() => onTab("count")}>Nova inventura</button></div> : <div className="table-wrap">
-        <table className="inv-archive-table"><thead><tr><th>Datum</th><th>Obuhvat</th><th>Kategorija</th><th>Stavki</th><th>Manjak</th><th>Višak</th><th>Akcije</th></tr></thead>
-          <tbody>{archive.map((s) => { const c = counts(s.rows); return <tr key={s.id}>
-            <td>{fmtDate(s.date)}</td><td>{s.scopeLabel}</td><td>{s.category || "Sve kategorije"}</td><td>{s.rows.length}</td><td>{c.shortage}</td><td>{c.excess}</td>
-            <td><div className="inv-actions"><button type="button" className="btn-secondary" onClick={() => setSelectedId(s.id)}>Detalji</button><button type="button" onClick={() => printSession(s)}>Ispis / PDF</button></div></td>
+      <div className="inv-list-heading"><h3>Arhiva inventura</h3><span>{archive.length} zapisnika</span></div>
+      {!archive.length ? <div className="inv-report-panel inv-report-empty">Još nema zaključanih inventura.<button type="button" onClick={() => onTab("count")}>Početna inventura</button></div> : <div className="table-wrap">
+        <table className="inv-archive-table"><thead><tr><th>Datum / vrsta</th><th>Obuhvat</th><th>Revizija / status</th><th>Stavki</th><th>Manjak</th><th>Višak</th><th>Akcije</th></tr></thead>
+          <tbody>{archive.map((s) => { const c = counts(s.rows); const unlocked = active?.correction && active?.id === s.id; return <tr key={s.id}>
+            <td>{fmtDate(s.date)}<small>{modeName(s.mode)}</small></td><td>{s.scopeLabel}<small>{s.category || "Sve kategorije"}</small></td><td>Rev. {s.revision || 1}<small>{unlocked ? "Otključana – ispravak u tijeku" : "Zaključana"}</small></td><td>{s.rows.length}</td><td>{c.shortage}</td><td>{c.excess}</td>
+            <td><div className="inv-actions"><button type="button" className="btn-secondary" onClick={() => {setSelectedId(s.id);setSelectedRevision(null);}}>Detalji</button><button type="button" onClick={() => printSession(s)}>Ispis / PDF</button><button type="button" className="btn-secondary" disabled={!!active && !unlocked} onClick={() => unlocked ? onTab("count") : unlock(s)}>{unlocked ? "Nastavi ispravak" : "Otključaj"}</button></div></td>
           </tr>; })}</tbody>
         </table>
       </div>}
       {selected && <div className="inv-report-panel">
-        <div className="inv-list-heading"><div><h3>Zapisnik · {fmtDate(selected.date)}</h3><span>{selected.scopeLabel} · {selected.category || "Sve kategorije"}</span></div><div className="inv-actions"><button type="button" className="btn-secondary" onClick={() => setSelectedId(null)}>Zatvori detalje</button><button type="button" onClick={() => printSession(selected)}>Ispis / PDF</button></div></div>
+        <div className="inv-list-heading"><div><h3>Zapisnik · {fmtDate(selected.date)} · rev. {selected.revision || 1}</h3><span>{selected.scopeLabel} · {selected.category || "Sve kategorije"}</span>{selected.previousDate && <p>Usporedba s: {fmtDate(selected.previousDate)}</p>}</div><div className="inv-actions"><button type="button" className="btn-secondary" onClick={() => setSelectedId(null)}>Zatvori detalje</button><button type="button" onClick={() => printSession(selected)}>Ispis / PDF</button></div></div>
+        {record?.versions?.length > 0 && <div className="inv-period-info"><label>Prethodne revizije: <select value={selectedRevision ?? ""} onChange={(e) => setSelectedRevision(e.target.value ? Number(e.target.value) : null)}><option value="">Posljednja zaključana revizija</option>{record.versions.map((v) => <option key={v.revision} value={v.revision}>Revizija {v.revision}</option>)}</select></label></div>}
         <MatchStats rows={selected.rows}/>
         <CountTable rows={selected.rows} locked/>
-        <p><strong>Komisija:</strong> {selected.commission.join(", ")}</p><p><strong>Zaključak:</strong> {selected.note || "—"}</p>
+        <p><strong>Komisija:</strong> {selected.commission.join(", ")}</p><p><strong>Zaključak:</strong> {selected.note || "—"}</p>{selected.correctionReason && <p><strong>Razlog ispravka:</strong> {selected.correctionReason}</p>}
       </div>}
     </>}
   </div>;
@@ -258,7 +390,12 @@ const REPORT_STYLES = `
 .inv-report-stats > div.inv-good { background: #e9f5ec; }
 .inv-report-stats > div.inv-warning { background: #fff3da; }
 .inv-report-stats strong { font-size: 23px; }
-.inv-report .inv-count-table { min-width: 950px; font-size: 13px; }
+.inv-period-info { background: #f5f5f5; padding: 10px 12px; border: 1px solid #e8e8e8; border-radius: 6px; margin: 12px 0; font-size: 13px; }
+.inv-report .inv-count-table { min-width: 1070px; font-size: 13px; }
+.inv-cell-edit { display: grid; gap: 5px; min-width: 125px; }
+.inv-new-item { color: #26713c !important; }
+.inv-inactive-item { color: #a52822 !important; }
+.inv-archive-table small { display: block; color: #777; font-size: 12px; margin-top: 3px; }
 .inv-report .inv-count-table input,.inv-report .inv-count-table select { min-width: 0; width: 100%; padding: 7px; font-size: 13px; }
 .inv-report .inv-count-table input[type=number] { width: 82px; }
 .inv-report .inv-count-table select { min-width: 130px; }
