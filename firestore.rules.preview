@@ -35,23 +35,25 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/orgs/$(orgId)).data.get('status', 'active') == 'active';
     }
 
-    // Dva server-side zapisa za članstvo moraju biti dosljedna.
-    function orgMember(orgId) {
-      return verifiedEmail() &&
-        indexData().active == true &&
-        indexData().orgId == orgId &&
-        indexData().role in ['admin', 'member'] &&
-        memberData(orgId).active == true &&
-        memberData(orgId).role == indexData().role &&
+    // Članstvo provjeravamo jednom po zahtjevu. Oba server-side
+    // zapisa i dalje moraju biti aktivna, pripadati istom DVD-u i imati istu ulogu.
+    function matchingOrgRole(orgId, roles) {
+      let index = indexData();
+      let member = memberData(orgId);
+      return index.active == true &&
+        index.orgId == orgId &&
+        index.role in roles &&
+        member.active == true &&
+        member.role == index.role &&
         activeOrg(orgId);
     }
 
     function canAccess(orgId) {
-      return isSuperAdmin() || orgMember(orgId);
+      return isSuperAdmin() || (verifiedEmail() && matchingOrgRole(orgId, ['admin', 'member']));
     }
 
     function canAdmin(orgId) {
-      return isSuperAdmin() || (orgMember(orgId) && indexData().role == 'admin');
+      return isSuperAdmin() || (verifiedEmail() && matchingOrgRole(orgId, ['admin']));
     }
 
     // Upisivanje ili mijenjanje vlastite uloge NIJE dopušteno.
@@ -72,11 +74,11 @@ service cloud.firestore {
       // Postojeći FireTrack moduli. Ovdje NEMA kolekcija korisničkih uloga
       // niti inventura, kako općenito pravo ne bi poništilo posebne uvjete.
       match /{module}/{documentId} {
-        allow read, write: if canAccess(orgId) && module in [
+        allow read, write: if module in [
           'clanovi', 'vozila', 'dogadaji', 'oprema', 'aktivnostiKategorije',
           'aktivnosti', 'skladiste', 'zaduzenja', 'kontrolnaKnjiga',
           'atesti', 'izvjestajiSjednica'
-        ];
+        ] && canAccess(orgId);
       }
 
       // Trajni inventar: broj fizičke stavke je ujedno nepromjenjiv ID.
@@ -182,20 +184,34 @@ service cloud.firestore {
           data.chunkCount >= 0 && data.rowCount >= 0;
       }
 
+      function validCorrection(data) {
+        let prior = get(inventoryPath(data.correctsId)).data;
+        return prior.status == 'locked' &&
+          prior.rootId == data.rootId &&
+          prior.mode == data.mode &&
+          prior.revision + 1 == data.revision;
+      }
+
       function correctionAllowed(data, inventoryId) {
-        let source = data.correctsId;
-        return (source == '' && data.rootId == inventoryId && data.revision == 1) ||
-          (source != '' && canAdmin(orgId) &&
-            get(inventoryPath(source)).data.status == 'locked' &&
-            get(inventoryPath(source)).data.rootId == data.rootId &&
-            get(inventoryPath(source)).data.mode == data.mode &&
-            get(inventoryPath(source)).data.revision + 1 == data.revision);
+        return data.correctsId == ''
+          ? (data.rootId == inventoryId && data.revision == 1)
+          : validCorrection(data);
+      }
+
+      function draftAccess(prior) {
+        return prior.correctsId == '' ? canAccess(orgId) : canAdmin(orgId);
       }
 
       function canEditDraft(id) {
         let prior = get(inventoryPath(id)).data;
-        return canAccess(orgId) && prior.status == 'draft' &&
-          (prior.correctsId == '' || canAdmin(orgId));
+        return prior.status == 'draft' && draftAccess(prior);
+      }
+
+      // Za zaključavanje ili korekciju obavezna je admin uloga.
+      // Ostale promjene običnog radnog zapisnika dopuštene su članovima.
+      function canUpdateInventory(prior, next) {
+        return prior.status == 'draft' &&
+          (next.status == 'locked' ? canAdmin(orgId) : draftAccess(prior));
       }
 
       function chunkPath(id, generation, index) {
@@ -222,7 +238,7 @@ service cloud.firestore {
 
       match /inventure/{inventoryId} {
         allow read: if canAccess(orgId);
-        allow create: if canAccess(orgId) &&
+        allow create: if draftAccess(request.resource.data) &&
           validSession(request.resource.data) &&
           request.resource.data.status == 'draft' &&
           request.resource.data.createdBy == request.auth.uid &&
@@ -232,9 +248,7 @@ service cloud.firestore {
           request.resource.data.chunkCount == 0 &&
           request.resource.data.rowCount == 0 &&
           correctionAllowed(request.resource.data, inventoryId);
-        allow update: if canAccess(orgId) &&
-          resource.data.status == 'draft' &&
-          (resource.data.correctsId == '' || canAdmin(orgId)) &&
+        allow update: if canUpdateInventory(resource.data, request.resource.data) &&
           validSession(request.resource.data) &&
           request.resource.data.editVersion == resource.data.editVersion + 1 &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['createdBy','createdAt','correctsId','mode','rootId','revision']) &&
@@ -243,7 +257,7 @@ service cloud.firestore {
               request.resource.data.generation != resource.data.generation &&
               validManifest(request.resource.data, inventoryId)) ||
             (request.resource.data.status == 'cancelled' && manifestUnchanged()) ||
-            (canAdmin(orgId) && request.resource.data.status == 'locked' &&
+            (request.resource.data.status == 'locked' &&
               manifestUnchanged() && resource.data.generation != '' &&
               resource.data.rowCount > 0 &&
               resource.data.date is string && resource.data.date.size() > 0 &&

@@ -86,6 +86,7 @@ try {
   await deny("Član ne otključava povijesni zapis kroz novu reviziju",setDoc(doc(member,"orgs","dvd-a","inventure","correction-member"),newDraft("member","correction-member","locked-example")));
   await ok("Admin može otvoriti korekcijsku reviziju",setDoc(doc(admin,"orgs","dvd-a","inventure","correction-admin"),newDraft("admin","correction-admin","locked-example")));
   await deny("Član ne uređuje povijesnu korekciju",setDoc(doc(member,"orgs","dvd-a","inventure","correction-admin","stavke",gen+"_0"),{generation:gen,index:0,rows:[{actual:2}]}));
+  await deny("Član ne može otkazati radnu korekciju",updateDoc(doc(member,"orgs","dvd-a","inventure","correction-admin"),{status:"cancelled",editVersion:1,updatedAt:serverTimestamp(),updatedBy:"member"}));
   await deny("Zaključana stavka se ne prepisuje",updateDoc(doc(admin,"orgs","dvd-a","inventure","locked-example","stavke","row1"),{actual:2}));
   const inv = doc(member,"orgs","dvd-a","inventure","working");
   await ok("Član može otvoriti radnu inventuru",setDoc(inv,newDraft("member","working")));
