@@ -103,7 +103,7 @@ export default function AppOrgRoutes({
         element={<KontrolnaKnjiga clanovi={clanovi} />}
       />
 
-      <Route path="/inventura" element={<Inventura />} />
+      <Route path="/inventura" element={<Inventura vozila={vozila} />} />
 
       {/* 🔥 NOVA STRANICA */}
       <Route path="/atesti" element={<PregledOpremeAtesti />} />
