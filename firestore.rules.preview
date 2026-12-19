@@ -1,0 +1,229 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // UID je identifikator računa, ne lozinka ili pristupni token.
+    function isSuperAdmin() {
+      return signedIn() && request.auth.uid == 'fiQ0Iy6XszdCrRa2xCNYsWo9IfX2';
+    }
+
+    function verifiedEmail() {
+      return signedIn() &&
+        request.auth.token.email is string &&
+        request.auth.token.email_verified == true;
+    }
+
+    function emailId() {
+      return request.auth.token.email.lower();
+    }
+
+    function indexData() {
+      let key = emailId();
+      return get(/databases/$(database)/documents/userIndex/$(key)).data;
+    }
+
+    function memberData(orgId) {
+      let key = emailId();
+      return get(/databases/$(database)/documents/orgs/$(orgId)/members/$(key)).data;
+    }
+
+    function activeOrg(orgId) {
+      return get(/databases/$(database)/documents/orgs/$(orgId)).data.get('status', 'active') == 'active';
+    }
+
+    // Dva server-side zapisa za članstvo moraju biti dosljedna.
+    function orgMember(orgId) {
+      return verifiedEmail() &&
+        indexData().active == true &&
+        indexData().orgId == orgId &&
+        indexData().role in ['admin', 'member'] &&
+        memberData(orgId).active == true &&
+        memberData(orgId).role == indexData().role &&
+        activeOrg(orgId);
+    }
+
+    function canAccess(orgId) {
+      return isSuperAdmin() || orgMember(orgId);
+    }
+
+    function canAdmin(orgId) {
+      return isSuperAdmin() || (orgMember(orgId) && indexData().role == 'admin');
+    }
+
+    // Upisivanje ili mijenjanje vlastite uloge NIJE dopušteno.
+    match /userIndex/{accountEmail} {
+      allow get: if isSuperAdmin() || (verifiedEmail() && accountEmail == emailId());
+      allow list, create, update, delete: if isSuperAdmin();
+    }
+
+    match /orgs/{orgId} {
+      allow get: if canAccess(orgId);
+      allow list, create, update, delete: if isSuperAdmin();
+
+      match /members/{accountEmail} {
+        allow read: if canAdmin(orgId);
+        allow create, update, delete: if isSuperAdmin();
+      }
+
+      // Postojeći FireTrack moduli. Ovdje NEMA kolekcija korisničkih uloga
+      // niti inventura, kako općenito pravo ne bi poništilo posebne uvjete.
+      match /{module}/{documentId} {
+        allow read, write: if canAccess(orgId) && module in [
+          'clanovi', 'vozila', 'dogadaji', 'oprema', 'aktivnostiKategorije',
+          'aktivnosti', 'skladiste', 'zaduzenja', 'kontrolnaKnjiga',
+          'atesti', 'izvjestajiSjednica'
+        ];
+      }
+
+      // Buduće trajne kolekcije inventure: točan format i sigurnost
+      // dodatno će biti testirani pri implementaciji Firestore spremanja.
+      // Broj fizičke stavke je ujedno ID dokumenta te ga ne možemo promijeniti.
+      function categoryPrefix(category) {
+        return {
+          'Armature': 'A', 'Cijevi': 'C', 'Agregati': 'AG', 'Motorne pile': 'MP',
+          'Pjenilo': 'P', 'Gorivo i mazivo': 'GM', 'Osobna zaštitna oprema': 'OZO',
+          'Ostala oprema': 'OO', 'Informatička oprema': 'IO',
+          'Baterije i punjači': 'BP', 'Alati': 'AL'
+        }.get(category, '');
+      }
+
+      function validPrefix(prefix) {
+        return prefix in ['A', 'C', 'AG', 'MP', 'P', 'GM', 'OZO', 'OO', 'IO', 'BP', 'AL'];
+      }
+
+      function invNumber(prefix, seq) {
+        return prefix + (seq < 10 ? '00' : seq < 100 ? '0' : '') + string(seq);
+      }
+
+      function counterPath(prefix) {
+        return /databases/$(database)/documents/orgs/$(orgId)/inventarBrojaci/$(prefix);
+      }
+
+      function assetPath(assetId) {
+        return /databases/$(database)/documents/orgs/$(orgId)/inventar/$(assetId);
+      }
+
+      function validAsset(data, assetId) {
+        return data.inv == assetId && validPrefix(data.prefix) &&
+          data.sequence is int && data.sequence > 0 &&
+          assetId == invNumber(data.prefix, data.sequence) &&
+          data.naziv is string && data.naziv.size() > 0 &&
+          categoryPrefix(data.kategorija) != '' &&
+          (data.kolicina is int || data.kolicina is float) && data.kolicina >= 0 &&
+          data.jedinica in ['kom', 'par', 'komplet', 'm', 'l', 'kg'] &&
+          data.lokacija in ['Spremište', 'Ured', 'Skladište', 'Vozila'] &&
+          (data.lokacija != 'Vozila' || (data.voziloId is string &&
+            exists(/databases/$(database)/documents/orgs/$(orgId)/vozila/$(data.voziloId)))) &&
+          data.status in ['U uporabi', 'Na skladištu', 'Zaduženo', 'Na servisu', 'Izvan uporabe', 'Rashodovano'] &&
+          data.stanje in ['Ispravno', 'Za servis', 'Neispravno', 'Nije pregledano'];
+      }
+
+      function nextCounter(data) {
+        let path = counterPath(data.prefix);
+        return getAfter(path).data.sequence == data.sequence &&
+          getAfter(path).data.lastAssetId == data.inv &&
+          (exists(path) ? data.sequence == get(path).data.sequence + 1 : data.sequence == 1);
+      }
+
+      match /inventar/{assetId} {
+        allow read: if canAccess(orgId);
+        allow create: if canAccess(orgId) &&
+          validAsset(request.resource.data, assetId) &&
+          categoryPrefix(request.resource.data.kategorija) == request.resource.data.prefix &&
+          request.resource.data.createdAt == request.time &&
+          request.resource.data.createdBy == request.auth.uid &&
+          request.resource.data.updatedAt == request.time &&
+          request.resource.data.updatedBy == request.auth.uid &&
+          nextCounter(request.resource.data);
+        allow update: if canAccess(orgId) &&
+          validAsset(request.resource.data, assetId) &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['inv','prefix','sequence','createdAt','createdBy']) &&
+          request.resource.data.updatedAt == request.time &&
+          request.resource.data.updatedBy == request.auth.uid;
+        // Rashodovanje je status, ne fizičko brisanje. Broj se više ne koristi.
+        allow delete: if false;
+      }
+
+      function validCounter(prefix, seq) {
+        let data = request.resource.data;
+        let id = invNumber(prefix, seq);
+        let path = assetPath(id);
+        return validPrefix(prefix) && seq is int && seq > 0 &&
+          data.keys().hasOnly(['sequence','lastAssetId','updatedAt']) &&
+          data.sequence == seq && data.lastAssetId == id &&
+          data.updatedAt == request.time && !exists(path) &&
+          getAfter(path).data.inv == id &&
+          getAfter(path).data.prefix == prefix &&
+          getAfter(path).data.sequence == seq;
+      }
+
+      match /inventarBrojaci/{prefix} {
+        allow read: if canAccess(orgId);
+        allow create: if canAccess(orgId) && validCounter(prefix, 1);
+        allow update: if canAccess(orgId) && validCounter(prefix, resource.data.sequence + 1);
+        allow delete: if false;
+      }
+
+      function inventoryPath(id) {
+        return /databases/$(database)/documents/orgs/$(orgId)/inventure/$(id);
+      }
+
+      function validSession(data) {
+        return data.mode in ['initial', 'annual', 'control'] &&
+          data.status in ['draft', 'locked', 'cancelled'] &&
+          data.correctsId is string &&
+          data.createdBy is string &&
+          data.createdAt is timestamp &&
+          data.updatedBy == request.auth.uid &&
+          data.updatedAt == request.time;
+      }
+
+      function correctionAllowed(data) {
+        return data.correctsId == '' ||
+          (canAdmin(orgId) && get(inventoryPath(data.correctsId)).data.status == 'locked');
+      }
+
+      function canEditDraft(id) {
+        let prior = get(inventoryPath(id)).data;
+        return canAccess(orgId) && prior.status == 'draft' &&
+          (prior.correctsId == '' || canAdmin(orgId));
+      }
+
+      match /inventure/{inventoryId} {
+        allow read: if canAccess(orgId);
+        allow create: if canAccess(orgId) &&
+          validSession(request.resource.data) &&
+          request.resource.data.status == 'draft' &&
+          request.resource.data.createdBy == request.auth.uid &&
+          request.resource.data.createdAt == request.time &&
+          correctionAllowed(request.resource.data);
+        allow update: if canAccess(orgId) &&
+          resource.data.status == 'draft' &&
+          (resource.data.correctsId == '' || canAdmin(orgId)) &&
+          validSession(request.resource.data) &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['createdBy','createdAt','correctsId','mode']) &&
+          (
+            request.resource.data.status in ['draft','cancelled'] ||
+            (canAdmin(orgId) && request.resource.data.status == 'locked' &&
+              request.resource.data.lockedAt == request.time &&
+              request.resource.data.lockedBy == request.auth.uid)
+          );
+        // Zaključana arhiva je nepromjenjiva. Ispravak otvara novu reviziju
+        // povezanu s izvornim zaključanim zapisnikom, ne prepisuje ga.
+        allow delete: if false;
+
+        match /stavke/{rowId} {
+          allow read: if canAccess(orgId);
+          allow create, update, delete: if canEditDraft(inventoryId) &&
+            getAfter(inventoryPath(inventoryId)).data.status == 'draft';
+        }
+      }
+    }
+
+    // Svi ostali putevi implicitno su zabranjeni.
+  }
+}
