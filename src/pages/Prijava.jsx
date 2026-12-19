@@ -1,25 +1,28 @@
 // src/pages/Prijava.jsx
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import {
   signInWithEmailAndPassword,
   sendPasswordResetEmail,
+  sendEmailVerification,
+  signOut,
 } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { auth, db } from "../lib/firebase";
-import "./Prijava.css";
+import "./prijava.css";
 
 const SUPERADMIN_UID = import.meta.env.VITE_SUPERADMIN_UID;
 
 export default function Prijava() {
   const nav = useNavigate();
+  const loc = useLocation();
 
   const [email, setEmail] = useState("");
   const [lozinka, setLozinka] = useState("");
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
   const [greska, setGreska] = useState("");
-  const [info, setInfo] = useState("");
+  const [info, setInfo] = useState(loc.state?.message || "");
 
   function humanizeAuthError(code) {
     switch (code) {
@@ -53,17 +56,37 @@ export default function Prijava() {
         return;
       }
 
+      // Ulogirani račun nije dovoljan: vlasništvo e-maila mora biti potvrđeno.
+      if (!cred.user.emailVerified) {
+        try {
+          await sendEmailVerification(cred.user);
+          setInfo("Poslana je poveznica za potvrdu e-maila. Otvori je pa se ponovno prijavi.");
+        } catch (verificationError) {
+          console.error("[Auth] verification failed:", verificationError?.code);
+          setInfo("E-mail još nije potvrđen. Provjeri ranije primljenu poruku ili pokušaj ponovno kasnije.");
+        }
+        await signOut(auth);
+        return;
+      }
+      await cred.user.getIdToken(true);
       const snap = await getDoc(doc(db, "userIndex", em));
       if (!snap.exists() || snap.data()?.active !== true) {
+        await signOut(auth);
         setGreska("Nemaš pristup (nisi dodan u sustav). Javi se adminu.");
         return;
       }
 
       const { orgId } = snap.data();
+      if (!orgId) {
+        await signOut(auth);
+        setGreska("Račun nije povezan s DVD-om. Javi se administratoru.");
+        return;
+      }
       nav(`/app/${orgId}`, { replace: true });
     } catch (err) {
       console.error("[Auth] signIn error:", err);
-      setGreska(humanizeAuthError(err?.code));
+      if (auth.currentUser) await signOut(auth).catch(() => {});
+      setGreska(err?.code === "permission-denied" ? "Nemaš aktivan pristup DVD-u. Javi se administratoru." : humanizeAuthError(err?.code));
     } finally {
       setLoading(false);
     }
