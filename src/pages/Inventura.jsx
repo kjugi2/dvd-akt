@@ -2,39 +2,44 @@
 import { useEffect, useMemo, useState } from "react";
 
 const KATEGORIJE = [
-  "Vatrogasne cijevi i armature", "Oprema za gašenje požara",
-  "Tehničke intervencije", "Izolacijska oprema", "Osobna zaštitna oprema",
-  "Komunikacijska oprema", "Mjerni uređaji", "Medicinska oprema",
-  "Električni i motorni alati", "Vozila i prikolice", "Odore",
-  "Informatička oprema", "Namještaj i inventar doma", "Potrošni materijal", "Ostalo",
+  "Armature", "Cijevi", "Agregati", "Motorne pile", "Pjenilo",
+  "Gorivo i mazivo", "Osobna zaštitna oprema", "Ostala oprema",
+  "Informatička oprema", "Baterije i punjači", "Alati",
 ];
-const LOKACIJE = ["MAN 12.232", "Autocisterna – TAM", "Kombi", "Garaža", "Skladište", "Ured", "Spremište odora"];
+const LOKACIJE = ["Spremište", "Ured", "Skladište", "Vozila"];
+const PODLOKACIJE = {
+  "Spremište": ["Ormar 1", "Ormar 2", "Polica 1", "Polica 2", "Vješalica", "Podna zona"],
+  "Ured": ["Radni stol", "Ormarić", "Polica", "Ladica", "Zid"],
+  "Skladište": ["Regal 1", "Regal 2", "Regal 3", "Polica 1", "Polica 2", "Kutija", "Podna zona"],
+  "Vozila": ["Kabina vozača", "Kabina posade", "L1 – lijevi spremnik 1", "L2 – lijevi spremnik 2", "L3 – lijevi spremnik 3",
+    "D1 – desni spremnik 1", "D2 – desni spremnik 2", "D3 – desni spremnik 3", "Stražnji spremnik", "Krov"],
+};
 const JEDINICE = ["kom", "par", "komplet", "m", "l", "kg"];
 const STANJA = ["Ispravno", "Za servis", "Neispravno", "Nije pregledano"];
 const STATUSI = ["U uporabi", "Na skladištu", "Zaduženo", "Na servisu", "Izvan uporabe", "Rashodovano"];
 const NACINI = ["Kupnja", "Donacija", "Prijenos", "Ostalo"];
 const EMPTY = {
   id: "", inv: "", naziv: "", kategorija: "", proizvodac: "", model: "", serijski: "",
-  kolicina: 1, jedinica: "kom", lokacija: "", podlokacija: "", godina: "", datumNabave: "",
+  kolicina: 1, jedinica: "kom", lokacija: "", voziloId: "", podlokacija: "", godina: "", datumNabave: "",
   cijena: "", nacinNabave: "", stanje: "Nije pregledano", status: "Na skladištu",
   zaduzenaOsoba: "", zadnjaInventura: "", napomena: "",
 };
 const DEMO = [
-  { id: "1", inv: "FT-001", naziv: "Hidraulični razupirač", kategorija: "Tehničke intervencije", proizvodac: "Holmatro", kolicina: 1, lokacija: "MAN 12.232", podlokacija: "Lijevi spremnik L2", stanje: "Ispravno", status: "U uporabi" },
-  { id: "2", inv: "FT-002", naziv: "Tlačna cijev C52 15 m", kategorija: "Vatrogasne cijevi i armature", kolicina: 8, lokacija: "MAN 12.232", podlokacija: "Desni spremnik D1", stanje: "Ispravno", status: "U uporabi" },
-  { id: "3", inv: "FT-003", naziv: "Izolacijski aparat", kategorija: "Izolacijska oprema", proizvodac: "Dräger", kolicina: 1, lokacija: "Garaža", podlokacija: "Ormarić IA", stanje: "Za servis", status: "Na skladištu" },
-  { id: "4", inv: "FT-004", naziv: "Motorna pila", kategorija: "Električni i motorni alati", kolicina: 1, lokacija: "Skladište", stanje: "Neispravno", status: "Izvan uporabe" },
-  { id: "5", inv: "FT-005", naziv: "Vatrogasna kaciga", kategorija: "Osobna zaštitna oprema", kolicina: 5, lokacija: "Spremište odora", podlokacija: "Polica 2", stanje: "Ispravno", status: "Na skladištu" },
-  { id: "6", inv: "FT-006", naziv: "Turbo mlaznica C52", kategorija: "Oprema za gašenje požara", kolicina: 2, lokacija: "MAN 12.232", stanje: "Ispravno", status: "U uporabi" },
-  { id: "7", inv: "FT-007", naziv: "Ručna radiostanica", kategorija: "Komunikacijska oprema", kolicina: 3, lokacija: "Kombi", stanje: "Ispravno", status: "U uporabi" },
-  { id: "8", inv: "FT-008", naziv: "Radni stol", kategorija: "Namještaj i inventar doma", kolicina: 1, lokacija: "Ured", stanje: "Nije pregledano", status: "U uporabi" },
+  { id: "1", inv: "FT-001", naziv: "Hidraulični razupirač", kategorija: "Alati", proizvodac: "Holmatro", kolicina: 1, lokacija: "Skladište", podlokacija: "Regal 1", stanje: "Ispravno", status: "Na skladištu" },
+  { id: "2", inv: "FT-002", naziv: "Tlačna cijev C52 15 m", kategorija: "Cijevi", kolicina: 8, lokacija: "Skladište", podlokacija: "Regal 2", stanje: "Ispravno", status: "Na skladištu" },
+  { id: "3", inv: "FT-003", naziv: "Izolacijski aparat", kategorija: "Osobna zaštitna oprema", proizvodac: "Dräger", kolicina: 1, lokacija: "Spremište", podlokacija: "Ormar 1", stanje: "Za servis", status: "Na skladištu" },
+  { id: "4", inv: "FT-004", naziv: "Motorna pila", kategorija: "Motorne pile", kolicina: 1, lokacija: "Skladište", stanje: "Neispravno", status: "Izvan uporabe" },
+  { id: "5", inv: "FT-005", naziv: "Vatrogasna kaciga", kategorija: "Osobna zaštitna oprema", kolicina: 5, lokacija: "Spremište", podlokacija: "Polica 2", stanje: "Ispravno", status: "Na skladištu" },
+  { id: "6", inv: "FT-006", naziv: "Turbo mlaznica C52", kategorija: "Armature", kolicina: 2, lokacija: "Skladište", stanje: "Ispravno", status: "Na skladištu" },
+  { id: "7", inv: "FT-007", naziv: "Ručna radiostanica", kategorija: "Ostala oprema", kolicina: 3, lokacija: "Spremište", stanje: "Ispravno", status: "Na skladištu" },
+  { id: "8", inv: "FT-008", naziv: "Radni stol", kategorija: "Ostala oprema", kolicina: 1, lokacija: "Ured", stanje: "Nije pregledano", status: "U uporabi" },
 ].map((item) => ({ ...EMPTY, ...item }));
 
 const FIELDS = [
   ["inv", "Inventarski broj"], ["naziv", "Naziv opreme"], ["kategorija", "Kategorija"],
   ["proizvodac", "Proizvođač"], ["model", "Model / tip"], ["serijski", "Serijski broj"],
   ["kolicina", "Količina"], ["jedinica", "Jedinica mjere"], ["lokacija", "Lokacija"],
-  ["podlokacija", "Podlokacija"], ["godina", "Godina proizvodnje"], ["datumNabave", "Datum nabave"],
+  ["voziloId", "Vozilo"], ["podlokacija", "Podlokacija"], ["godina", "Godina proizvodnje"], ["datumNabave", "Datum nabave"],
   ["cijena", "Nabavna cijena po jedinici (€)"], ["nacinNabave", "Način nabave"],
   ["stanje", "Stanje"], ["status", "Status"], ["zaduzenaOsoba", "Zadužena osoba"],
   ["zadnjaInventura", "Datum posljednje inventure"], ["napomena", "Napomena"],
@@ -43,8 +48,10 @@ const tone = (s) => ({
   Ispravno: "good", "Za servis": "warning", Neispravno: "danger", "Nije pregledano": "muted",
 }[s] || "muted");
 const normalize = (v) => String(v ?? "").trim().toLocaleLowerCase("hr");
-const choices = (base, items, key) =>
-  [...new Set([...base, ...items.map((item) => item[key]).filter(Boolean)])].sort((a, b) => a.localeCompare(b, "hr"));
+const formatVehicle = (v) => {
+  const title = [v.tip, v.model].filter(Boolean).join(" – ") || "Vozilo";
+  return title + (v.registracija ? " (" + v.registracija + ")" : "");
+};
 const fmt = (v) => v === "" || v == null ? "—" : String(v);
 const datum = (v) => v ? v.split("-").reverse().join(".") + "." : "—";
 const novac = (v) => v === "" || v == null ? "—" : new Intl.NumberFormat("hr-HR", { style: "currency", currency: "EUR" }).format(v);
@@ -78,7 +85,7 @@ function InventoryModal({ title, onClose, children }) {
   );
 }
 
-export default function Inventura() {
+export default function Inventura({ vozila = [] }) {
   const [items, setItems] = useState(DEMO);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
@@ -91,23 +98,28 @@ export default function Inventura() {
   const [detailId, setDetailId] = useState(null);
   const [error, setError] = useState("");
 
-  const categories = useMemo(() => choices(KATEGORIJE, items, "kategorija"), [items]);
-  const locations = useMemo(() => choices(LOKACIJE, items, "lokacija"), [items]);
+  // Vozila dobivamo iz već postojeće pretplate na vozila aktivnog DVD-a u AppLayoutu.
+  const vehicles = useMemo(() => (Array.isArray(vozila) ? vozila : [])
+    .filter((v) => v && v.id)
+    .map((v) => ({ id: String(v.id), label: formatVehicle(v) }))
+    .sort((a, b) => a.label.localeCompare(b.label, "hr")), [vozila]);
+  const vehicleName = (id) => vehicles.find((v) => v.id === String(id))?.label || "Vozilo nije dostupno";
+  const locationName = (item) => item.lokacija === "Vozila" ? vehicleName(item.voziloId) : item.lokacija;
   const detail = items.find((item) => item.id === detailId);
   const filtered = useMemo(() => {
     const q = normalize(query);
     return items.filter((item) => {
-      return (!q || [item.inv, item.naziv, item.kategorija, item.serijski, item.proizvodac, item.model, item.lokacija, item.podlokacija].some((v) => normalize(v).includes(q)))
+      return (!q || [item.inv, item.naziv, item.kategorija, item.serijski, item.proizvodac, item.model, item.lokacija, locationName(item), item.podlokacija].some((v) => normalize(v).includes(q)))
         && (!category || item.kategorija === category)
-        && (!location || item.lokacija === location)
+        && (!location || (location.startsWith("vehicle:") ? item.lokacija === "Vozila" && item.voziloId === location.slice(8) : item.lokacija === location))
         && (!condition || item.stanje === condition)
         && (!status || item.status === status);
     }).sort((a, b) => {
       const diff = sortKey === "kolicina" ? a.kolicina - b.kolicina :
-        String(a[sortKey] ?? "").localeCompare(String(b[sortKey] ?? ""), "hr", { numeric: true, sensitivity: "base" });
+        String((sortKey === "lokacija" ? locationName(a) : a[sortKey]) ?? "").localeCompare(String((sortKey === "lokacija" ? locationName(b) : b[sortKey]) ?? ""), "hr", { numeric: true, sensitivity: "base" });
       return ascending ? diff : -diff;
     });
-  }, [items, query, category, location, condition, status, sortKey, ascending]);
+  }, [items, query, category, location, condition, status, sortKey, ascending, vehicles]);
 
   const activeItems = items.filter((item) => item.status !== "Rashodovano");
   const stats = [
@@ -133,11 +145,20 @@ export default function Inventura() {
     setDraft(item ? { ...item } : { ...EMPTY });
   }
   function closeForm() { setError(""); setDraft(null); }
-  function change(key, value) { setDraft((old) => ({ ...old, [key]: value })); setError(""); }
+  function change(key, value) {
+    setDraft((old) => ({
+      ...old, [key]: value,
+      ...(key === "lokacija" && old.lokacija !== value ? { voziloId: "", podlokacija: "" } : {}),
+      ...(key === "voziloId" && old.voziloId !== value ? { podlokacija: "" } : {}),
+    }));
+    setError("");
+  }
   function submit(e) {
     e.preventDefault();
     const data = Object.fromEntries(Object.entries(draft).map(([key, value]) => [key, typeof value === "string" ? value.trim() : value]));
-    if (!data.naziv || !data.kategorija || !data.lokacija) return setError("Unesi naziv, kategoriju i lokaciju.");
+    if (!data.naziv || !KATEGORIJE.includes(data.kategorija) || !LOKACIJE.includes(data.lokacija)) return setError("Unesi naziv i odaberi kategoriju i lokaciju.");
+    if (data.lokacija === "Vozila" && !vehicles.some((v) => v.id === data.voziloId)) return setError("Odaberi vozilo iz evidencije svojeg DVD-a.");
+    if (data.lokacija !== "Vozila") data.voziloId = "";
     if (data.kolicina === "" || !Number.isFinite(Number(data.kolicina)) || Number(data.kolicina) < 0) return setError("Količina mora biti broj jednak ili veći od nule.");
     data.kolicina = Number(data.kolicina);
     if (["kom", "par", "komplet"].includes(data.jedinica) && !Number.isInteger(data.kolicina)) return setError("Za komade, parove i komplete upiši cijeli broj.");
@@ -158,7 +179,7 @@ export default function Inventura() {
     }
   }
   function exportCSV() {
-    const csv = [FIELDS.map(([, title]) => csvCell(title)).join(";"), ...filtered.map((item) => FIELDS.map(([key]) => csvCell(item[key])).join(";"))].join("\r\n");
+    const csv = [FIELDS.map(([, title]) => csvCell(title)).join(";"), ...filtered.map((item) => FIELDS.map(([key]) => csvCell(key === "voziloId" ? (item.lokacija === "Vozila" ? vehicleName(item.voziloId) : "") : item[key])).join(";"))].join("\r\n");
     const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" }));
     const link = document.createElement("a");
     link.href = url; link.download = "FireTrack-inventura-proba.csv"; link.click();
@@ -183,7 +204,7 @@ export default function Inventura() {
           <button type="button" onClick={() => openForm()}>+ Dodaj opremu</button>
         </div>
       </header>
-      <div className="inv-notice"><strong>Probni prikaz</strong> — prikazani su izmišljeni podaci. Promjene se ne spremaju u Firebase i nestaju nakon osvježavanja stranice.</div>
+      <div className="inv-notice"><strong>Probni prikaz</strong> — imovina je izmišljena, a vozila se učitavaju iz evidencije aktivnog DVD-a. Promjene imovine ne spremaju se u Firebase i nestaju nakon osvježavanja stranice.</div>
       <div className="inv-stats">
         {stats.map((s) => <div key={s.label} className={`inv-stat inv-${s.tone}`}><span>{s.label}</span><strong>{s.count}</strong></div>)}
       </div>
@@ -191,8 +212,15 @@ export default function Inventura() {
         <div className="inv-list-heading"><h3>Popis imovine</h3><span>{filtered.length} od {items.length} stavki</span></div>
         <div className="inv-filters">
           <input type="search" className="inv-search" placeholder="Pretraži naziv, inv. broj, lokaciju…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Pretraži inventar"/>
-          {selectFilter(category, setCategory, "Sve kategorije", categories)}
-          {selectFilter(location, setLocation, "Sve lokacije", locations)}
+          {selectFilter(category, setCategory, "Sve kategorije", KATEGORIJE)}
+          <select value={location} onChange={(e) => setLocation(e.target.value)} aria-label="Sve lokacije">
+            <option value="">Sve lokacije</option>
+            {LOKACIJE.filter((loc) => loc !== "Vozila").map((loc) => <option key={loc} value={loc}>{loc}</option>)}
+            <optgroup label="Vozila">
+              <option value="Vozila">Sva vozila</option>
+              {vehicles.map((v) => <option key={v.id} value={"vehicle:" + v.id}>{v.label}</option>)}
+            </optgroup>
+          </select>
           {selectFilter(condition, setCondition, "Sva stanja", STANJA)}
           {selectFilter(status, setStatus, "Svi statusi", STATUSI)}
           {(query || category || location || condition || status) && <button type="button" className="btn-secondary" onClick={resetFilters}>Očisti filtre</button>}
@@ -213,7 +241,7 @@ export default function Inventura() {
                   <td className="inv-id">{fmt(item.inv)}</td>
                   <td><button type="button" className="inv-name" onClick={() => setDetailId(item.id)}>{item.naziv}</button>{(item.proizvodac || item.model) && <small>{[item.proizvodac, item.model].filter(Boolean).join(" ")}</small>}</td>
                   <td>{item.kategorija}</td>
-                  <td>{item.lokacija}{item.podlokacija && <small>{item.podlokacija}</small>}</td>
+                  <td>{locationName(item)}{item.podlokacija && <small>{item.podlokacija}</small>}</td>
                   <td className="inv-qty">{item.kolicina.toLocaleString("hr-HR")} <span>{item.jedinica}</span></td>
                   <td><StatusBadge value={item.stanje}/></td>
                   <td><span className="inv-status">{item.status}</span></td>
@@ -229,7 +257,7 @@ export default function Inventura() {
         <div className="inv-dialog-body">
           <div className="inv-detail-summary"><span className="inv-id">{fmt(detail.inv)}</span><StatusBadge value={detail.stanje}/><span className="inv-status">{detail.status}</span></div>
           <div className="inv-details">
-            {FIELDS.filter(([key]) => !["naziv", "inv", "stanje", "status"].includes(key)).map(([key, title]) => <div key={key} className={key === "napomena" ? "inv-wide" : ""}><span>{title}</span><strong>{key === "cijena" ? novac(detail[key]) : ["datumNabave", "zadnjaInventura"].includes(key) ? datum(detail[key]) : fmt(detail[key])}</strong></div>)}
+            {FIELDS.filter(([key]) => !["naziv", "inv", "stanje", "status"].includes(key) && (key !== "voziloId" || detail.lokacija === "Vozila")).map(([key, title]) => <div key={key} className={key === "napomena" ? "inv-wide" : ""}><span>{title}</span><strong>{key === "voziloId" ? vehicleName(detail.voziloId) : key === "cijena" ? novac(detail[key]) : ["datumNabave", "zadnjaInventura"].includes(key) ? datum(detail[key]) : fmt(detail[key])}</strong></div>)}
           </div>
         </div>
         <div className="inv-dialog-footer"><button type="button" className="btn-danger inv-delete" onClick={() => remove(detail)}>Obriši probnu stavku</button><button type="button" className="btn-secondary" onClick={() => setDetailId(null)}>Zatvori</button><button type="button" onClick={() => openForm(detail)}>Uredi</button></div>
@@ -241,14 +269,24 @@ export default function Inventura() {
             <div className="inv-fields">
               <Field label="Naziv opreme *" wide>{input("naziv", "text", { required: true, autoFocus: true, placeholder: "npr. Tlačna cijev C52" })}</Field>
               <Field label="Inventarski broj">{input("inv", "text", { placeholder: "npr. DVD-2026-001" })}</Field>
-              <Field label="Kategorija *">{input("kategorija", "text", { required: true, list: "inv-categories", placeholder: "Odaberi ili upiši kategoriju" })}<datalist id="inv-categories">{categories.map((x) => <option key={x} value={x}/>)}</datalist></Field>
+              <Field label="Kategorija *">{select("kategorija", KATEGORIJE, true)}</Field>
               <Field label="Proizvođač">{input("proizvodac")}</Field><Field label="Model / tip">{input("model")}</Field>
               <Field label="Serijski broj">{input("serijski")}</Field><Field label="Godina proizvodnje">{input("godina", "number", { min: 1900, max: 2100, step: 1, placeholder: "npr. 2022" })}</Field>
             </div>
             <h4>Lokacija i količina</h4>
             <div className="inv-fields">
-              <Field label="Lokacija *">{input("lokacija", "text", { required: true, list: "inv-locations", placeholder: "Odaberi ili upiši lokaciju" })}<datalist id="inv-locations">{locations.map((x) => <option key={x} value={x}/>)}</datalist></Field>
-              <Field label="Podlokacija / pozicija">{input("podlokacija", "text", { placeholder: "npr. L2, ormar 3, polica 1" })}</Field>
+              <Field label="Lokacija *">{select("lokacija", LOKACIJE, true)}</Field>
+              {draft.lokacija === "Vozila" && <Field label="Vozilo *">
+                <select required value={draft.voziloId} onChange={(e) => change("voziloId", e.target.value)}>
+                  <option value="">Odaberi vozilo…</option>
+                  {vehicles.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
+                </select>
+                {!vehicles.length && <small style={{ fontWeight: 400, color: "#777" }}>Nema učitanih vozila; provjeri karticu Vozila.</small>}
+              </Field>}
+              <Field label="Podlokacija / pozicija">
+                {input("podlokacija", "text", { list: "inv-positions", placeholder: draft.lokacija ? "Odaberi ili upiši vlastitu poziciju" : "Prvo odaberi lokaciju", disabled: !draft.lokacija })}
+                <datalist id="inv-positions">{(PODLOKACIJE[draft.lokacija] || []).map((p) => <option key={p} value={p}/>)}</datalist>
+              </Field>
               <Field label="Količina *">{input("kolicina", "number", { required: true, min: 0, step: "any" })}</Field>
               <Field label="Jedinica mjere">{select("jedinica", JEDINICE)}</Field>
               <Field label="Stanje">{select("stanje", STANJA)}</Field><Field label="Status">{select("status", STATUSI)}</Field>
