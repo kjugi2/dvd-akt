@@ -1,982 +1,163 @@
-// src/pages/KnjigaZaduzenja.jsx
-import { useEffect, useMemo, useState, useCallback } from "react";
-import { v4 as uuidv4 } from "uuid";
-import DatePicker, { registerLocale } from "react-datepicker";
-import hr from "date-fns/locale/hr";
-registerLocale("hr", hr);
-
-import { SkladisteAPI, ZaduzenjaAPI } from "../services/db";
+import {useState,useMemo,useRef} from "react";
+import {Link,useSearchParams} from "react-router-dom";
 import useActiveOrg from "../hooks/useActiveOrg";
+import useBookData from "../hooks/useBookData";
+import {normalizeCalendarDate,formatCalendarDate} from "./calendarDates";
+import {saveManualStock,removeManualStock,saveLoans,returnLoan,removeLoan} from "../services/evidencije";
+import {BookModal,Field,Section,Stats,Badge,Empty,MemberSelect,VehicleSelect,EquipmentSelect} from "../components/BookUI";
+import {
+  UNITS,stockRows,inventoryNumber,normalizeInv,matchInventory,matchByNumber,memberName,vehicleName,
+  equipmentCatalog,loanDisplay,loanTarget,activeLoan,loanQuantity,qtyLabel,rowSearch,assetLocation,csvDownload,
+} from "./evidencijaUtils";
+import "./Evidencije.css";
 
-/* datum -> "YYYY-MM-DD" */
-function toYMD(date) {
-  if (!date) return "";
-  const d = date instanceof Date ? date : new Date(date);
-  if (isNaN(d.getTime())) return "";
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const NAMES=["skladiste","zaduzenja","inventar","clanovi","vozila","kontrolnaKnjiga"];
+const today=()=>normalizeCalendarDate(new Date());
+const rowId=()=>Math.random().toString(36).slice(2);
+const blankRow=(source="inventory",itemId="")=>({key:rowId(),source,itemId,kolicina:1,oznaka:"",napomena:""});
+const sourceName=s=>s==="inventory"?"Inventura":"Ručna zaliha";
+
+function StockEditor({row,prefill,assets,stock,controls,close,busy,error,save,openInventory}){
+  const [form,setForm]=useState(()=>({inv:inventoryNumber(row)||inventoryNumber(prefill),naziv:row?.naziv||prefill?.naziv||"",ukupno:row?.ukupno??1,jedinica:row?.jedinica||"kom"}));
+  const change=(k,v)=>setForm(prev=>({...prev,[k]:v}));
+  const match=matchInventory(assets,form.inv),duplicate=matchByNumber(stock,form.inv,row?.id),controlMatch=matchByNumber(controls,form.inv);
+  const oldSame=!!row&&inventoryNumber(row).replace(/\s+/g,"").toUpperCase()===String(form.inv).replace(/\s+/g,"").toUpperCase();
+  return <BookModal title={row?"Uredi ručnu zalihu":"Dodaj ručnu opremu"} description="Za opremu koja još nije evidentirana u inventuri. Inventarni broj je obavezan." busy={busy} disableSave={!!duplicate||(!!match&&!oldSame)} error={error} close={close} submit={e=>{e.preventDefault();if(!duplicate&&(!match||oldSame))save(form);}} saveLabel={row?"Spremi izmjene":"Dodaj opremu"}>
+    <Section title="Oprema"><div className="bk-fields">
+      <Field label="Inventarni broj" required><input required value={form.inv} onChange={e=>change("inv",e.target.value)} disabled={busy}/></Field>
+      <Field label="Naziv opreme" required><input required value={form.naziv} onChange={e=>change("naziv",e.target.value)} disabled={busy}/></Field>
+      <Field label="Ukupna količina" required><input type="number" min="0" step={["kom","par","komplet"].includes(form.jedinica)?1:"any"} required value={form.ukupno} onChange={e=>change("ukupno",e.target.value)} disabled={busy}/></Field>
+      <Field label="Jedinica mjere"><select value={form.jedinica} onChange={e=>change("jedinica",e.target.value)} disabled={busy}>{UNITS.map(u=><option key={u}>{u}</option>)}</select></Field>
+    </div>
+    {match&&<div className="bk-warning"><strong>Oprema već postoji u inventuri</strong><span>{inventoryNumber(match)} — {match.naziv}. Za nova zaduženja koristi postojeću inventarsku stavku.</span><button type="button" className="bk-quiet" onClick={()=>openInventory(match)} disabled={busy}>Zaduži iz inventure</button></div>}
+    {controlMatch&&!match&&<div className="bk-picker-preview"><strong>Postoji u kontrolnoj knjizi</strong><span>{controlMatch.naziv}. Isti inventarni broj povezuje dvije evidencije.</span><button type="button" className="bk-quiet" onClick={()=>change("naziv",controlMatch.naziv)} disabled={busy}>Preuzmi naziv</button></div>}
+    {duplicate&&<div className="bk-warning"><strong>Inventarni broj već postoji u ručnoj zalihi</strong><span>{duplicate.naziv} — ne stvaraj drugi isti artikl.</span></div>}
+    </Section>
+  </BookModal>;
+}
+function LoanEditor({record,catalog,members,vehicles,initial,initialMember,initialVehicle,close,busy,error,save}){
+  const [form,setForm]=useState(()=>({
+    target:record?.voziloId&&!record.clanId||!record&&initialVehicle?"vehicle":"member",
+    clanId:record?.clanId||initialMember||"",voziloId:record?.voziloId||initialVehicle||"",datumYMD:normalizeCalendarDate(record?.datumYMD)||today(),
+    rows:record?[{key:rowId(),source:record.inventarId?"inventory":"manual",itemId:record.inventarId||record.artikalId||"",kolicina:loanQuantity(record),oznaka:record.oznaka||"",napomena:record.napomena||""}]:[blankRow(initial?.source||"inventory",initial?.id||"")],
+  }));
+  const change=(k,v)=>setForm(prev=>({...prev,[k]:v}));
+  const changeRow=(key,values)=>setForm(prev=>({...prev,rows:prev.rows.map(r=>r.key===key?{...r,...values}:r)}));
+  return <BookModal title={record?"Uredi zaduženje":"Zaduži opremu"} description="Zaduži člana ili vozilo. Možeš kombinirati stavke iz inventure i ručne zalihe." close={close} busy={busy} error={error} wide submit={e=>{e.preventDefault();save(form);}} saveLabel={record?"Spremi izmjene":"Potvrdi zaduženje"}>
+    <Section title="Zaduženik">
+      <div className="bk-segments">{[["member","Član"],["vehicle","Vozilo"]].map(([key,label])=><button type="button" className={form.target===key?"bk-selected":"bk-quiet"} key={key} onClick={()=>change("target",key)} disabled={busy}>{label}</button>)}</div>
+      <div className="bk-fields">
+        {form.target==="member"?<Field label="Član" required><MemberSelect members={members} value={form.clanId} onChange={v=>change("clanId",v)} required disabled={busy}/></Field>:<Field label="Vozilo" required><VehicleSelect vehicles={vehicles} value={form.voziloId} onChange={v=>change("voziloId",v)} required disabled={busy} placeholder="Odaberi vozilo…"/></Field>}
+        <Field label="Datum zaduženja" required><input type="date" required value={form.datumYMD} onChange={e=>change("datumYMD",e.target.value)} disabled={busy}/></Field>
+      </div>
+    </Section>
+    <Section title="Oprema za zaduženje">
+      {form.rows.map((r,index)=>{
+        const selected=catalog.find(c=>c.id===r.itemId&&c.source===r.source);
+        return <div key={r.key} className="bk-loan-row">
+          {form.rows.length>1&&<div className="bk-inline"><strong>Stavka {index+1}</strong><button className="bk-danger" type="button" disabled={busy} onClick={()=>change("rows",form.rows.filter(a=>a.key!==r.key))}>Ukloni</button></div>}
+          <div className="bk-segments">{[["inventory","Iz inventure"],["manual","Ručna zaliha"]].map(([key,label])=><button type="button" key={key} className={r.source===key?"bk-selected":"bk-quiet"} disabled={busy} onClick={()=>{if(r.source!==key)changeRow(r.key,{source:key,itemId:"",kolicina:1});}}>{label}</button>)}</div>
+          <EquipmentSelect key={r.source} items={catalog.filter(c=>c.source===r.source)} value={r.itemId} onChange={v=>changeRow(r.key,{itemId:v,kolicina:1})} vehicles={vehicles} disabled={busy} showAvailable/>
+          {r.source==="manual"&&!catalog.some(c=>c.source==="manual"&&c.selectable)&&<p className="bk-help">Nema ručne opreme s inventarnim brojem. Zatvori obrazac i dodaj je gumbom „Ručna oprema”.</p>}
+          {selected&&!selected.selectable&&<p className="bk-warning">Stavka nije dostupna za zaduživanje. Provjeri inventarni broj, stanje ili koristi povezanu inventarsku stavku.</p>}
+          <div className="bk-fields">
+            <Field label={"Količina"+(selected?" ("+selected.unit+")":"")} required><input type="number" min={selected&&["m","l","kg"].includes(selected.unit)?0.00000001:1} step={selected&&["m","l","kg"].includes(selected.unit)?"any":1} required value={r.kolicina} onChange={e=>changeRow(r.key,{kolicina:e.target.value})} disabled={busy}/></Field>
+            <Field label="Dodatna oznaka / serijski broj"><input value={r.oznaka} onChange={e=>changeRow(r.key,{oznaka:e.target.value})} disabled={busy}/></Field>
+            <Field label="Napomena" wide><input value={r.napomena} onChange={e=>changeRow(r.key,{napomena:e.target.value})} disabled={busy}/></Field>
+          </div>
+        </div>;
+      })}
+      {!record&&<button type="button" className="bk-quiet" disabled={busy||form.rows.length>=25} onClick={()=>change("rows",[...form.rows,blankRow()])}>+ Dodaj još jednu stavku</button>}
+    </Section>
+  </BookModal>;
+}
+function ReturnEditor({record,close,busy,error,save}){
+  const [date,setDate]=useState(today),[amount,setAmount]=useState(loanQuantity(record));
+  return <BookModal title="Razduži opremu" description={record.inv+" · "+record.naziv+" — povijest ostaje u evidenciji."} close={close} busy={busy} error={error} submit={e=>{e.preventDefault();save(date,amount);}} saveLabel="Potvrdi razduženje">
+    <Section title="Povrat opreme"><div className="bk-fields">
+      <Field label="Datum razduženja" required><input type="date" required value={date} min={normalizeCalendarDate(record.datumYMD)||undefined} onChange={e=>setDate(e.target.value)} disabled={busy}/></Field>
+      <Field label={"Količina za povrat ("+record.jedinica+")"} required><input type="number" required min={["kom","par","komplet"].includes(record.jedinica)?1:0.00000001} max={record.kolicina} step={["kom","par","komplet"].includes(record.jedinica)?1:"any"} value={amount} onChange={e=>setAmount(e.target.value)} disabled={busy}/></Field>
+    </div><p className="bk-help">Aktivno zaduženo: {qtyLabel(record.kolicina)} {record.jedinica}. Možeš vratiti sve ili dio količine.</p></Section>
+  </BookModal>;
 }
 
-export default function KnjigaZaduzenja({ clanovi = [] }) {
-  const { orgId } = useActiveOrg();
-
-  // čitamo iz Firestore-a (po orgId)
-  const [skladiste, setSkladiste] = useState([]); // {id, naziv, ukupno, orgId}
-  const [zaduzenja, setZaduzenja] = useState([]); // {id, clanId, artikalId, oznaka?, datumYMD, orgId}
-
-  // subscribe na obje kolekcije (realtime) - filtrirano po orgId
-  useEffect(() => {
-    if (!orgId) return;
-
-    let unsubs = [];
-    (async () => {
-      unsubs.push(
-        await SkladisteAPI.subscribe(setSkladiste, [["orgId", "==", orgId]])
-      );
-      unsubs.push(
-        await ZaduzenjaAPI.subscribe(setZaduzenja, [["orgId", "==", orgId]])
-      );
-    })();
-
-    return () => {
-      unsubs.forEach((u) => u && u());
-    };
-  }, [orgId]);
-
-  /* ===== Sigurni nizovi ===== */
-  const safeClanovi = Array.isArray(clanovi) ? clanovi : [];
-  const safeSkladiste = Array.isArray(skladiste) ? skladiste : [];
-  const safeZaduzenja = Array.isArray(zaduzenja) ? zaduzenja : [];
-
-  /* ===== Nabava ===== */
-  const [nazivArtikla, setNazivArtikla] = useState("");
-  const [kolicina, setKolicina] = useState(1);
-
-  const dodajUNabavu = async () => {
-    if (!orgId) return;
-
-    const naziv = nazivArtikla.trim();
-    const kol = Number(kolicina);
-    if (!naziv || !kol || kol < 1) return;
-
-    const postoji = safeSkladiste.find(
-      (a) => (a.naziv || "").toLowerCase() === naziv.toLowerCase()
-    );
-
-    try {
-      if (postoji) {
-        await SkladisteAPI.update(postoji.id, {
-          ukupno: (postoji.ukupno || 0) + kol,
-        });
-      } else {
-        await SkladisteAPI.create({ orgId, naziv, ukupno: kol });
-      }
-      setNazivArtikla("");
-      setKolicina(1);
-    } catch (err) {
-      console.error("Greška nabave:", err);
-      alert("Greška pri dodavanju u zalihu: " + (err?.message || String(err)));
-    }
-  };
-
-  /* ===== Izračuni dostupnosti ===== */
-  const countZaduzenjaByArtikal = useMemo(() => {
-    const map = new Map();
-    for (const z of safeZaduzenja) {
-      map.set(z.artikalId, (map.get(z.artikalId) || 0) + 1);
-    }
-    return map;
-  }, [safeZaduzenja]);
-
-  const artikliSDostupnim = useMemo(
-    () =>
-      safeSkladiste.map((a) => ({
-        ...a,
-        dostupno: (a.ukupno || 0) - (countZaduzenjaByArtikal.get(a.id) || 0),
-      })),
-    [safeSkladiste, countZaduzenjaByArtikal]
-  );
-
-  const getDostupno = useCallback(
-    (artikalId) => {
-      const a = safeSkladiste.find((x) => x.id === artikalId);
-      if (!a) return 0;
-      const zauzeto = safeZaduzenja.filter((z) => z.artikalId === artikalId)
-        .length;
-      return (a.ukupno || 0) - zauzeto;
-    },
-    [safeSkladiste, safeZaduzenja]
-  );
-
-  const getDostupnoExcluding = useCallback(
-    (artikalId, excludeZadId) => {
-      const a = safeSkladiste.find((x) => x.id === artikalId);
-      if (!a) return 0;
-      const zauzeto = safeZaduzenja.filter(
-        (z) => z.id !== excludeZadId && z.artikalId === artikalId
-      ).length;
-      return (a.ukupno || 0) - zauzeto;
-    },
-    [safeSkladiste, safeZaduzenja]
-  );
-
-  /* ===== Sažeci zalihe ===== */
-  const stockSummary = useMemo(() => {
-    const totalItems = artikliSDostupnim.length;
-    const totalPieces = artikliSDostupnim.reduce((s, a) => s + (a.ukupno || 0), 0);
-    const totalAvailable = artikliSDostupnim.reduce(
-      (s, a) => s + (a.dostupno || 0),
-      0
-    );
-    const kriticni = artikliSDostupnim.filter((a) => (a.dostupno || 0) <= 0);
-    return { totalItems, totalPieces, totalAvailable, kriticni };
-  }, [artikliSDostupnim]);
-
-  /* ===== Zaduži člana (pojedinačno) ===== */
-  const [clanId, setClanId] = useState("");
-  const [artikalId, setArtikalId] = useState("");
-  const [oznaka, setOznaka] = useState("");
-  const [datumZad, setDatumZad] = useState(null);
-
-  const odabraniArtikal = artikliSDostupnim.find((a) => a.id === artikalId);
-  const mozeZaduziti =
-    !!orgId && !!clanId && !!artikalId && odabraniArtikal && odabraniArtikal.dostupno > 0;
-
-  const zaduzi = async () => {
-    if (!mozeZaduziti) return;
-
-    const novi = {
-      orgId,
-      clanId,
-      artikalId,
-      oznaka: oznaka.trim() || null,
-      datumYMD: toYMD(datumZad) || toYMD(new Date()),
-    };
-
-    try {
-      await ZaduzenjaAPI.create(novi);
-      setClanId("");
-      setArtikalId("");
-      setOznaka("");
-      setDatumZad(null);
-    } catch (err) {
-      console.error("Greška zaduženja:", err);
-      alert("Greška pri zaduženju: " + (err?.message || String(err)));
-    }
-  };
-
-  /* ===== Filteri / pretraga / export ===== */
-  const [fltClanId, setFltClanId] = useState("");
-  const [fltArtikalId, setFltArtikalId] = useState("");
-  const [search, setSearch] = useState("");
-
-  const clanPoId = (id) => safeClanovi.find((c) => c.id === id);
-  const artikalPoId = (id) => safeSkladiste.find((a) => a.id === id);
-
-  const zaduzenjaSortFilt = useMemo(() => {
-    let list = [...safeZaduzenja];
-    if (fltClanId) list = list.filter((z) => z.clanId === fltClanId);
-    if (fltArtikalId) list = list.filter((z) => z.artikalId === fltArtikalId);
-
-    if (search.trim()) {
-      const q = search.trim().toLowerCase();
-      list = list.filter((z) => {
-        const c = clanPoId(z.clanId);
-        const a = artikalPoId(z.artikalId);
-        return (
-          (c &&
-            (`${c.ime} ${c.prezime}`.toLowerCase().includes(q) ||
-              `${c.prezime} ${c.ime}`.toLowerCase().includes(q))) ||
-          (a && (a.naziv || "").toLowerCase().includes(q)) ||
-          (z.oznaka && String(z.oznaka).toLowerCase().includes(q)) ||
-          (z.datumYMD && String(z.datumYMD).includes(q))
-        );
-      });
-    }
-
-    list.sort((a, b) => (b.datumYMD || "").localeCompare(a.datumYMD || ""));
-    return list;
-  }, [safeZaduzenja, fltClanId, fltArtikalId, search, safeClanovi, safeSkladiste]);
-
-  const downloadCSV = (filename, rows) => {
-    if (!Array.isArray(rows) || rows.length === 0) return;
-    const esc = (v) => {
-      if (v == null) return "";
-      const s = String(v).replace(/"/g, '""');
-      return /[",\n;]/.test(s) ? `"${s}"` : s;
-    };
-    const header = Object.keys(rows[0]);
-    const csv = [
-      header.map(esc).join(";"),
-      ...rows.map((r) => header.map((h) => esc(r[h])).join(";")),
-    ].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const exportCSV = () => {
-    const rows = zaduzenjaSortFilt.map((z, i) => {
-      const c = clanPoId(z.clanId);
-      const a = artikalPoId(z.artikalId);
-      return {
-        Rbr: i + 1,
-        Clan: c ? `${c.prezime} ${c.ime}` : "",
-        Artikl: a ? a.naziv : "",
-        Oznaka: z.oznaka || "",
-        Datum: z.datumYMD || "",
-      };
-    });
-    downloadCSV("knjiga_zaduzenja.csv", rows);
-  };
-
-  const resetFiltere = () => {
-    setFltClanId("");
-    setFltArtikalId("");
-    setSearch("");
-  };
-
-  /* ===== Uređivanje zalihe (artikl) ===== */
-  const [editArtikal, setEditArtikal] = useState(null); // {id, naziv, ukupno}
-  const openEditArtikal = (a) =>
-    setEditArtikal({ id: a.id, naziv: a.naziv, ukupno: a.ukupno ?? 0 });
-  const closeEditArtikal = () => setEditArtikal(null);
-
-  const saveEditArtikal = async () => {
-    if (!editArtikal) return;
-    const { id, naziv, ukupno } = editArtikal;
-    const trimmed = (naziv || "").trim();
-    const broj = Number(ukupno);
-    if (!trimmed || !Number.isFinite(broj) || broj < 0) return;
-
-    const vecZaduzeno = safeZaduzenja.filter((z) => z.artikalId === id).length;
-    if (broj < vecZaduzeno) {
-      alert(
-        `Ukupna količina (${broj}) ne može biti manja od već zaduženih (${vecZaduzeno}).`
-      );
-      return;
-    }
-    try {
-      await SkladisteAPI.update(id, { naziv: trimmed, ukupno: broj });
-      closeEditArtikal();
-    } catch (err) {
-      console.error("Greška spremanja artikla:", err);
-      alert("Greška spremanja artikla: " + (err?.message || String(err)));
-    }
-  };
-
-  const obrisiArtikal = async (id) => {
-    const imaZaduzenja = safeZaduzenja.some((z) => z.artikalId === id);
-    if (imaZaduzenja) {
-      alert("Ne možeš obrisati artikl koji je zadužen. Prvo obriši/izmijeni zaduženja.");
-      return;
-    }
-    if (!window.confirm("Obrisati ovaj artikl iz skladišta?")) return;
-    try {
-      await SkladisteAPI.remove(id);
-    } catch (err) {
-      console.error("Greška brisanja artikla:", err);
-      alert("Greška brisanja artikla: " + (err?.message || String(err)));
-    }
-  };
-
-  /* ===== Uređivanje zaduženja ===== */
-  const [editZad, setEditZad] = useState(null); // {id, clanId, artikalId, oznaka, datumYMD}
-  const openEditZad = (z) =>
-    setEditZad({
-      id: z.id,
-      clanId: z.clanId,
-      artikalId: z.artikalId,
-      oznaka: z.oznaka || "",
-      datumYMD: z.datumYMD || "",
-    });
-  const closeEditZad = () => setEditZad(null);
-
-  const saveEditZad = async () => {
-    if (!editZad) return;
-    const { id, clanId: ecid, artikalId: eaid, oznaka, datumYMD } = editZad;
-    if (!ecid || !eaid) return;
-
-    const dostupno = getDostupnoExcluding(eaid, id);
-    if (dostupno < 1) {
-      alert("Nema dostupnih komada odabranog artikla za ovo zaduženje.");
-      return;
-    }
-    try {
-      await ZaduzenjaAPI.update(id, {
-        clanId: ecid,
-        artikalId: eaid,
-        oznaka: (oznaka || "").trim() || null,
-        datumYMD: datumYMD || toYMD(new Date()),
-      });
-      closeEditZad();
-    } catch (err) {
-      console.error("Greška spremanja zaduženja:", err);
-      alert("Greška spremanja zaduženja: " + (err?.message || String(err)));
-    }
-  };
-
-  /* ===== Masovno zaduživanje (modal) ===== */
-  const [massOpen, setMassOpen] = useState(false);
-  const [massClanId, setMassClanId] = useState("");
-  const [massDatum, setMassDatum] = useState(null);
-  const [massRows, setMassRows] = useState([
-    { id: uuidv4(), artikalId: "", kolicina: 1, oznaka: "" },
-  ]);
-
-  const massRequestedByArtikal = useMemo(() => {
-    const m = new Map();
-    for (const row of massRows) {
-      if (!row.artikalId) continue;
-      const k = Math.max(0, parseInt(row.kolicina || 0, 10));
-      m.set(row.artikalId, (m.get(row.artikalId) || 0) + k);
-    }
-    return m;
-  }, [massRows]);
-
-  const massErrors = useMemo(() => {
-    const errs = {};
-    for (const row of massRows) {
-      if (!row.artikalId) {
-        errs[row.id] = "Odaberi artikl.";
-        continue;
-      }
-      const k = Math.max(0, parseInt(row.kolicina || 0, 10));
-      if (k < 1) {
-        errs[row.id] = "Količina mora biti ≥ 1.";
-        continue;
-      }
-      const free = getDostupno(row.artikalId);
-      const totalReq = massRequestedByArtikal.get(row.artikalId) || 0;
-      if (totalReq > free) {
-        errs[row.id] = `Traženo ${totalReq}, dostupno ${free}.`;
-      }
-    }
-    return errs;
-  }, [massRows, massRequestedByArtikal, getDostupno]);
-
-  const massCanSubmit =
-    !!orgId &&
-    !!massClanId &&
-    massRows.length > 0 &&
-    Object.keys(massErrors).length === 0 &&
-    massRows.every((r) => r.artikalId && parseInt(r.kolicina || 0, 10) >= 1);
-
-  const massSubmit = async () => {
-    if (!massCanSubmit) return;
-
-    const dateYMD = toYMD(massDatum) || toYMD(new Date());
-    const toInsert = [];
-
-    for (const row of massRows) {
-      const k = Math.max(0, parseInt(row.kolicina || 0, 10));
-      for (let i = 0; i < k; i++) {
-        toInsert.push({
-          orgId,
-          clanId: massClanId,
-          artikalId: row.artikalId,
-          oznaka: (row.oznaka || "").trim() || null,
-          datumYMD: dateYMD,
-        });
-      }
-    }
-
-    try {
-      for (const rec of toInsert) {
-        await ZaduzenjaAPI.create(rec);
-      }
-      setMassClanId("");
-      setMassDatum(null);
-      setMassRows([{ id: uuidv4(), artikalId: "", kolicina: 1, oznaka: "" }]);
-      setMassOpen(false);
-    } catch (err) {
-      console.error("Greška masovnog zaduženja:", err);
-      alert("Greška masovnog zaduženja: " + (err?.message || String(err)));
-    }
-  };
-
-  /* ===== UI state: sklopive zalihe + brza pretraga ===== */
-  const [stockOpen, setStockOpen] = useState(true);
-  const [quickSearch, setQuickSearch] = useState("");
-
-  const artikliFiltrirani = useMemo(() => {
-    if (!quickSearch.trim()) return artikliSDostupnim;
-    const q = quickSearch.trim().toLowerCase();
-    return artikliSDostupnim.filter((a) =>
-      (a.naziv || "").toLowerCase().includes(q)
-    );
-  }, [quickSearch, artikliSDostupnim]);
-
-  if (!orgId) {
-    return (
-      <div className="info">
-        Učitavam DVD… (nema orgId)
-      </div>
-    );
+function Workspace({orgId}){
+  const {data,ready,error:loadError}=useBookData(orgId,NAMES);
+  const stock=useMemo(()=>stockRows(data.skladiste),[data.skladiste]);
+  const {zaduzenja:loans,inventar:assets,clanovi:members,vozila:vehicles}=data;
+  const [params,setParams]=useSearchParams();
+  const linkedId=params.get("oprema")||"",linkedMember=params.get("clan")||"",linkedVehicle=params.get("vozilo")||"";
+  const [tab,setTab]=useState("loans"),[q,setQ]=useState(""),[status,setStatus]=useState("active"),[source,setSource]=useState("");
+  const [stockQ,setStockQ]=useState(""),[stockSource,setStockSource]=useState("");
+  const [modal,setModal]=useState(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  const busyRef=useRef(false);
+  const catalog=useMemo(()=>equipmentCatalog(assets,stock,loans),[assets,stock,loans]);
+  const displays=loans.map(z=>loanDisplay(z,stock,assets));
+  const active=displays.filter(activeLoan),returned=displays.length-active.length;
+  const filtered=displays.filter(z=>(status==="all"||(status==="active")===activeLoan(z))&&(!source||(source==="inventory")===Boolean(z.inventarId))&&
+    (!linkedId||z.inventarId===linkedId||normalizeInv(z.inv)===normalizeInv(linkedId)||z.artikalId===linkedId)&&(!linkedMember||z.clanId===linkedMember)&&(!linkedVehicle||z.voziloId===linkedVehicle)&&
+    rowSearch(q,[z.inv,z.naziv,z.oznaka,z.datumYMD,z.napomena,loanTarget(z,members,vehicles)])).sort((a,b)=>String(b.datumYMD||"").localeCompare(String(a.datumYMD||"")));
+  const filteredStock=catalog.filter(c=>(!stockSource||c.source===stockSource)&&rowSearch(stockQ,[c.inv,c.naziv,c.row.kategorija,assetLocation(c.row,vehicles)]));
+  const initial=linkedId?catalog.find(c=>c.id===linkedId||normalizeInv(c.inv)===normalizeInv(linkedId)):null;
+  const manualPrefill=linkedId&&!initial?data.kontrolnaKnjiga.find(c=>normalizeInv(inventoryNumber(c))===normalizeInv(linkedId)):null;
+  const filter=(key,value)=>{const next=new URLSearchParams(params);if(value)next.set(key,value);else next.delete(key);setParams(next,{replace:true});};
+  const clear=()=>{setQ("");setStatus("all");setSource("");setParams({}, {replace:true});};
+  const open=(value)=>{setError("");setModal(value);};
+  const close=()=>{if(!busyRef.current){setError("");setModal(null);}};
+  async function perform(action,closeModal=true){
+    if(busyRef.current)return;busyRef.current=true;setBusy(true);setError("");
+    try{await action();if(closeModal)setModal(null);}
+    catch(e){setError(e?.message||"Spremanje nije uspjelo.");}
+    finally{busyRef.current=false;setBusy(false);}
   }
-
-  return (
-    <div>
-      <h2>Knjiga zaduženja</h2>
-
-      {/* ====== ZALIHE (SKLOPIVO) ====== */}
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div className="card-header">
-          <h3 style={{ margin: 0 }}>Zalihe</h3>
-          <div className="card-actions" style={{ display: "flex", gap: 8 }}>
-            <button className="btn-secondary" onClick={() => setStockOpen((s) => !s)}>
-              {stockOpen ? "Sakrij zalihe" : "Prikaži zalihe"}
-            </button>
-          </div>
-        </div>
-
-        {!stockOpen ? (
-          <div style={{ display: "grid", gap: 8 }}>
-            <div className="stats-tiles" style={{ marginBottom: 0 }}>
-              <div className="tile tile-gray">
-                <div className="tile-big">{stockSummary.totalItems}</div>
-                <div className="tile-sub">artikala</div>
-              </div>
-              <div className="tile tile-yellow">
-                <div className="tile-big">{stockSummary.totalPieces}</div>
-                <div className="tile-sub">ukupno komada</div>
-              </div>
-              <div className="tile tile-red">
-                <div className="tile-big">{stockSummary.totalAvailable}</div>
-                <div className="tile-sub">dostupno</div>
-              </div>
-            </div>
-
-            {stockSummary.kriticni.length > 0 && (
-              <div>
-                <div style={{ fontSize: 13, color: "#666", marginBottom: 6 }}>
-                  Kritični (0 dostupno):
-                </div>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {stockSummary.kriticni.map((a) => (
-                    <span
-                      key={a.id}
-                      className="badge"
-                      style={{
-                        background: "#ffebee",
-                        borderColor: "#f3c7c7",
-                        color: "#8a1313",
-                      }}
-                    >
-                      {a.naziv}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="form-row">
-              <input
-                className="search"
-                type="text"
-                placeholder="Brza pretraga po nazivu…"
-                value={quickSearch}
-                onChange={(e) => setQuickSearch(e.target.value)}
-              />
-              <button className="btn-secondary" onClick={() => setStockOpen(true)}>
-                Prikaži detalje
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            {/* Nabava */}
-            <div className="form-row">
-              <input
-                type="text"
-                placeholder="Naziv artikla (npr. Kaciga)"
-                value={nazivArtikla}
-                onChange={(e) => setNazivArtikla(e.target.value)}
-              />
-              <input
-                type="number"
-                min={1}
-                value={kolicina}
-                onChange={(e) => setKolicina(e.target.value)}
-                style={{ maxWidth: 120 }}
-              />
-              <button onClick={dodajUNabavu}>Dodaj u zalihu</button>
-            </div>
-
-            {/* Tablica zaliha */}
-            <div className="form-row" style={{ marginTop: 4, marginBottom: 8 }}>
-              <input
-                className="search"
-                type="text"
-                placeholder="Filtriraj zalihe po nazivu…"
-                value={quickSearch}
-                onChange={(e) => setQuickSearch(e.target.value)}
-              />
-            </div>
-
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>#</th>
-                    <th>Artikl</th>
-                    <th>Ukupno</th>
-                    <th>Dostupno</th>
-                    <th>Akcije</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {artikliFiltrirani.map((a, i) => (
-                    <tr key={a.id}>
-                      <td>{i + 1}</td>
-                      <td>{a.naziv}</td>
-                      <td>{a.ukupno}</td>
-                      <td>
-                        <span
-                          className="badge"
-                          style={{
-                            background: a.dostupno > 0 ? "#eef7ee" : "#ffebee",
-                            borderColor: a.dostupno > 0 ? "#cde7cd" : "#f3c7c7",
-                            color: a.dostupno > 0 ? "#205520" : "#8a1313",
-                            fontWeight: 600,
-                          }}
-                        >
-                          {a.dostupno}
-                        </span>
-                      </td>
-                      <td>
-                        <div className="actions">
-                          <button className="btn-secondary" onClick={() => openEditArtikal(a)}>
-                            Uredi
-                          </button>
-                          <button className="btn-danger" onClick={() => obrisiArtikal(a.id)}>
-                            Obriši
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                  {artikliFiltrirani.length === 0 && (
-                    <tr>
-                      <td colSpan="5">Nema artikala za prikaz.</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
+  const exportRows=()=>csvDownload("knjiga-zaduzenja.csv",filtered.map(z=>({Inventarni_broj:z.inv,Artikl:z.naziv,Izvor:sourceName(z.inventarId?"inventory":"manual"),Zaduženik:loanTarget(z,members,vehicles),Količina:z.kolicina,Jedinica:z.jedinica,Oznaka:z.oznaka,Datum_zaduženja:z.datumYMD,Datum_razduženja:z.razduzenoDatum||"",Napomena:z.napomena})));
+  return <div className="ft-books">
+    <header className="bk-header"><div><h2>Knjiga zaduženja</h2><p>Oprema zadužena članovima i vozilima, raspoloživa količina i povijest povrata.</p></div><div className="bk-actions"><button className="bk-quiet" disabled={!ready||busy} onClick={()=>open({type:"stock"})}>+ Ručna oprema</button><button className="bk-primary" disabled={!ready||busy} onClick={()=>open(manualPrefill?{type:"stock",prefill:manualPrefill}:{type:"loan",initial})}>+ Zaduži opremu</button></div></header>
+    <Stats stats={[{label:"Aktivna zaduženja",value:active.length,tone:"blue"},{label:"Zaduženi članovi",value:new Set(active.map(z=>z.clanId).filter(Boolean)).size},{label:"Zadužena vozila",value:new Set(active.map(z=>z.voziloId).filter(Boolean)).size},{label:"Razduženi zapisi",value:returned,tone:"good"}]}/>
+    {loadError&&<div className="bk-error" role="alert">{loadError}</div>}{error&&!modal&&<div className="bk-error" role="alert">{error}</div>}
+    <div className="bk-tabs">{[["loans","Zaduženja i povijest"],["stock","Oprema i dostupnost"]].map(([k,label])=><button className={tab===k?"bk-selected":"bk-quiet"} key={k} onClick={()=>setTab(k)}>{label}</button>)}</div>
+    {tab==="loans"?<section className="bk-panel">
+      <header className="bk-panel-header"><h3>Popis zaduženja</h3><span>{filtered.length} zapisa</span><button className="bk-quiet" disabled={!filtered.length||!ready} onClick={exportRows}>Izvoz CSV</button></header>
+      <div className="bk-filters">
+        <Field label="Pretraži"><input type="search" value={q} placeholder="Inv. broj, naziv, član…" onChange={e=>setQ(e.target.value)}/></Field>
+        <Field label="Status"><select value={status} onChange={e=>setStatus(e.target.value)}><option value="active">Aktivno</option><option value="returned">Razduženo</option><option value="all">Svi zapisi</option></select></Field>
+        <Field label="Izvor"><select value={source} onChange={e=>setSource(e.target.value)}><option value="">Svi izvori</option><option value="inventory">Inventura</option><option value="manual">Ručna zaliha</option></select></Field>
+        <Field label="Član"><select value={linkedMember} onChange={e=>filter("clan",e.target.value)}><option value="">Svi članovi</option>{members.map(c=><option key={c.id} value={c.id}>{memberName(c)}</option>)}</select></Field>
+        <Field label="Vozilo"><select value={linkedVehicle} onChange={e=>filter("vozilo",e.target.value)}><option value="">Sva vozila</option>{vehicles.map(v=><option key={v.id} value={v.id}>{vehicleName(v)}</option>)}</select></Field>
+        {(q||status!=="all"||source||linkedId||linkedMember||linkedVehicle)&&<button className="bk-quiet" onClick={clear}>Očisti filtre</button>}
       </div>
-
-      {/* ====== ZADUŽI ČLANA (pojedinačno) + MASOVNO ====== */}
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div className="card-header">
-          <h3 style={{ margin: 0 }}>Zaduži člana</h3>
-          <div className="card-actions">
-            <button className="btn-secondary" onClick={() => setMassOpen(true)}>
-              Masovno zaduživanje
-            </button>
-          </div>
-        </div>
-
-        <div className="form-row">
-          <select value={clanId} onChange={(e) => setClanId(e.target.value)}>
-            <option value="">Odaberi člana…</option>
-            {safeClanovi.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.prezime} {c.ime}
-              </option>
-            ))}
-          </select>
-
-          <select value={artikalId} onChange={(e) => setArtikalId(e.target.value)}>
-            <option value="">Odaberi artikl…</option>
-            {artikliSDostupnim.map((a) => (
-              <option key={a.id} value={a.id} disabled={a.dostupno < 1}>
-                {a.naziv} {a.dostupno < 1 ? "(nema dostupnih)" : `- dostupno: ${a.dostupno}`}
-              </option>
-            ))}
-          </select>
-
-          <input
-            type="text"
-            placeholder="Oznaka / Inventarski br. (opcionalno)"
-            value={oznaka}
-            onChange={(e) => setOznaka(e.target.value)}
-          />
-
-          <DatePicker
-            selected={datumZad}
-            onChange={(d) => setDatumZad(d)}
-            dateFormat="dd.MM.yyyy"
-            placeholderText="Datum zaduženja"
-            locale="hr"
-            isClearable
-            withPortal
-            portalId="root"
-            popperClassName="react-datepicker-popper"
-          />
-
-          <button onClick={zaduzi} disabled={!mozeZaduziti}>
-            Zaduži
-          </button>
-        </div>
-      </div>
-
-      {/* ====== FILTERI / AKCIJE ====== */}
-      <div className="list-header">
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <select value={fltClanId} onChange={(e) => setFltClanId(e.target.value)} className="search">
-            <option value="">Filter po članu…</option>
-            {safeClanovi.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.prezime} {c.ime}
-              </option>
-            ))}
-          </select>
-
-          <select value={fltArtikalId} onChange={(e) => setFltArtikalId(e.target.value)} className="search">
-            <option value="">Filter po artiklu…</option>
-            {safeSkladiste.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.naziv}
-              </option>
-            ))}
-          </select>
-
-          <input
-            className="search"
-            type="text"
-            placeholder="Pretraži (član, artikl, oznaka, datum)…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-
-        <div style={{ display: "flex", gap: 8 }}>
-          <button className="btn-secondary" onClick={resetFiltere}>
-            Reset filtera
-          </button>
-          <button onClick={exportCSV}>Export CSV</button>
-        </div>
-      </div>
-
-      {/* ====== POPIS ZADUŽENJA ====== */}
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Član</th>
-              <th>Artikl</th>
-              <th>Oznaka</th>
-              <th>Datum</th>
-              <th>Akcije</th>
-            </tr>
-          </thead>
-          <tbody>
-            {zaduzenjaSortFilt.map((z, i) => {
-              const c = clanPoId(z.clanId);
-              const a = artikalPoId(z.artikalId);
-              return (
-                <tr key={z.id}>
-                  <td>{i + 1}</td>
-                  <td>{c ? `${c.prezime} ${c.ime}` : "—"}</td>
-                  <td>{a ? a.naziv : "—"}</td>
-                  <td>{z.oznaka || "—"}</td>
-                  <td>{z.datumYMD || "—"}</td>
-                  <td>
-                    <div className="actions">
-                      <button className="btn-secondary" onClick={() => openEditZad(z)}>
-                        Uredi
-                      </button>
-                      <button
-                        className="btn-danger"
-                        onClick={async () => {
-                          if (!window.confirm("Obrisati ovaj zapis zaduženja?")) return;
-                          try {
-                            await ZaduzenjaAPI.remove(z.id);
-                          } catch (err) {
-                            console.error("Greška brisanja zaduženja:", err);
-                            alert("Greška brisanja: " + (err?.message || String(err)));
-                          }
-                        }}
-                      >
-                        Obriši
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-            {zaduzenjaSortFilt.length === 0 && (
-              <tr>
-                <td colSpan="6">Nema zaduženja.</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* ===== MODAL: Uredi artikl ===== */}
-      {editArtikal && (
-        <div className="modal-overlay" onMouseDown={(e) => e.stopPropagation()}>
-          <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
-            <h3>Uredi artikl</h3>
-            <div className="form-col">
-              <label>Naziv</label>
-              <input
-                type="text"
-                value={editArtikal.naziv}
-                onChange={(e) => setEditArtikal((s) => ({ ...s, naziv: e.target.value }))}
-              />
-            </div>
-            <div className="form-col">
-              <label>Ukupno</label>
-              <input
-                type="number"
-                min={0}
-                value={editArtikal.ukupno}
-                onChange={(e) => setEditArtikal((s) => ({ ...s, ukupno: e.target.value }))}
-              />
-            </div>
-
-            <div className="form-row">
-              <button onClick={saveEditArtikal}>Spremi</button>
-              <button className="btn-secondary" onClick={closeEditArtikal}>
-                Odustani
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ===== MODAL: Uredi zaduženje ===== */}
-      {editZad && (
-        <div className="modal-overlay" onMouseDown={(e) => e.stopPropagation()}>
-          <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
-            <h3>Uredi zaduženje</h3>
-
-            <div className="form-col">
-              <label>Član</label>
-              <select
-                value={editZad.clanId}
-                onChange={(e) => setEditZad((s) => ({ ...s, clanId: e.target.value }))}
-              >
-                <option value="">Odaberi člana…</option>
-                {safeClanovi.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.prezime} {c.ime}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="form-col">
-              <label>Artikl</label>
-              <select
-                value={editZad.artikalId}
-                onChange={(e) => setEditZad((s) => ({ ...s, artikalId: e.target.value }))}
-              >
-                <option value="">Odaberi artikl…</option>
-                {safeSkladiste.map((a) => {
-                  const dostupno = getDostupnoExcluding(a.id, editZad.id);
-                  const disabled = dostupno < 1 && a.id !== editZad.artikalId;
-                  const suffix =
-                    a.id === editZad.artikalId
-                      ? " (trenutno dodijeljen)"
-                      : disabled
-                      ? " (nema dostupnih)"
-                      : ` - dostupno: ${dostupno}`;
-                  return (
-                    <option key={a.id} value={a.id} disabled={disabled}>
-                      {a.naziv}
-                      {suffix}
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
-
-            <div className="form-col">
-              <label>Oznaka (opcionalno)</label>
-              <input
-                type="text"
-                value={editZad.oznaka || ""}
-                onChange={(e) => setEditZad((s) => ({ ...s, oznaka: e.target.value }))}
-              />
-            </div>
-
-            <div className="form-col">
-              <label>Datum zaduženja</label>
-              <DatePicker
-                selected={editZad.datumYMD ? new Date(editZad.datumYMD) : null}
-                onChange={(d) => setEditZad((s) => ({ ...s, datumYMD: toYMD(d) }))}
-                dateFormat="dd.MM.yyyy"
-                placeholderText="Datum"
-                locale="hr"
-                isClearable
-                withPortal
-                portalId="root"
-                popperClassName="react-datepicker-popper"
-              />
-            </div>
-
-            <div className="form-row">
-              <button onClick={saveEditZad}>Spremi</button>
-              <button className="btn-secondary" onClick={closeEditZad}>
-                Odustani
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ===== MODAL: Masovno zaduživanje ===== */}
-      {massOpen && (
-        <div className="modal-overlay" onMouseDown={(e) => e.stopPropagation()}>
-          <div className="modal" onMouseDown={(e) => e.stopPropagation()} style={{ width: "min(1100px, 96vw)" }}>
-            <h3>Masovno zaduživanje</h3>
-
-            <div className="form-row">
-              <select value={massClanId} onChange={(e) => setMassClanId(e.target.value)}>
-                <option value="">Odaberi člana…</option>
-                {safeClanovi.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.prezime} {c.ime}
-                  </option>
-                ))}
-              </select>
-
-              <DatePicker
-                selected={massDatum}
-                onChange={(d) => setMassDatum(d)}
-                dateFormat="dd.MM.yyyy"
-                placeholderText="Datum zaduženja"
-                locale="hr"
-                isClearable
-                withPortal
-                portalId="root"
-                popperClassName="react-datepicker-popper"
-              />
-            </div>
-
-            <div className="table-wrap" style={{ marginTop: 8 }}>
-              <table>
-                <thead>
-                  <tr>
-                    <th style={{ minWidth: 260 }}>Artikl</th>
-                    <th style={{ width: 140 }}>Količina</th>
-                    <th>Oznaka (opcionalno)</th>
-                    <th style={{ width: 160 }}>Dostupno</th>
-                    <th style={{ width: 140 }}>Akcije</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {massRows.map((row) => {
-                    const free = row.artikalId ? getDostupno(row.artikalId) : 0;
-                    const err = massErrors[row.id] || "";
-                    return (
-                      <tr key={row.id}>
-                        <td>
-                          <select
-                            value={row.artikalId}
-                            onChange={(e) =>
-                              setMassRows((r) =>
-                                r.map((x) => (x.id === row.id ? { ...x, artikalId: e.target.value } : x))
-                              )
-                            }
-                          >
-                            <option value="">Odaberi artikl…</option>
-                            {safeSkladiste.map((a) => (
-                              <option key={a.id} value={a.id}>
-                                {a.naziv} — ukupno: {a.ukupno} / dostupno: {getDostupno(a.id)}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td>
-                          <input
-                            type="number"
-                            min={1}
-                            value={row.kolicina}
-                            onChange={(e) =>
-                              setMassRows((r) =>
-                                r.map((x) => (x.id === row.id ? { ...x, kolicina: e.target.value } : x))
-                              )
-                            }
-                            style={{ maxWidth: 130 }}
-                          />
-                        </td>
-                        <td>
-                          <input
-                            type="text"
-                            placeholder="oznaka / inventarski br."
-                            value={row.oznaka}
-                            onChange={(e) =>
-                              setMassRows((r) =>
-                                r.map((x) => (x.id === row.id ? { ...x, oznaka: e.target.value } : x))
-                              )
-                            }
-                          />
-                        </td>
-                        <td>
-                          <span
-                            className="badge"
-                            style={{
-                              background: free > 0 ? "#eef7ee" : "#ffebee",
-                              borderColor: free > 0 ? "#cde7cd" : "#f3c7c7",
-                              color: free > 0 ? "#205520" : "#8a1313",
-                              fontWeight: 600,
-                            }}
-                          >
-                            {row.artikalId ? free : "—"}
-                          </span>
-                        </td>
-                        <td>
-                          <div className="actions">
-                            <button
-                              className="btn-danger"
-                              onClick={() =>
-                                setMassRows((r) => (r.length > 1 ? r.filter((x) => x.id !== row.id) : r))
-                              }
-                              disabled={massRows.length === 1}
-                            >
-                              Ukloni
-                            </button>
-                          </div>
-                          {err && <div style={{ color: "#b3261e", fontSize: 12, marginTop: 6 }}>{err}</div>}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {massRows.length === 0 && <tr><td colSpan="5">Dodaj barem jednu stavku.</td></tr>}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="drawer-actions" style={{ borderTop: "none", paddingTop: 0 }}>
-              <button
-                className="btn-secondary"
-                onClick={() => setMassRows((r) => [...r, { id: uuidv4(), artikalId: "", kolicina: 1, oznaka: "" }])}
-              >
-                Dodaj stavku
-              </button>
-              <div style={{ flex: 1 }} />
-              <button onClick={massSubmit} disabled={!massCanSubmit}>
-                Zaduži odabrane
-              </button>
-              <button className="btn-secondary" onClick={() => setMassOpen(false)}>
-                Zatvori
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+      {linkedId&&<div className="bk-link-filter">Prikaz opreme: {initial?initial.inv+" · "+initial.naziv:linkedId}</div>}
+      {!ready&&!loadError?<Empty title="Učitavanje evidencije…"/>:!filtered.length?<Empty title="Nema zaduženja za ovaj prikaz" action={<button className="bk-quiet" disabled={!ready||busy} onClick={()=>open(manualPrefill?{type:"stock",prefill:manualPrefill}:{type:"loan",initial})}>Zaduži opremu</button>}/>:<div className="bk-table-scroll"><table className="bk-table"><thead><tr>{["Inventarni broj","Oprema","Zaduženik","Količina","Datum zaduženja","Status","Napomena","Akcije"].map(t=><th key={t}>{t}</th>)}</tr></thead><tbody>
+        {filtered.map(z=><tr key={z.id}>
+          <td data-label="Inventarni broj"><strong>{z.inv||"—"}</strong><small>{z.oznaka&&z.oznaka!==z.inv?z.oznaka:""}</small></td>
+          <td data-label="Oprema"><strong>{z.naziv}</strong><small><Badge tone={z.inventarId?"blue":"neutral"}>{sourceName(z.inventarId?"inventory":"manual")}</Badge></small></td>
+          <td data-label="Zaduženik"><strong>{loanTarget(z,members,vehicles)}</strong><small>{z.voziloId&&!z.clanId?"Vozilo":"Član"}</small></td>
+          <td data-label="Količina">{qtyLabel(z.kolicina)} {z.jedinica}</td><td data-label="Datum">{formatCalendarDate(z.datumYMD)}</td>
+          <td data-label="Status">{activeLoan(z)?<Badge tone="warning">Zaduženo</Badge>:<><Badge tone="good">Razduženo</Badge><small>{formatCalendarDate(z.razduzenoDatum)}</small></>}</td>
+          <td data-label="Napomena">{z.napomena||"—"}</td>
+          <td data-label="Akcije"><div className="bk-actions">{activeLoan(z)&&<><button className="bk-primary" disabled={!ready||busy} onClick={()=>open({type:"return",record:z})}>Razduži</button><button className="bk-quiet" disabled={!ready||busy} onClick={()=>open({type:"loan",record:z})}>Uredi</button></>}<button className="bk-danger" disabled={!ready||busy} onClick={()=>{if(window.confirm("Obrisati pogrešno uneseno zaduženje? Za stvarni povrat koristi Razduži."))perform(()=>removeLoan(orgId,z.id),false);}}>Obriši</button></div></td>
+        </tr>)}
+      </tbody></table></div>}
+    </section>:<section className="bk-panel">
+      <header className="bk-panel-header"><h3>Oprema iz inventure i ručne zalihe</h3><span>{filteredStock.length} stavki</span><button className="bk-quiet" disabled={!ready||busy} onClick={()=>open({type:"stock"})}>+ Ručna oprema</button></header>
+      <div className="bk-filters"><Field label="Pretraži opremu"><input type="search" value={stockQ} onChange={e=>setStockQ(e.target.value)} placeholder="Inv. broj, naziv, lokacija…"/></Field><Field label="Izvor"><select value={stockSource} onChange={e=>setStockSource(e.target.value)}><option value="">Svi izvori</option><option value="inventory">Inventura</option><option value="manual">Ručna zaliha</option></select></Field></div>
+      {!ready&&!loadError?<Empty title="Učitavanje opreme…"/>:!filteredStock.length?<Empty title="Nema opreme u prikazu"/>:<div className="bk-table-scroll"><table className="bk-table"><thead><tr>{["Inventarni broj","Oprema","Izvor / lokacija","Ukupno","Dostupno","Akcije"].map(t=><th key={t}>{t}</th>)}</tr></thead><tbody>
+        {filteredStock.map(c=><tr key={c.source+":"+c.id}>
+          <td data-label="Inv. broj"><strong>{c.inv||"—"}</strong>{!c.inv&&<small>Upiši broj u evidenciju.</small>}</td><td data-label="Oprema"><strong>{c.naziv}</strong>{c.linked&&<small>Pronađeno u inventuri – {c.linked.inv}</small>}{c.externalAssignment&&<small>Inventura označava stavku zaduženom; nema aktivnog zapisa u knjizi. Provjeri stanje u inventuri.</small>}</td>
+          <td data-label="Izvor / lokacija"><Badge tone={c.source==="inventory"?"blue":"neutral"}>{sourceName(c.source)}</Badge><small>{assetLocation(c.row,vehicles)}</small></td>
+          <td data-label="Ukupno">{qtyLabel(c.total)} {c.unit}</td><td data-label="Dostupno"><Badge tone={c.selectable&&c.available>0?"good":"warning"}>{c.linked?"Koristi inventuru":!c.selectable?"Nedostupno":qtyLabel(Math.max(0,c.available))+" "+c.unit}</Badge>{c.available<0&&<small>Zaduženo više od evidentirane količine.</small>}</td>
+          <td data-label="Akcije"><div className="bk-actions">{c.linked?<button className="bk-quiet" disabled={busy||!ready} onClick={()=>open({type:"loan",initial:{source:"inventory",id:c.linked.id}})}>Koristi inventuru</button>:<button className="bk-primary" disabled={busy||!ready||!c.selectable||c.available<=0} onClick={()=>open({type:"loan",initial:c})}>Zaduži</button>}
+          {c.source==="manual"?<><Link className="bk-link" to={`/app/${orgId}/kontrolna-knjiga?oprema=${encodeURIComponent(c.inv||c.id)}`}>Kontrolna knjiga ›</Link><button className="bk-quiet" disabled={busy||!ready} onClick={()=>open({type:"stock",row:c.row})}>Uredi</button><button className="bk-danger" disabled={busy||!ready||loans.some(z=>z.artikalId===c.id)} onClick={()=>{if(window.confirm("Ukloniti ručnu zalihu bez povijesti zaduženja?"))perform(()=>removeManualStock(orgId,c.id),false);}}>Obriši</button></>:<Link className="bk-link" to={`/app/${orgId}/kontrolna-knjiga?oprema=${encodeURIComponent(c.id)}`}>Kontrolna knjiga ›</Link>}</div></td>
+        </tr>)}
+      </tbody></table></div>}
+    </section>}
+    {modal?.type==="stock"&&<StockEditor row={modal.row} prefill={modal.prefill} assets={assets} stock={stock} controls={data.kontrolnaKnjiga} close={close} busy={busy} error={error} save={form=>perform(()=>saveManualStock(orgId,form,modal.row?.id))} openInventory={a=>open({type:"loan",initial:{source:"inventory",id:a.id}})}/>}
+    {modal?.type==="loan"&&<LoanEditor record={modal.record} catalog={modal.record?equipmentCatalog(assets,stock,loans,modal.record.id):catalog} members={members} vehicles={vehicles} initial={modal.initial} initialMember={linkedMember} initialVehicle={linkedVehicle} close={close} busy={busy} error={error} save={form=>perform(()=>saveLoans(orgId,form,modal.record?.id))}/>}
+    {modal?.type==="return"&&<ReturnEditor record={modal.record} close={close} busy={busy} error={error} save={(date,amount)=>perform(()=>returnLoan(orgId,modal.record.id,date,amount))}/>}
+  </div>;
+}
+export default function KnjigaZaduzenja(){
+  const {orgId,loading}=useActiveOrg();
+  if(loading||!orgId)return <p>Učitavanje DVD-a…</p>;
+  return <Workspace key={orgId} orgId={orgId}/>;
 }

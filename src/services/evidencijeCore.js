@@ -1,0 +1,154 @@
+import { collection,doc,getDocFromServer,getDocsFromServer,runTransaction,serverTimestamp } from "firebase/firestore";
+import {
+  BOOK_LOCK_ID,stockRows,equipmentSnapshot,sameAsset,controlEntry,
+  equipmentCatalog,prepareManualStock,prepareLoans,activeLoan,loanQuantity,roundQty,matchByNumber,
+} from "../pages/evidencijaUtils.js";
+import { normalizeCalendarDate } from "../pages/calendarDates.js";
+
+
+export function createBookService(db){
+const col=(org,name)=>collection(db,"orgs",org,name);
+const ref=(org,name,id)=>doc(col(org,name),id);
+const rows=snap=>snap.docs.map(d=>({...d.data(),id:d.id}));
+const lockRef=org=>ref(org,"skladiste",BOOK_LOCK_ID);
+const version=snap=>snap.exists()?Number(snap.data().version)||0:0;
+const audit=()=>({updatedAt:serverTimestamp()});
+const createAudit=()=>({createdAt:serverTimestamp(),...audit()});
+const CONFLICT="BOOK_REVISION_CHANGED";
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+
+// Sve nove promjene knjiga prolaze kroz isti revizijski dokument. Ne predstavlja opremu,
+// nije vidljiv u zalihama, a nema createdAt pa ga ni stara sortirana evidencija ne prikazuje.
+// Ponovno učitaj stvarne zapise sa servera ako drugi klijent u međuvremenu spremi promjenu.
+async function mutate(org,names,prepare){
+  if(!org)throw Error("Nema odabranog DVD-a.");
+  const lock=lockRef(org);
+  for(let attempt=0;attempt<5;attempt++){
+    const before=await getDocFromServer(lock);
+    const rev=version(before);
+    const snapshots=await Promise.all(names.map(name=>getDocsFromServer(col(org,name))));
+    const data=Object.fromEntries(names.map((name,i)=>[name,rows(snapshots[i])]));
+    if(data.skladiste)data.skladiste=stockRows(data.skladiste);
+    const plan=prepare(data);
+    try {
+      return await runTransaction(db,async tx=>{
+        const current=await tx.get(lock);
+        if(version(current)!==rev)throw Error(CONFLICT);
+        // Provjeri relevantne zapise inventure: količina/status mogu se mijenjati izvan knjige.
+        for(const target of plan.checks||[]){
+          const currentDoc=await tx.get(ref(org,target.name,target.id));
+          const currentData=currentDoc.exists()?currentDoc.data():null;
+          if(!currentData||!same(target.fields.map(k=>currentData[k]??null),target.fields.map(k=>target.row[k]??null)))throw Error(CONFLICT);
+        }
+        for(const action of plan.writes){
+          const document=ref(org,action.name,action.id);
+          if(action.remove)tx.delete(document);
+          else if(action.create)tx.set(document,{...action.data,...createAudit()});
+          else tx.update(document,{...action.data,...audit()});
+        }
+        tx.set(lock,{bookGuard:true,version:rev+1,updatedAt:serverTimestamp()});
+      });
+    }catch(error){if(error.message!==CONFLICT||attempt===4)throw error.message===CONFLICT?Error("Podaci su se promijenili. Pokušaj ponovno."):error;}
+  }
+}
+const check=(name,row,fields)=>({name,id:row.id,row,fields});
+const assetCheck=asset=>check("inventar",asset,["inv","naziv","kategorija","kolicina","jedinica","status","lokacija","podlokacija","voziloId"]);
+const docCheck=(name,row)=>check(name,row,["updatedAt","createdAt"]);
+const newId=(org,name)=>doc(col(org,name)).id;
+
+function saveControlEquipment(org,form,id=""){
+  return mutate(org,["kontrolnaKnjiga","inventar","vozila","skladiste"],data=>{
+    const original=data.kontrolnaKnjiga.find(r=>r.id===id);
+    if(id&&!original)throw Error("Zapis više ne postoji.");
+    const payload=equipmentSnapshot(form,data.inventar,data.vozila,original);
+    const manual=!payload.inventarId?matchByNumber(data.skladiste,payload.inv):null;
+    payload.skladisteId=manual?.id||"";
+    if(manual)payload.naziv=manual.naziv||payload.naziv;
+    if(data.kontrolnaKnjiga.some(r=>r.id!==id&&sameAsset(r,payload.inventarId,payload.inv)))throw Error("Oprema već ima kontrolnu knjigu. Otvori postojeći zapis.");
+    if(original?.unosi?.length&&original.inv&&String(original.inv).replace(/\s+/g,"").toUpperCase()!==payload.inv.replace(/\s+/g,"").toUpperCase())throw Error("Inventarni broj ne može se mijenjati nakon upisa rada.");
+    const asset=data.inventar.find(a=>a.id===payload.inventarId);
+    return {checks:[...(asset?[assetCheck(asset)]:[]),...(original?[docCheck("kontrolnaKnjiga",original)]:[])],writes:[{name:"kontrolnaKnjiga",id:id||newId(org,"kontrolnaKnjiga"),create:!id,data:{orgId:org,...payload,...(!id?{unosi:[]}: {})}}]};
+  });
+}
+function removeControlEquipment(org,id){
+  return mutate(org,["kontrolnaKnjiga"],data=>{
+    const row=data.kontrolnaKnjiga.find(r=>r.id===id);
+    if(!row)throw Error("Zapis više ne postoji.");
+    if(row.unosi?.length)throw Error("Oprema ima povijest rada i ne može se obrisati. Povijest ostaje sačuvana.");
+    return {checks:[docCheck("kontrolnaKnjiga",row)],writes:[{name:"kontrolnaKnjiga",id,remove:true}]};
+  });
+}
+function saveControlEntry(org,equipId,form,entryId=""){
+  return mutate(org,["kontrolnaKnjiga","clanovi","vozila"],data=>{
+    const row=data.kontrolnaKnjiga.find(r=>r.id===equipId);
+    if(!row)throw Error("Oprema više ne postoji.");
+    if(!entryId&&!row.inv)throw Error("Prvo upiši inventarni broj opreme.");
+    const entries=Array.isArray(row.unosi)?row.unosi:[];
+    const original=entries.find(e=>e.id===entryId);
+    if(entryId&&!original)throw Error("Unos više ne postoji.");
+    const payload=controlEntry(form,data.clanovi,data.vozila,original);
+    const entry={...payload,id:entryId||newId(org,"kontrolnaKnjiga")};
+    const unosi=entryId?entries.map(e=>e.id===entryId?entry:e):[entry,...entries];
+    return {checks:[docCheck("kontrolnaKnjiga",row)],writes:[{name:"kontrolnaKnjiga",id:equipId,data:{unosi}}]};
+  });
+}
+function removeControlEntry(org,equipId,entryId){
+  return mutate(org,["kontrolnaKnjiga"],data=>{
+    const row=data.kontrolnaKnjiga.find(r=>r.id===equipId);
+    if(!row)throw Error("Oprema više ne postoji.");
+    const entries=Array.isArray(row.unosi)?row.unosi:[];
+    return {checks:[docCheck("kontrolnaKnjiga",row)],writes:[{name:"kontrolnaKnjiga",id:equipId,data:{unosi:entries.filter(e=>e.id!==entryId)}}]};
+  });
+}
+const loanCollections=["skladiste","zaduzenja","inventar","clanovi","vozila"];
+function saveManualStock(org,form,id=""){
+  return mutate(org,loanCollections,data=>{
+    const original=data.skladiste.find(s=>s.id===id);
+    if(id&&!original)throw Error("Stavka više ne postoji.");
+    const payload=prepareManualStock(form,data.inventar,data.skladiste,data.zaduzenja,original);
+    return {checks:original?[docCheck("skladiste",original)]:[],writes:[{name:"skladiste",id:id||newId(org,"skladiste"),create:!id,data:{orgId:org,...payload}}]};
+  });
+}
+function removeManualStock(org,id){
+  return mutate(org,["skladiste","zaduzenja"],data=>{
+    const row=data.skladiste.find(r=>r.id===id);
+    if(!row)throw Error("Stavka više ne postoji.");
+    if(data.zaduzenja.some(z=>z.artikalId===id))throw Error("Oprema ima povijest zaduživanja i ne može se obrisati.");
+    return {checks:[docCheck("skladiste",row)],writes:[{name:"skladiste",id,remove:true}]};
+  });
+}
+function saveLoans(org,form,id=""){
+  return mutate(org,loanCollections,data=>{
+    const original=data.zaduzenja.find(z=>z.id===id);
+    if(id&&(!original||!activeLoan(original)))throw Error("Zaduženje nije aktivno.");
+    if(id&&form.rows?.length!==1)throw Error("Uredi jedno zaduženje.");
+    const catalog=equipmentCatalog(data.inventar,data.skladiste,data.zaduzenja,id);
+    const payloads=prepareLoans(form,catalog,data.clanovi,data.vozila,original);
+    const assets=[...new Set(payloads.map(p=>p.inventarId).filter(Boolean))].map(id=>data.inventar.find(a=>a.id===id));
+    const stock=[...new Set(payloads.map(p=>p.artikalId).filter(Boolean))].map(id=>data.skladiste.find(a=>a.id===id));
+    return {checks:[...assets.map(assetCheck),...stock.map(s=>docCheck("skladiste",s)),...(original?[docCheck("zaduzenja",original)]:[])],writes:payloads.map(payload=>({name:"zaduzenja",id:id||newId(org,"zaduzenja"),create:!id,data:{orgId:org,...payload}}))};
+  });
+}
+function returnLoan(org,id,date,amount){
+  return mutate(org,["zaduzenja"],data=>{
+    const row=data.zaduzenja.find(z=>z.id===id);
+    const day=normalizeCalendarDate(date),n=Number(amount),total=loanQuantity(row||{});
+    if(!row||!activeLoan(row))throw Error("Zaduženje više nije aktivno.");
+    if(!day||day<row.datumYMD||!Number.isFinite(n)||n<=0||n>total||(["kom","par","komplet",""].includes(row.jedinica||"")&&!Number.isInteger(n)))throw Error("Provjeri datum i količinu razduženja.");
+    const writes=n===total?[{name:"zaduzenja",id,data:{razduzenoDatum:day}}]:[
+      {name:"zaduzenja",id,data:{kolicina:roundQty(total-n)}},
+      {name:"zaduzenja",id:newId(org,"zaduzenja"),create:true,data:{...Object.fromEntries(Object.entries(row).filter(([k])=>!["id","createdAt","updatedAt"].includes(k))),kolicina:n,razduzenoDatum:day,izvornoZaduzenjeId:id}},
+    ];
+    return {checks:[docCheck("zaduzenja",row)],writes};
+  });
+}
+function removeLoan(org,id){
+  return mutate(org,["zaduzenja"],data=>{
+    const row=data.zaduzenja.find(r=>r.id===id);
+    if(!row)throw Error("Zaduženje više ne postoji.");
+    return {checks:[docCheck("zaduzenja",row)],writes:[{name:"zaduzenja",id,remove:true}]};
+  });
+}
+
+return { saveControlEquipment, removeControlEquipment, saveControlEntry, removeControlEntry, saveManualStock, removeManualStock, saveLoans, returnLoan, removeLoan };
+}

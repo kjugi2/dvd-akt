@@ -1,6 +1,6 @@
 // FireTrack – inventar društva u Firestoreu
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import useActiveOrg from "../hooks/useActiveOrg";
@@ -122,6 +122,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
   const [category, setCategory] = useState("");
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedVehicleId = searchParams.get("vozilo") || "";
+  const linkedAssetId = searchParams.get("oprema") || "";
   const [localLocation, setLocalLocation] = useState("");
   const location = linkedVehicleId ? "vehicle:" + linkedVehicleId : localLocation;
   function setLocation(value) {
@@ -157,7 +158,8 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
   const filtered = useMemo(() => {
     const q = normalize(query);
     return items.filter((item) => {
-      return (!q || [item.inv, item.naziv, item.kategorija, item.serijski, item.proizvodac, item.model, item.lokacija, locationName(item), item.podlokacija].some((v) => normalize(v).includes(q)))
+      return (!linkedAssetId || item.id === linkedAssetId || item.inv === linkedAssetId)
+        && (!q || [item.inv, item.naziv, item.kategorija, item.serijski, item.proizvodac, item.model, item.lokacija, locationName(item), item.podlokacija].some((v) => normalize(v).includes(q)))
         && (!category || item.kategorija === category)
         && (!location || (location.startsWith("vehicle:") ? item.lokacija === "Vozila" && item.voziloId === location.slice(8) : item.lokacija === location))
         && (!condition || item.stanje === condition)
@@ -167,7 +169,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
         String((sortKey === "lokacija" ? locationName(a) : a[sortKey]) ?? "").localeCompare(String((sortKey === "lokacija" ? locationName(b) : b[sortKey]) ?? ""), "hr", { numeric: true, sensitivity: "base" });
       return ascending ? diff : -diff;
     });
-  }, [items, query, category, location, condition, status, sortKey, ascending, vehicles]);
+  }, [items, query, category, location, condition, status, sortKey, ascending, vehicles, linkedAssetId]);
 
   const activeItems = items.filter((item) => item.status !== "Rashodovano");
   const stats = [
@@ -185,7 +187,9 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
     return <button type="button" className="inv-sort" onClick={() => sortBy(key)} aria-label={`Sortiraj po: ${title}`}>{title}{sortKey === key ? (ascending ? " ↑" : " ↓") : " ↕"}</button>;
   }
   function resetFilters() {
-    setQuery(""); setCategory(""); setLocation(""); setCondition(""); setStatus("");
+    setQuery(""); setCategory(""); setLocalLocation(""); setCondition(""); setStatus("");
+    const next = new URLSearchParams(searchParams);
+    next.delete("vozilo"); next.delete("oprema"); setSearchParams(next, {replace:true});
   }
   function openForm(item = null) {
     if (!ready || busy) return;
@@ -296,8 +300,9 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
           </select>
           {selectFilter(condition, setCondition, "Sva stanja", STANJA)}
           {selectFilter(status, setStatus, "Svi statusi", STATUSI)}
-          {(query || category || location || condition || status) && <button type="button" className="btn-secondary" onClick={resetFilters}>Očisti filtre</button>}
+          {(query || category || location || condition || status || linkedAssetId) && <button type="button" className="btn-secondary" onClick={resetFilters}>Očisti filtre</button>}
         </div>
+        {linkedAssetId && <div className="inv-notice">Prikaz povezane opreme: {linkedAssetId}</div>}
         <div className="table-wrap inv-table-wrap">
           <table className="inv-table">
             <thead><tr>
@@ -331,6 +336,10 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
       {detail && <InventoryModal title={detail.naziv} onClose={() => setDetailId(null)}>
         <div className="inv-dialog-body">
           <div className="inv-detail-summary"><span className="inv-id">{fmt(detail.inv)}</span><StatusBadge value={detail.stanje}/><span className="inv-status">{detail.status}</span></div>
+          <div style={{display:"flex",flexWrap:"wrap",gap:10,marginBottom:14}}>
+            <Link className="btn-secondary" to={`/app/${orgId}/kontrolna-knjiga?oprema=${encodeURIComponent(detail.id)}`}>Kontrolna knjiga opreme</Link>
+            <Link className="btn-secondary" to={`/app/${orgId}/knjiga-zaduzenja?oprema=${encodeURIComponent(detail.id)}`}>Knjiga zaduženja</Link>
+          </div>
           <div className="inv-details">
             {FIELDS.filter(([key]) => !["naziv", "inv", "stanje", "status"].includes(key) && (key !== "voziloId" || detail.lokacija === "Vozila")).map(([key, title]) => <div key={key} className={key === "napomena" ? "inv-wide" : ""}><span>{title}</span><strong>{key === "voziloId" ? vehicleName(detail.voziloId) : key === "cijena" ? novac(detail[key]) : ["datumNabave", "zadnjaInventura"].includes(key) ? datum(detail[key]) : fmt(detail[key])}</strong></div>)}
           </div>

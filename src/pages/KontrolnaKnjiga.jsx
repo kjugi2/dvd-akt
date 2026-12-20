@@ -1,626 +1,135 @@
-// src/pages/KontrolnaKnjiga.jsx
-import { useEffect, useMemo, useState } from "react";
-import DatePicker, { registerLocale } from "react-datepicker";
-import hr from "date-fns/locale/hr";
-import "react-datepicker/dist/react-datepicker.css";
-
-import { KontrolnaKnjigaAPI } from "../services/db";
+import {useState,useMemo,useRef} from "react";
+import {Link,useSearchParams} from "react-router-dom";
 import useActiveOrg from "../hooks/useActiveOrg";
+import useBookData from "../hooks/useBookData";
+import {normalizeCalendarDate,formatCalendarDate} from "./calendarDates";
+import {saveControlEquipment,removeControlEquipment,saveControlEntry,removeControlEntry} from "../services/evidencije";
+import {BookModal,Field,Section,Stats,Badge,Empty,MemberSelect,VehicleSelect,EquipmentSelect} from "../components/BookUI";
+import {
+  CONTROL_CATEGORIES,WORK_TYPES,inventoryNumber,normalizeInv,matchInventory,matchByNumber,stockRows,sameAsset,displayedControl,
+  controlStats,durationLabel,memberName,vehicleName,idLabel,rowSearch,sourceLabel,csvDownload,
+} from "./evidencijaUtils";
+import "./Evidencije.css";
 
-registerLocale("hr", hr);
-
-/* ===== Helperi ===== */
-function toYMD(date) {
-  if (!date) return "";
-  const d = date instanceof Date ? date : new Date(date);
-  if (isNaN(d.getTime())) return "";
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const NAMES=["kontrolnaKnjiga","inventar","clanovi","vozila","skladiste"];
+const defaultEntry=(entry,equip)=>({
+  naziv:entry?.naziv||"Probni rad",datumYMD:normalizeCalendarDate(entry?.datumYMD)||normalizeCalendarDate(new Date()),
+  vrijemeOd:entry?.vrijemeOd||"",vrijemeDo:entry?.vrijemeDo||"",opis:entry?.opis||"",dodanoGorivo:entry?.dodanoGorivo||"",
+  clanId:entry?.clanId||"",voziloId:entry?.voziloId||(!entry?equip.voziloId||"":""),
+  stanje:entry?.stanje||"",
+});
+function EquipmentEditor({record,initialAsset,initialManual,assets,vehicles,controls,stock,close,save,busy,error}){
+  const [form,setForm]=useState(()=>({
+    source:record?.inventarId||initialAsset?"inventory":"manual",
+    inventarId:record?.inventarId||initialAsset?.id||"",inv:inventoryNumber(record)||inventoryNumber(initialManual),
+    naziv:record?.naziv||initialManual?.naziv||"",kategorija:record?.kategorija||initialAsset?.kategorija||"",
+    voziloId:record?.voziloId||"",lokacija:record?.lokacija||"",
+  }));
+  const change=(key,value)=>setForm(prev=>({...prev,[key]:value}));
+  const choose=id=>{const a=assets.find(r=>r.id===id);setForm(prev=>({...prev,source:"inventory",inventarId:id,kategorija:a?.kategorija||prev.kategorija}));};
+  const match=form.source==="manual"?matchInventory(assets,form.inv):null;
+  const manualMatch=form.source==="manual"?matchByNumber(stock,form.inv):null;
+  const selected=assets.find(a=>a.id===form.inventarId);
+  const number=form.source==="inventory"?inventoryNumber(selected):form.inv;
+  const duplicate=controls.find(r=>r.id!==record?.id&&sameAsset(r,form.source==="inventory"?form.inventarId:"",number));
+  const cats=[...new Set([...CONTROL_CATEGORIES,...assets.map(a=>a.kategorija).filter(Boolean),...controls.map(a=>a.kategorija).filter(Boolean)])];
+  return <BookModal title={record?"Uredi opremu":"Dodaj opremu u kontrolnu knjigu"} description="Odaberi postojeću inventarsku stavku ili evidentiraj opremu koja još nije u inventuri." close={close} busy={busy} disableSave={!!duplicate||!!match} error={error} submit={e=>{e.preventDefault();if(!duplicate&&!match)save(form);}} saveLabel={record?"Spremi izmjene":"Dodaj opremu"}>
+    <Section title="Izvor opreme">
+      <div className="bk-segments">{[["inventory","Iz inventure"],["manual","Ručni unos"]].map(([key,label])=><button type="button" className={form.source===key?"bk-selected":"bk-quiet"} key={key} onClick={()=>change("source",key)} disabled={busy}>{label}</button>)}</div>
+      {form.source==="inventory"?<EquipmentSelect items={assets.filter(a=>a.status!=="Rashodovano"||a.id===form.inventarId)} value={form.inventarId} onChange={choose} vehicles={vehicles} disabled={busy}/>:<div className="bk-fields">
+        <Field label="Inventarni broj" required><input required value={form.inv} onChange={e=>change("inv",e.target.value)} placeholder="Npr. MP010" disabled={busy}/></Field>
+        <Field label="Naziv opreme" required><input required value={form.naziv} onChange={e=>change("naziv",e.target.value)} disabled={busy}/></Field>
+        <Field label="Vozilo"><VehicleSelect vehicles={vehicles} value={form.voziloId} onChange={v=>change("voziloId",v)} disabled={busy}/></Field>
+        <Field label="Lokacija"><input value={form.lokacija} onChange={e=>change("lokacija",e.target.value)} disabled={busy||!!form.voziloId}/></Field>
+      </div>}
+      {match&&<div className="bk-warning"><strong>Inventarni broj već postoji</strong><span>{inventoryNumber(match)} — {match.naziv}. Koristi postojeći zapis kako ne bi nastao duplikat.</span><button type="button" className="bk-quiet" onClick={()=>choose(match.id)} disabled={busy}>Poveži s inventurom</button></div>}
+      {manualMatch&&!match&&<div className="bk-picker-preview"><strong>Postoji u ručnoj zalihi zaduženja</strong><span>{manualMatch.naziv}. Kontrolna knjiga može se povezati s istim inventarnim brojem.</span><button type="button" className="bk-quiet" onClick={()=>change("naziv",manualMatch.naziv)} disabled={busy}>Preuzmi naziv</button></div>}
+      {duplicate&&<div className="bk-warning"><strong>Kontrolna knjiga već postoji</strong><span>{duplicate.naziv}. Otvori postojeću knjigu umjesto ponovnog dodavanja.</span></div>}
+      <Field label="Kategorija kontrolne knjige" required><input required list="bk-control-categories" value={form.kategorija} onChange={e=>change("kategorija",e.target.value)} disabled={busy}/><datalist id="bk-control-categories">{cats.map(c=><option key={c} value={c}/>)}</datalist></Field>
+    </Section>
+  </BookModal>;
 }
-function fromYMD(str) {
-  if (!str) return null;
-  const [y, m, d] = String(str).split("-").map((n) => parseInt(n, 10));
-  if (!y || !m || !d) return null;
-  return new Date(y, m - 1, d);
+function EntryEditor({equip,entry,members,vehicles,close,save,busy,error}){
+  const [form,setForm]=useState(()=>defaultEntry(entry,equip));
+  const change=(key,value)=>setForm(prev=>({...prev,[key]:value}));
+  return <BookModal title={entry?"Uredi zapis rada":"Novi zapis rada"} description={equip.inv+" · "+equip.naziv} close={close} busy={busy} error={error} submit={e=>{e.preventDefault();save(form);}} saveLabel="Spremi zapis">
+    <Section title="Rad opreme"><div className="bk-fields">
+      <Field label="Vrsta rada" required><select required value={form.naziv} onChange={e=>change("naziv",e.target.value)} disabled={busy}>{[...new Set([...WORK_TYPES,form.naziv])].map(t=><option key={t}>{t}</option>)}</select></Field>
+      <Field label="Datum" required><input type="date" required value={form.datumYMD} onChange={e=>change("datumYMD",e.target.value)} disabled={busy}/></Field>
+      <Field label="Vrijeme od"><input type="time" value={form.vrijemeOd} onChange={e=>change("vrijemeOd",e.target.value)} disabled={busy}/></Field>
+      <Field label="Vrijeme do"><input type="time" value={form.vrijemeDo} onChange={e=>change("vrijemeDo",e.target.value)} disabled={busy}/></Field>
+      <Field label="Član koji je koristio opremu" required><MemberSelect members={members} value={form.clanId} onChange={v=>change("clanId",v)} required={!entry?.korisnik||!!entry?.clanId} legacy={entry?.korisnik} disabled={busy}/></Field>
+      <Field label="Vozilo"><VehicleSelect vehicles={vehicles} value={form.voziloId} onChange={v=>change("voziloId",v)} disabled={busy}/></Field>
+      <Field label="Dodano gorivo (L)"><input inputMode="decimal" value={form.dodanoGorivo} onChange={e=>change("dodanoGorivo",e.target.value)} placeholder="Npr. 0,5" disabled={busy}/></Field>
+      <Field label="Stanje nakon rada"><select value={form.stanje} onChange={e=>change("stanje",e.target.value)} disabled={busy}><option value="">Nije evidentirano</option>{["Ispravno","Za servis","Neispravno",...([form.stanje].filter(t=>t&&!["Ispravno","Za servis","Neispravno"].includes(t)))].map(t=><option key={t}>{t}</option>)}</select></Field>
+      <Field label="Opis / napomena" wide><textarea rows={3} value={form.opis} onChange={e=>change("opis",e.target.value)} disabled={busy}/></Field>
+    </div></Section>
+  </BookModal>;
 }
-function timeToMinutes(str) {
-  if (!str) return 0;
-  const [h, m] = str.split(":").map(Number);
-  if (isNaN(h) || isNaN(m)) return 0;
-  return h * 60 + m;
-}
-function minutesToHhMm(mins) {
-  const mSafe = Math.max(0, Number(mins) || 0);
-  const h = Math.floor(mSafe / 60);
-  const m = mSafe % 60;
-  return `${h}h ${m}m`;
-}
-function parseLiters(val) {
-  if (!val) return 0;
-  const s = String(val).replace(",", ".").trim();
-  const num = parseFloat(s.replace(/[^\d.]+/g, ""));
-  return isNaN(num) ? 0 : num;
-}
-
-/* ===== Modal ===== */
-function Modal({ open, onClose, title, children, maxWidth = 900 }) {
-  if (!open) return null;
-  return (
-    <div
-      onClick={onClose}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(0,0,0,0.45)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: 1000,
-        padding: 16,
-      }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: "100%",
-          maxWidth,
-          background: "#fff",
-          color: "#000",
-          borderRadius: 12,
-          boxShadow: "0 10px 30px rgba(0,0,0,0.3)",
-          overflow: "hidden",
-        }}
-      >
-        <div
-          style={{
-            padding: "14px 18px",
-            borderBottom: "1px solid #eee",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>{title}</h3>
-          <button
-            onClick={onClose}
-            style={{
-              background: "transparent",
-              border: "1px solid #ccc",
-              color: "#000",
-              padding: "6px 10px",
-              borderRadius: 8,
-              cursor: "pointer",
-            }}
-          >
-            ✕
-          </button>
-        </div>
-        <div style={{ padding: 18 }}>{children}</div>
+function Workspace({orgId}){
+  const {data,ready,error:loadError}=useBookData(orgId,NAMES);
+  const {kontrolnaKnjiga:controls,inventar:assets,clanovi:members,vozila:vehicles}=data;
+  const stock=useMemo(()=>stockRows(data.skladiste),[data.skladiste]);
+  const [params,setParams]=useSearchParams();
+  const linkedId=params.get("oprema")||"",linkedMember=params.get("clan")||"",linkedVehicle=params.get("vozilo")||"";
+  const [q,setQ]=useState(""),[category,setCategory]=useState(""),[source,setSource]=useState("");
+  const [expanded,setExpanded]=useState({}),[modal,setModal]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
+  const busyRef=useRef(false);
+  const rows=useMemo(()=>controls.map(r=>displayedControl(r,assets,vehicles,stock)),[controls,assets,vehicles,stock]);
+  const filtered=rows.filter(r=>(!linkedId||r.inventarId===linkedId||r.skladisteId===linkedId||normalizeInv(r.inv)===normalizeInv(linkedId))&&(!category||r.kategorija===category)&&(!source||((source==="inventory")===Boolean(r.inventarId)))&&
+    (!linkedMember||(r.unosi||[]).some(e=>e.clanId===linkedMember))&&(!linkedVehicle||r.voziloId===linkedVehicle||(r.unosi||[]).some(e=>e.voziloId===linkedVehicle))&&rowSearch(q,[r.naziv,r.inv,r.kategorija,r.lokacija,...(r.unosi||[]).flatMap(e=>[e.naziv,e.korisnik,e.opis])])).sort((a,b)=>(a.inv||a.naziv).localeCompare(b.inv||b.naziv,"hr",{numeric:true}));
+  const stats=controlStats(filtered.map(r=>({...r,unosi:(r.unosi||[]).filter(e=>(!linkedMember||e.clanId===linkedMember)&&(!linkedVehicle||r.voziloId===linkedVehicle||e.voziloId===linkedVehicle))})));
+  const clear=()=>{setQ("");setCategory("");setSource("");setParams({}, {replace:true});};
+  const linkFilter=(key,value)=>{const next=new URLSearchParams(params);if(value)next.set(key,value);else next.delete(key);setParams(next,{replace:true});};
+  const open=(value)=>{setError("");setModal(value);};
+  const close=()=>{if(!busyRef.current){setError("");setModal(null);}};
+  async function perform(action,closeModal=true){
+    if(busyRef.current)return;
+    busyRef.current=true;setBusy(true);setError("");
+    try{await action();if(closeModal)setModal(null);}
+    catch(e){setError(e?.message||"Spremanje nije uspjelo.");}
+    finally{busyRef.current=false;setBusy(false);}
+  }
+  const csv=()=>csvDownload("kontrolna-knjiga.csv",filtered.flatMap(r=>(r.unosi||[]).filter(e=>!linkedMember||e.clanId===linkedMember).map(e=>({"Inventarni broj":r.inv,Oprema:r.naziv,Kategorija:r.kategorija,Vrsta:e.naziv,Datum:e.datumYMD,Od:e.vrijemeOd,Do:e.vrijemeDo,Trajanje:e.trajanje,Gorivo:e.dodanoGorivo,Član:e.korisnik,Vozilo:e.voziloNaziv,Opis:e.opis,Stanje:e.stanje}))));
+  const initialAsset=linkedId?assets.find(a=>a.id===linkedId||normalizeInv(a.inv)===normalizeInv(linkedId)):null;
+  const initialManual=linkedId?stock.find(a=>a.id===linkedId||normalizeInv(inventoryNumber(a))===normalizeInv(linkedId)):null;
+  return <div className="ft-books">
+    <header className="bk-header"><div><h2>Kontrolna knjiga opreme</h2><p>Evidencija rada, pregleda, održavanja i korištenja opreme.</p></div><button className="bk-primary" disabled={!ready||busy} onClick={()=>open({type:"equipment",initialAsset,initialManual})}>+ Dodaj opremu</button></header>
+    <Stats stats={[{label:"Oprema",value:stats.equipment,hint:"U prikazu"},{label:"Zapisi rada",value:stats.entries,hint:"Evidentirani unosi"},{label:"Trajanje rada",value:durationLabel(stats.minutes),tone:"neutral"},{label:"Dodano gorivo",value:stats.fuel.toLocaleString("hr-HR",{maximumFractionDigits:2})+" L",tone:"neutral"}]}/>
+    {loadError&&<div className="bk-error" role="alert">{loadError}</div>}{error&&!modal&&<div className="bk-error" role="alert">{error}</div>}
+    <section className="bk-panel"><header className="bk-panel-header"><h3>Oprema u kontrolnoj knjizi</h3><span>{filtered.length} od {rows.length}</span><button className="bk-quiet" disabled={!ready||!stats.entries} onClick={csv}>Izvoz CSV</button></header>
+      <div className="bk-filters">
+        <Field label="Pretraži"><input type="search" value={q} onChange={e=>setQ(e.target.value)} placeholder="Inv. broj, naziv, član…"/></Field>
+        <Field label="Kategorija"><select value={category} onChange={e=>setCategory(e.target.value)}><option value="">Sve kategorije</option>{[...new Set(rows.map(r=>r.kategorija).filter(Boolean))].sort().map(c=><option key={c}>{c}</option>)}</select></Field>
+        <Field label="Izvor"><select value={source} onChange={e=>setSource(e.target.value)}><option value="">Sva oprema</option><option value="inventory">Inventura</option><option value="manual">Ručni unos</option></select></Field>
+        <Field label="Član"><select value={linkedMember} onChange={e=>linkFilter("clan",e.target.value)}><option value="">Svi članovi</option>{members.map(c=><option key={c.id} value={c.id}>{memberName(c)}</option>)}</select></Field>
+        <Field label="Vozilo"><select value={linkedVehicle} onChange={e=>linkFilter("vozilo",e.target.value)}><option value="">Sva vozila</option>{vehicles.map(v=><option key={v.id} value={v.id}>{vehicleName(v)}</option>)}</select></Field>
+        {(q||category||source||linkedId||linkedMember||linkedVehicle)&&<button className="bk-quiet" onClick={clear}>Očisti filtre</button>}
       </div>
-    </div>
-  );
+      {linkedId&&<div className="bk-link-filter">Prikaz opreme: {initialAsset?inventoryNumber(initialAsset)+" · "+initialAsset.naziv:linkedId}</div>}
+      {!ready&&!loadError?<Empty title="Učitavanje evidencije…"/>:!filtered.length?<Empty title={linkedId?"Nema kontrolne knjige za ovu opremu":rows.length?"Nema rezultata":"Još nema opreme"} action={<button className="bk-quiet" disabled={!ready||busy} onClick={()=>linkedId||!rows.length?open({type:"equipment",initialAsset,initialManual}):clear()}>{linkedId||!rows.length?"Dodaj opremu":"Očisti filtre"}</button>}/>:<div className="bk-records">
+        {filtered.map(r=>{
+          const allEntries=Array.isArray(r.unosi)?r.unosi:[];
+          const entries=allEntries.filter(e=>(!linkedMember||e.clanId===linkedMember)&&(!linkedVehicle||r.voziloId===linkedVehicle||e.voziloId===linkedVehicle)).slice().sort((a,b)=>String(b.datumYMD||"").localeCompare(String(a.datumYMD||"")));
+          const isOpen=expanded[r.id]??!!linkedId;
+          return <article className="bk-record" key={r.id}>
+            <div className="bk-record-head"><div className="bk-record-title"><div className="bk-tags"><Badge tone={r.inventarId?"blue":"neutral"}>{sourceLabel(r)}</Badge><Badge tone={r.inv?"neutral":"warning"}>{r.inv||"Nedostaje inv. broj"}</Badge></div><h3>{r.naziv}</h3><p>{[r.kategorija,r.lokacija].filter(Boolean).join(" · ")}</p></div><div className="bk-record-meta"><strong>{allEntries.length}</strong><span>zapisa rada</span></div><div className="bk-actions"><button className="bk-primary" disabled={!ready||busy||!r.inv} title={!r.inv?"Uredi opremu i upiši inventarni broj":undefined} onClick={()=>open({type:"entry",equip:r})}>+ Zapis rada</button><button className="bk-quiet" disabled={busy||!ready} onClick={()=>open({type:"equipment",record:r})}>Uredi</button><button className="bk-quiet" aria-expanded={isOpen} onClick={()=>setExpanded(old=>({...old,[r.id]:!isOpen}))}>{isOpen?"Sakrij zapise":"Prikaži zapise"}</button></div></div>
+            {isOpen&&<div className="bk-record-body">
+              {entries.length?<div className="bk-table-scroll"><table className="bk-table"><thead><tr>{["Vrsta rada","Datum","Vrijeme","Trajanje","Gorivo","Član","Vozilo","Stanje","Opis","Akcije"].map(t=><th key={t}>{t}</th>)}</tr></thead><tbody>{entries.map(e=><tr key={e.id}>
+              <td data-label="Vrsta rada"><strong>{e.naziv||"—"}</strong></td><td data-label="Datum">{formatCalendarDate(e.datumYMD)}</td><td data-label="Vrijeme">{e.vrijemeOd&&e.vrijemeDo?e.vrijemeOd+" – "+e.vrijemeDo:"—"}</td><td data-label="Trajanje">{e.trajanje||"—"}</td><td data-label="Gorivo">{e.dodanoGorivo!==""&&e.dodanoGorivo!=null?e.dodanoGorivo+" L":"—"}</td><td data-label="Član">{idLabel(members,e.clanId,memberName,e.korisnik||"—")}</td><td data-label="Vozilo">{idLabel(vehicles,e.voziloId,vehicleName,e.voziloNaziv||"—")}</td><td data-label="Stanje">{e.stanje||"—"}</td><td data-label="Opis">{e.opis||"—"}</td><td data-label="Akcije"><div className="bk-actions"><button className="bk-quiet" disabled={busy||!ready} onClick={()=>open({type:"entry",equip:r,entry:e})}>Uredi</button><button className="bk-danger" disabled={busy||!ready} onClick={()=>{if(window.confirm("Obrisati pogrešno uneseni zapis rada?"))perform(()=>removeControlEntry(orgId,r.id,e.id),false);}}>Obriši</button></div></td>
+              </tr>)}</tbody></table></div>:<Empty title="Nema zapisa rada"/>}
+              <footer className="bk-record-footer">{r.inv&&<Link className="bk-link" to={`/app/${orgId}/knjiga-zaduzenja?oprema=${encodeURIComponent(r.inventarId||r.skladisteId||r.inv)}`}>Zaduženja ove opreme ›</Link>}{r.inventarId&&<Link className="bk-link" to={`/app/${orgId}/inventura?oprema=${encodeURIComponent(r.inventarId)}`}>Otvori inventuru ›</Link>}{!allEntries.length&&<button className="bk-danger" disabled={busy||!ready} onClick={()=>{if(window.confirm("Ukloniti praznu kontrolnu knjigu? Inventar se ne briše."))perform(()=>removeControlEquipment(orgId,r.id),false);}}>Ukloni knjigu</button>}</footer>
+            </div>}
+          </article>;
+        })}
+      </div>}
+    </section>
+    {modal?.type==="equipment"&&<EquipmentEditor record={modal.record} initialAsset={modal.initialAsset} initialManual={modal.initialManual} controls={controls} stock={stock} assets={assets} vehicles={vehicles} close={close} busy={busy} error={error} save={form=>perform(()=>saveControlEquipment(orgId,form,modal.record?.id))}/>}
+    {modal?.type==="entry"&&<EntryEditor equip={modal.equip} entry={modal.entry} members={members} vehicles={vehicles} close={close} busy={busy} error={error} save={form=>perform(()=>saveControlEntry(orgId,modal.equip.id,form,modal.entry?.id))}/>}
+  </div>;
 }
-
-/* ===== Glavna stranica ===== */
-export default function KontrolnaKnjiga({ clanovi = [] }) {
-  const { orgId, orgName } = useActiveOrg(); // očekujem da hook vraća barem orgId
-
-  // podaci iz Firestore-a (kontrolnaKnjiga) – filtrirano po orgId
-  const [oprema, setOprema] = useState([]);
-
-  const [addEquipOpen, setAddEquipOpen] = useState(false);
-  const [editEquip, setEditEquip] = useState(null);
-  const [newEquipName, setNewEquipName] = useState("");
-  const [newEquipCat, setNewEquipCat] = useState("");
-
-  const [activeEquipId, setActiveEquipId] = useState(null);
-  const [addEntryOpen, setAddEntryOpen] = useState(false);
-  const [editEntry, setEditEntry] = useState(null);
-
-  const [fNaziv, setFNaziv] = useState("");
-  const [fDatum, setFDatum] = useState(new Date());
-  const [fTimeFrom, setFTimeFrom] = useState("");
-  const [fTimeTo, setFTimeTo] = useState("");
-  const [fOpis, setFOpis] = useState("");
-  const [fGorivo, setFGorivo] = useState("");
-  const [fKorisnik, setFKorisnik] = useState("");
-
-  // Realtime subscribe + ESC zatvaranje
-  useEffect(() => {
-    if (!orgId) return;
-
-    let unsub;
-    (async () => {
-      // samo dokumenti za taj DVD
-      unsub = await KontrolnaKnjigaAPI.subscribe(setOprema, [["orgId", "==", orgId]]);
-    })();
-
-    return () => unsub && unsub();
-  }, [orgId]);
-
-  useEffect(() => {
-    const onEsc = (e) => {
-      if (e.key === "Escape") {
-        setAddEquipOpen(false);
-        setAddEntryOpen(false);
-        setEditEquip(null);
-        setEditEntry(null);
-      }
-    };
-    window.addEventListener("keydown", onEsc);
-    return () => window.removeEventListener("keydown", onEsc);
-  }, []);
-
-  const kategorije = [
-    "Motorne pile",
-    "Agregati - generatori struje",
-    "Agregati - hidraulike",
-    "Pumpe",
-  ];
-
-  /* ==== OPREMA (Firestore) ==== */
-  async function addOrUpdateEquipment() {
-    if (!orgId) {
-      alert("Nema odabranog DVD-a (orgId).");
-      return;
-    }
-
-    const naziv = newEquipName.trim();
-    if (!naziv || !newEquipCat) return;
-
-    try {
-      if (editEquip) {
-        await KontrolnaKnjigaAPI.update(editEquip.id, {
-          naziv,
-          kategorija: newEquipCat,
-          // orgId ne mijenjamo (ali ga “zadržimo” ako je slučajno falio)
-          orgId: editEquip.orgId || orgId,
-        });
-      } else {
-        await KontrolnaKnjigaAPI.create({
-          orgId,
-          naziv,
-          kategorija: newEquipCat,
-          unosi: [], // start empty
-        });
-      }
-
-      setNewEquipName("");
-      setNewEquipCat("");
-      setEditEquip(null);
-      setAddEquipOpen(false);
-    } catch (err) {
-      console.error("Greška spremanja opreme:", err);
-      alert("Greška spremanja opreme: " + (err?.message || String(err)));
-    }
-  }
-
-  async function deleteEquipment(id) {
-    if (!window.confirm("Obrisati ovu opremu i sve unose?")) return;
-    try {
-      await KontrolnaKnjigaAPI.remove(id);
-    } catch (err) {
-      console.error("Greška brisanja opreme:", err);
-      alert("Greška brisanja: " + (err?.message || String(err)));
-    }
-  }
-
-  /* ==== UNOSI (kao array na dokumentu) ==== */
-  function openAddEntry(equipId, entry = null) {
-    setActiveEquipId(equipId);
-
-    if (entry) {
-      setEditEntry(entry);
-      setFNaziv(entry.naziv || "");
-      setFDatum(fromYMD(entry.datumYMD) || new Date());
-      setFTimeFrom(entry.vrijemeOd || "");
-      setFTimeTo(entry.vrijemeDo || "");
-      setFOpis(entry.opis || "");
-      setFGorivo(entry.dodanoGorivo || "");
-      setFKorisnik(entry.korisnik || "");
-    } else {
-      setEditEntry(null);
-      setFNaziv("");
-      setFDatum(new Date());
-      setFTimeFrom("");
-      setFTimeTo("");
-      setFOpis("");
-      setFGorivo("");
-      setFKorisnik("");
-    }
-
-    setAddEntryOpen(true);
-  }
-
-  async function saveEntry() {
-    if (!activeEquipId) return;
-
-    const diff =
-      fTimeFrom && fTimeTo ? timeToMinutes(fTimeTo) - timeToMinutes(fTimeFrom) : 0;
-    const minutes = Math.max(0, diff);
-
-    const entry = {
-      id: editEntry?.id || `e_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-      naziv: fNaziv || "",
-      datumYMD: toYMD(fDatum),
-      vrijemeOd: fTimeFrom || "",
-      vrijemeDo: fTimeTo || "",
-      trajanje: minutes > 0 ? minutesToHhMm(minutes) : "—",
-      opis: (fOpis || "").trim(),
-      dodanoGorivo: (fGorivo || "").trim(),
-      korisnik: fKorisnik || "",
-    };
-
-    if (!entry.datumYMD || !entry.korisnik) {
-      alert("Popuni obavezna polja (datum i korisnik).");
-      return;
-    }
-
-    try {
-      const equip = oprema.find((o) => o.id === activeEquipId);
-      if (!equip) return;
-
-      const current = Array.isArray(equip.unosi) ? equip.unosi : [];
-      const newUnosi = editEntry
-        ? current.map((u) => (u.id === entry.id ? entry : u))
-        : [entry, ...current];
-
-      await KontrolnaKnjigaAPI.update(activeEquipId, { unosi: newUnosi });
-
-      setAddEntryOpen(false);
-      setEditEntry(null);
-    } catch (err) {
-      console.error("Greška spremanja unosa:", err);
-      alert("Greška spremanja unosa: " + (err?.message || String(err)));
-    }
-  }
-
-  async function deleteEntry(equipId, entryId) {
-    if (!window.confirm("Obrisati ovaj unos?")) return;
-    try {
-      const equip = oprema.find((o) => o.id === equipId);
-      if (!equip) return;
-      const current = Array.isArray(equip.unosi) ? equip.unosi : [];
-      const newUnosi = current.filter((u) => u.id !== entryId);
-      await KontrolnaKnjigaAPI.update(equipId, { unosi: newUnosi });
-    } catch (err) {
-      console.error("Greška brisanja unosa:", err);
-      alert("Greška brisanja unosa: " + (err?.message || String(err)));
-    }
-  }
-
-  /* Grupiranje po kategorijama + statistika */
-  const grouped = useMemo(() => {
-    const res = {};
-    kategorije.forEach((k) => (res[k] = { items: [], stats: { count: 0, min: 0, lit: 0 } }));
-
-    (oprema || []).forEach((o) => {
-      const key = o.kategorija || "Ostalo";
-      if (!res[key]) res[key] = { items: [], stats: { count: 0, min: 0, lit: 0 } };
-      res[key].items.push(o);
-
-      const unosi = Array.isArray(o.unosi) ? o.unosi : [];
-      unosi.forEach((u) => {
-        res[key].stats.count += 1;
-        const m = Math.max(0, timeToMinutes(u.vrijemeDo) - timeToMinutes(u.vrijemeOd));
-        res[key].stats.min += m;
-        res[key].stats.lit += parseLiters(u.dodanoGorivo);
-      });
-    });
-
-    return res;
-  }, [oprema]);
-
-  if (!orgId) {
-    return (
-      <div style={{ padding: 20 }}>
-        <h2>Kontrolna knjiga</h2>
-        <div className="info">Nema odabranog DVD-a (orgId). Otvori aplikaciju kroz /app/:orgId/…</div>
-      </div>
-    );
-  }
-
-  return (
-    <div style={{ padding: 20 }}>
-      <h2>Kontrolna knjiga</h2>
-      <div style={{ color: "#666", marginBottom: 10 }}>
-        DVD: <b>{orgName || orgId}</b>
-      </div>
-
-      <button
-        onClick={() => {
-          setEditEquip(null);
-          setNewEquipName("");
-          setNewEquipCat("");
-          setAddEquipOpen(true);
-        }}
-        style={{
-          background: "#000",
-          color: "#fff",
-          padding: "10px 14px",
-          borderRadius: 8,
-          border: "1px solid #000",
-          cursor: "pointer",
-          fontWeight: 700,
-          marginBottom: 16,
-        }}
-      >
-        + Dodaj opremu
-      </button>
-
-      {/* Prikaz po kategorijama */}
-      {Object.keys(grouped).map((cat) => {
-        const st = grouped[cat].stats;
-        return (
-          <div key={cat} style={{ marginBottom: 32 }}>
-            <h3 style={{ margin: "12px 0" }}>{cat}</h3>
-            <div style={{ color: "#555", marginBottom: 8, fontSize: 14 }}>
-              {st.count} unosa • {minutesToHhMm(st.min)} • {st.lit.toFixed(2)} L
-            </div>
-
-            {grouped[cat].items.length ? (
-              grouped[cat].items.map((item) => {
-                const unosi = Array.isArray(item.unosi) ? item.unosi : [];
-                return (
-                  <div
-                    key={item.id}
-                    style={{
-                      border: "1px solid #ccc",
-                      borderRadius: 12,
-                      marginBottom: 16,
-                      overflow: "hidden",
-                      background: "#fff",
-                    }}
-                  >
-                    <div
-                      style={{
-                        padding: 12,
-                        background: "#f6f6f6",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 8,
-                      }}
-                    >
-                      <b>{item.naziv}</b>
-                      <span style={{ color: "#777" }}>{unosi.length} unosa</span>
-                      <div style={{ flex: 1 }} />
-                      <button onClick={() => openAddEntry(item.id)}>+ Dodaj unos</button>
-                      <button
-                        onClick={() => {
-                          setEditEquip(item);
-                          setNewEquipName(item.naziv || "");
-                          setNewEquipCat(item.kategorija || "");
-                          setAddEquipOpen(true);
-                        }}
-                        className="btn-secondary"
-                        style={{ marginLeft: 6 }}
-                      >
-                        Uredi opremu
-                      </button>
-                      <button
-                        onClick={() => deleteEquipment(item.id)}
-                        className="btn-danger"
-                        style={{ marginLeft: 6 }}
-                      >
-                        Obriši
-                      </button>
-                    </div>
-
-                    <div style={{ overflowX: "auto" }}>
-                      <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 920 }}>
-                        <thead>
-                          <tr style={{ background: "#eee" }}>
-                            <th style={th}>Vrsta rada</th>
-                            <th style={th}>Datum</th>
-                            <th style={th}>Vrijeme od</th>
-                            <th style={th}>Vrijeme do</th>
-                            <th style={th}>Trajanje</th>
-                            <th style={th}>Opis</th>
-                            <th style={th}>Dodano gorivo</th>
-                            <th style={th}>Korisnik</th>
-                            <th style={thRight}>Akcije</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {unosi.length ? (
-                            unosi.map((u) => (
-                              <tr key={u.id}>
-                                <td style={td}>{u.naziv || "—"}</td>
-                                <td style={td}>{u.datumYMD || "—"}</td>
-                                <td style={td}>{u.vrijemeOd || "—"}</td>
-                                <td style={td}>{u.vrijemeDo || "—"}</td>
-                                <td style={td}>{u.trajanje || "—"}</td>
-                                <td style={td}>{u.opis || "—"}</td>
-                                <td style={td}>{u.dodanoGorivo || "—"}</td>
-                                <td style={td}>{u.korisnik || "—"}</td>
-                                <td style={tdRight}>
-                                  <button
-                                    onClick={() => openAddEntry(item.id, u)}
-                                    className="btn-secondary"
-                                    style={{ marginRight: 6 }}
-                                  >
-                                    Uredi
-                                  </button>
-                                  <button
-                                    onClick={() => deleteEntry(item.id, u.id)}
-                                    className="btn-danger"
-                                  >
-                                    Obriši
-                                  </button>
-                                </td>
-                              </tr>
-                            ))
-                          ) : (
-                            <tr>
-                              <td colSpan={9} style={{ padding: 12, color: "#777" }}>
-                                Nema unosa.
-                              </td>
-                            </tr>
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                );
-              })
-            ) : (
-              <div style={{ color: "#777", marginLeft: 6 }}>Nema opreme.</div>
-            )}
-          </div>
-        );
-      })}
-
-      {/* Modal: dodaj/uredi opremu */}
-      <Modal
-        open={addEquipOpen}
-        onClose={() => {
-          setAddEquipOpen(false);
-          setEditEquip(null);
-        }}
-        title={editEquip ? "Uredi opremu" : "Dodaj opremu"}
-        maxWidth={520}
-      >
-        <div style={{ display: "grid", gap: 12 }}>
-          <div style={field}>
-            <label style={label}>Kategorija</label>
-            <select value={newEquipCat} onChange={(e) => setNewEquipCat(e.target.value)} style={input}>
-              <option value="">— Odaberi kategoriju —</option>
-              {kategorije.map((k) => (
-                <option key={k}>{k}</option>
-              ))}
-            </select>
-          </div>
-
-          <div style={field}>
-            <label style={label}>Naziv</label>
-            <input
-              value={newEquipName}
-              onChange={(e) => setNewEquipName(e.target.value)}
-              placeholder="npr. Stihl"
-              style={input}
-            />
-          </div>
-
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <button className="btn-secondary" onClick={() => setAddEquipOpen(false)}>
-              Odustani
-            </button>
-            <button onClick={addOrUpdateEquipment}>Spremi</button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* Modal: dodaj/uredi unos */}
-      <Modal
-        open={addEntryOpen}
-        onClose={() => {
-          setAddEntryOpen(false);
-          setEditEntry(null);
-        }}
-        title={editEntry ? "Uredi unos" : "Dodaj unos"}
-        maxWidth={820}
-      >
-        <div
-          style={{
-            display: "grid",
-            gap: 12,
-            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-          }}
-        >
-          <div style={field}>
-            <label style={label}>Vrsta rada</label>
-            <select value={fNaziv} onChange={(e) => setFNaziv(e.target.value)} style={input}>
-              <option value="">— Odaberi —</option>
-              <option>Probni rad</option>
-              <option>Intervencija</option>
-              <option>Vježba</option>
-              <option>Ostalo</option>
-            </select>
-          </div>
-
-          <div style={field}>
-            <label style={label}>Datum</label>
-            <DatePicker selected={fDatum} onChange={(d) => setFDatum(d)} dateFormat="dd.MM.yyyy." locale="hr" />
-          </div>
-
-          <div style={field}>
-            <label style={label}>Vrijeme od</label>
-            <input type="time" value={fTimeFrom} onChange={(e) => setFTimeFrom(e.target.value)} style={input} />
-          </div>
-
-          <div style={field}>
-            <label style={label}>Vrijeme do</label>
-            <input type="time" value={fTimeTo} onChange={(e) => setFTimeTo(e.target.value)} style={input} />
-          </div>
-
-          <div style={{ ...field, gridColumn: "1 / -1" }}>
-            <label style={label}>Opis</label>
-            <textarea
-              value={fOpis}
-              onChange={(e) => setFOpis(e.target.value)}
-              rows={3}
-              style={{ ...input, resize: "vertical" }}
-            />
-          </div>
-
-          <div style={field}>
-            <label style={label}>Dodano gorivo (L)</label>
-            <input value={fGorivo} onChange={(e) => setFGorivo(e.target.value)} placeholder="npr. 0.5" style={input} />
-          </div>
-
-          <div style={field}>
-            <label style={label}>Tko je koristio</label>
-            <select value={fKorisnik} onChange={(e) => setFKorisnik(e.target.value)} style={input}>
-              <option value="">— Odaberi člana —</option>
-              {(clanovi || []).map((c) => (
-                <option key={c.id} value={`${c.ime} ${c.prezime}`}>
-                  {c.ime} {c.prezime}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 12 }}>
-          <button
-            className="btn-secondary"
-            onClick={() => {
-              setAddEntryOpen(false);
-              setEditEntry(null);
-            }}
-          >
-            Odustani
-          </button>
-          <button onClick={saveEntry}>Spremi</button>
-        </div>
-      </Modal>
-    </div>
-  );
+export default function KontrolnaKnjiga(){
+  const {orgId,loading}=useActiveOrg();
+  if(loading||!orgId)return <p>Učitavanje DVD-a…</p>;
+  return <Workspace key={orgId} orgId={orgId}/>;
 }
-
-/* ===== UI sitnice ===== */
-const th = {
-  textAlign: "left",
-  padding: "10px 12px",
-  fontWeight: 700,
-  borderBottom: "1px solid #e4e7eb",
-};
-const thRight = { ...th, textAlign: "right" };
-const td = {
-  padding: "10px 12px",
-  borderBottom: "1px solid #f0f0f0",
-  verticalAlign: "top",
-  fontSize: 14,
-};
-const tdRight = { ...td, textAlign: "right" };
-
-const field = { display: "grid", gap: 6 };
-const label = { fontSize: 13, color: "#333" };
-const input = {
-  padding: "10px 12px",
-  border: "1px solid #ccc",
-  background: "#fff",
-  color: "#000",
-  borderRadius: 10,
-  outline: "none",
-};

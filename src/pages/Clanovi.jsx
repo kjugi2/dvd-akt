@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { ClanoviAPI } from "../services/db";
 import {
   filterMembers, memberForm, memberPayload, memberRequiredOk, memberOptions,
@@ -279,6 +279,7 @@ function MemberList({ orgId }) {
                         <MedicalBadge value={member.lijecnicki} today={today} />
                       </td>
                       <td data-label="Akcije" className="cm-actions-cell"><div className="cm-actions">
+                        <Link className="cm-book-link" to={`/app/${orgId}/knjiga-zaduzenja?clan=${encodeURIComponent(member.id)}`}>Zaduženja</Link>
                         <button className="cm-quiet" onClick={() => setEditor({ member })} disabled={!!deleting}>Uredi</button>
                         <button className="cm-danger" onClick={() => remove(member)} disabled={!!deleting}>{deleting === member.id ? "Brisanje…" : "Obriši"}</button>
                       </div></td>

@@ -142,3 +142,6 @@
   .ft-members .cm-field-grid { grid-template-columns:1fr; }
   .ft-members .cm-medical-preview { min-height:0; }
 }
+
+.ft-members .cm-book-link { display:inline-flex;align-items:center;color:#365a84;text-decoration:none;font-size:12px;font-weight:650;padding:7px 5px; }
+.ft-members .cm-book-link:hover { text-decoration:underline; }

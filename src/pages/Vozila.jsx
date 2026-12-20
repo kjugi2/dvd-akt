@@ -125,6 +125,8 @@ function VehicleCard({ vehicle, orgId, refs, eventsReady, assetsReady, onEdit, o
     <div className="vc-links">
       <Link to={vehicleRoute(orgId,"inventura",vehicle.id)}><span>Oprema u vozilu</span><strong>{assetsReady?refs.assets:"—"}<span> stavki ›</span></strong></Link>
       <Link to={vehicleRoute(orgId,"dogadaji",vehicle.id)}><span>Događaji s vozilom</span><strong>{eventsReady?refs.events:"—"}<span> zapisa ›</span></strong></Link>
+      <Link to={vehicleRoute(orgId,"kontrolna-knjiga",vehicle.id)}><span>Kontrolna knjiga</span><strong><span>Prikaži zapise ›</span></strong></Link>
+      <Link to={vehicleRoute(orgId,"knjiga-zaduzenja",vehicle.id)}><span>Zaduženja vozila</span><strong><span>Prikaži opremu ›</span></strong></Link>
     </div>
     {vehicle.napomena&&<p className="vc-note">{vehicle.napomena}</p>}
     <footer className="vc-card-footer">
@@ -192,11 +194,13 @@ function VehicleWorkspace({ orgId }) {
     deleteRef.current=true;setDeleting(vehicle.id);setError("");
     try {
       // Provjeri svježe veze neposredno prije brisanja; ne briši dokumente opreme ili događaja.
-      const [eventSnap,assetSnap]=await Promise.all([
+      const [eventSnap,assetSnap,loanSnap,controlSnap]=await Promise.all([
         getDocsFromServer(query(collection(db,"orgs",orgId,"dogadaji"),where("vozila","array-contains",vehicle.id),limit(1))),
         getDocsFromServer(query(collection(db,"orgs",orgId,"inventar"),where("voziloId","==",vehicle.id),limit(1))),
+        getDocsFromServer(query(collection(db,"orgs",orgId,"zaduzenja"),where("voziloId","==",vehicle.id),limit(1))),
+        getDocsFromServer(collection(db,"orgs",orgId,"kontrolnaKnjiga")),
       ]);
-      if(!eventSnap.empty||!assetSnap.empty){setError("Vozilo je povezano s drugim zapisima. Promijeni status u Izvan uporabe.");return;}
+      if(!eventSnap.empty||!assetSnap.empty||!loanSnap.empty||controlSnap.docs.some(d=>{const r=d.data();return r.voziloId===vehicle.id||(Array.isArray(r.unosi)&&r.unosi.some(e=>e.voziloId===vehicle.id));})){setError("Vozilo je povezano s drugim zapisima. Promijeni status u Izvan uporabe.");return;}
       await VozilaAPI.remove(orgId,vehicle.id);
     }catch{setError("Brisanje nije uspjelo ili veze nisu dostupne. Pokušaj ponovno.");}
     finally{deleteRef.current=false;setDeleting("");}
