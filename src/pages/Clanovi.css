@@ -155,3 +155,5 @@
 .ft-members .cm-import-row { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px;border:1px solid var(--cm-line);border-radius:7px; }
 .ft-members .cm-import-row>div { min-width:0;display:grid;gap:5px;overflow-wrap:anywhere; }
 .ft-members .cm-import-row small { color:var(--cm-muted);font-size:11.5px; }
+.ft-members .cm-exam-date { display:block;color:var(--cm-muted);font-size:11px;margin-bottom:4px; }
+.ft-members .cm-import-row .cm-status { white-space:normal;max-width:145px;text-align:right; }

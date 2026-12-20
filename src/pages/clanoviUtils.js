@@ -3,7 +3,7 @@ import { normalizeCalendarDate as normalizeMemberDate, formatCalendarDate as for
 export { normalizeMemberDate, formatMemberDate, medicalStatus };
 const string = (v) => v == null ? "" : String(v).trim();
 const textFields = ["ime", "prezime", "uloga", "telefon", "email", "oib", "cin", "imeRoditelja"];
-const dateFields = ["datumRodenja", "lijecnicki"];
+const dateFields = ["datumRodenja", "lijecnicki", "lijecnickiDatum"];
 const collator = new Intl.Collator("hr", { sensitivity: "base", numeric: true });
 
 export function normalizeSpecialties(value) {
@@ -36,6 +36,7 @@ export function memberPayload(form, pendingSpecialty = "", original = {}) {
   const result = memberForm(form);
   if (!memberRequiredOk(result)) throw new Error("Unesi ime, prezime i ulogu.");
   result.specijalnosti = normalizeSpecialties([...result.specijalnosti, pendingSpecialty]);
+  if(result.lijecnickiDatum&&result.lijecnicki&&result.lijecnickiDatum>result.lijecnicki)throw new Error("Datum isteka liječničkog ne može biti prije obavljenog pregleda.");
   // Ne briši eventualne neuobičajene stare datume ako ih korisnik nije promijenio.
   for (const key of dateFields) {
     if (!result[key] && original[key] && !normalizeMemberDate(original[key])) {

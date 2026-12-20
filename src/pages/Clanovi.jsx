@@ -69,8 +69,8 @@ function MemberEditor({ member, members, onClose, onSave }) {
     setError("");
     try {
       await onSave(memberPayload({...form,duznosti:normalizeSpecialties(dutiesText)}, specialty, member || {}));
-    } catch {
-      setError("Spremanje nije uspjelo. Provjeri vezu i pokušaj ponovno.");
+    } catch (e) {
+      setError(e?.message==="Datum isteka liječničkog ne može biti prije obavljenog pregleda."?e.message:"Spremanje nije uspjelo. Provjeri vezu i pokušaj ponovno.");
       savingRef.current = false;
       setSaving(false);
     }
@@ -135,6 +135,7 @@ function MemberEditor({ member, members, onClose, onSave }) {
           <section className="cm-form-section">
             <h4>Liječnički pregled</h4>
             <div className="cm-field-grid cm-medical-field">
+              <MemberField {...common} label="Obavljen pregled" name="lijecnickiDatum" type="date" />
               <MemberField {...common} label="Vrijedi do" name="lijecnicki" type="date" />
               {form.lijecnicki && <div className="cm-medical-preview">
                 <MedicalBadge value={form.lijecnicki} />
@@ -285,7 +286,8 @@ function MemberList({ orgId }) {
                       <td data-label="OIB" className="cm-nowrap">{valueOrDash(member.oib)}</td>
                       <td data-label="Specijalnosti"><div className="cm-specialties">{specialties.length ? specialties.map((item) => <span className="cm-chip" key={item}>{item}</span>) : "—"}</div></td>
                       <td data-label="Liječnički" className="cm-medical-cell">
-                        <span className="cm-date">{formatMemberDate(member.lijecnicki)}</span>
+                        {member.lijecnickiDatum&&<small className="cm-exam-date">Obavljen: {formatMemberDate(member.lijecnickiDatum)}</small>}
+                        <span className="cm-date">Vrijedi do: {formatMemberDate(member.lijecnicki)}</span>
                         <MedicalBadge value={member.lijecnicki} today={today} />
                       </td>
                       <td data-label="Akcije" className="cm-actions-cell"><div className="cm-actions">
@@ -304,7 +306,7 @@ function MemberList({ orgId }) {
             </footer>
           </>}
       </section>
-      {showImport&&<MemberImport orgId={orgId} members={members} onClose={closeImport} onSuccess={(added,skipped)=>{setShowImport(false);clearFilters();setImportNotice("Dodano članova: "+added+". Preskočeno: "+skipped+".");}}/>}
+      {showImport&&<MemberImport orgId={orgId} members={members} onClose={closeImport} onSuccess={(added,skipped,medical)=>{setShowImport(false);clearFilters();setImportNotice((medical?"Ažurirano liječničkih pregleda: ":"Dodano članova: ")+added+". Preskočeno: "+skipped+".");}}/>}
       {editor && <MemberEditor member={editor.member} members={members} onClose={closeEditor} onSave={save} />}
     </div>
   );
