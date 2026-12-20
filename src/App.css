@@ -23,49 +23,89 @@ html, body, #root {
   width: 100%;
 }
 
-/* Sidebar */
+/* Sidebar – kompaktan, s neovisnim pomicanjem izbornika */
 .sidebar {
-  background-color: #222; /* jednobojni sidebar */
+  background-color: #222;
   color: white;
-  padding: 20px;
+  padding: 14px 10px 10px;
   display: flex;
   flex-direction: column;
   align-items: stretch;
+  min-width: 0;
+  min-height: 0;
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100%;
+  overflow: hidden;
 }
 .sidebar img {
+  flex: 0 0 auto;
   width: 100%;
-  max-width: 150px;
-  margin: 0 auto 10px;
+  max-width: 138px;
+  margin: 0 auto 7px;
   display: block;
 }
 .sidebar h2 {
-  margin: 0 0 6px 0;
-  font-size: 18px;
+  flex: 0 0 auto;
+  margin: 0 0 5px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.3px;
   text-align: center;
 }
 .sidebar .admin-toggle {
+  flex: 0 0 auto;
   margin: 8px 0 12px;
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 13px;
 }
-.sidebar nav { width: 100%; margin-top: 8px; }
+.sidebar nav {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  margin-top: 9px;
+  padding: 0 3px 6px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #696969 #222;
+  scrollbar-gutter: stable;
+}
+.sidebar nav::-webkit-scrollbar { width: 6px; }
+.sidebar nav::-webkit-scrollbar-thumb { background: #696969; border-radius: 6px; }
+.sidebar nav::-webkit-scrollbar-track { background: #222; }
 .sidebar .navlink {
   display: block;
-  color: white;
+  color: #eee;
   text-decoration: none;
-  padding: 10px;
-  margin: 5px 0;
-  border-radius: 6px;
-  transition: background 0.25s;
+  padding: 8px 10px;
+  margin: 2px 0;
+  border-radius: 7px;
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  transition: background 0.15s;
 }
-.sidebar .navlink:hover { background-color: #555; }
+.sidebar .navlink:hover { background-color: #353535; }
 .sidebar .navlink.active {
   background-color: #3a3a3a;
+  color: #fff;
   font-weight: 600;
+  box-shadow: inset 3px 0 #d33f35;
+}
+.sidebar .navlink:focus-visible {
+  outline: 2px solid #f17a71;
+  outline-offset: -2px;
+}
+@media (max-height: 650px) {
+  .sidebar { padding-top: 9px; }
+  .sidebar img { max-width: 120px; margin-bottom: 5px; }
+  .sidebar h2 { font-size: 14px; margin-bottom: 3px; }
+  .sidebar nav { margin-top: 5px; }
+  .sidebar .navlink { padding-top: 7px; padding-bottom: 7px; }
 }
 
 /* Desna kolona — BIJELO, FULL-WIDTH (zakucano) */
