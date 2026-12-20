@@ -1,10 +1,9 @@
 // src/pages/Dogadaji.jsx
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link,useParams, useSearchParams } from "react-router-dom";
-import DatePicker from "react-datepicker";
+import EventDateTimePicker from "../components/EventDateTimePicker";
 import { format, parseISO, isValid, differenceInMinutes } from "date-fns";
 import hr from "date-fns/locale/hr";
-import "react-datepicker/dist/react-datepicker.css";
 import "./Dogadaji.css";
 import {removeOperationalEvent} from "../services/evidencije";
 import {formatLocalDateTime} from "./operativaUtils";
@@ -51,6 +50,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   const [naziv, setNaziv] = useState("");
   const [pocetak, setPocetak] = useState(null);
   const [kraj, setKraj] = useState(null);
+  const [timePickerOpen, setTimePickerOpen] = useState("");
   const [lokacija, setLokacija] = useState("");
   const [katId, setKatId] = useState("");
   const [vrstaId, setVrstaId] = useState("");
@@ -118,6 +118,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     setNaziv("");
     setPocetak(null);
     setKraj(null);
+    setTimePickerOpen("");
     setLokacija("");
     setKatId("");
     setVrstaId("");
@@ -215,7 +216,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   const editingEvent = editId ? (dogadaji || []).find(d => d.id === editId) : null;
 
   const saveEvent = async () => {
-    if (!requiredOk || !orgId || saving) return;
+    if (!requiredOk || !orgId || saving || timePickerOpen) return;
     if (kraj && pocetak && kraj < pocetak) {
       setFormError("Kraj događaja ne može biti prije početka.");
       return;
@@ -257,6 +258,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     setNaziv(d.naziv || "");
     setPocetak(eventDate(d.pocetak));
     setKraj(eventDate(d.kraj));
+    setTimePickerOpen("");
     setLokacija(d.lokacija || "");
     setKatId(d.aktivnostKategorijaId || "");
     setVrstaId(d.aktivnostId || "");
@@ -290,12 +292,13 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     const onKey = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        if (timePickerOpen) { setTimePickerOpen(""); return; }
         closeModal();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showForm, saving]);
+  }, [showForm, saving, timePickerOpen]);
 
   const allEvents = useMemo(() => Array.isArray(dogadaji) ? dogadaji : [], [dogadaji]);
   const filterLookups = useMemo(() => ({
@@ -532,35 +535,12 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
                     <label htmlFor="ev-location">Lokacija</label>
                     <input id="ev-location" placeholder="Mjesto događaja" type="text" value={lokacija} onChange={(e) => setLokacija(e.target.value)} />
                   </div>
-                  <div className="form-col">
-                    <label htmlFor="ev-start">Početak</label>
-                    <DatePicker id="ev-start"
-                      selected={pocetak}
-                      onChange={(d) => setPocetak(d)}
-                      showTimeSelect
-                      timeFormat="HH:mm"
-                      timeIntervals={15}
-                      dateFormat="dd.MM.yyyy HH:mm"
-                      placeholderText="Odaberi datum i vrijeme"
-                      locale={hr}
-                      className="input-like"
-                    />
-                  </div>
-                  <div className="form-col">
-                    <label htmlFor="ev-end">Kraj</label>
-                    <DatePicker id="ev-end"
-                      selected={kraj}
-                      onChange={(d) => setKraj(d)}
-                      showTimeSelect
-                      timeFormat="HH:mm"
-                      timeIntervals={15}
-                      dateFormat="dd.MM.yyyy HH:mm"
-                      placeholderText="Odaberi datum i vrijeme (opcija)"
-                      locale={hr}
-                      className="input-like"
-                      minDate={pocetak || undefined}
-                    />
-                  </div>
+                  <EventDateTimePicker id="ev-start" label="Početak" value={pocetak} onChange={setPocetak}
+                    open={timePickerOpen === "start"} onOpen={() => setTimePickerOpen("start")} onClose={() => setTimePickerOpen("")}
+                    blocked={timePickerOpen === "end"} disabled={saving} />
+                  <EventDateTimePicker id="ev-end" label="Kraj (opcija)" value={kraj} onChange={setKraj} fallback={pocetak} minDate={pocetak}
+                    open={timePickerOpen === "end"} onOpen={() => setTimePickerOpen("end")} onClose={() => setTimePickerOpen("")}
+                    blocked={timePickerOpen === "start"} disabled={saving} />
                 </div>
               </section>
 
@@ -733,10 +713,11 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
               </section>
             </div>
 
+            {timePickerOpen && <p className="etp-save-hint" role="status">Potvrdi ili odustani od odabira vremena prije spremanja.</p>}
             {formError && <p className="ev-form-error" role="alert">{formError}</p>}
             <div className="modal-footer ev-modal-footer">
               <button type="button" className="ev-quiet" onClick={closeModal} disabled={saving}>Odustani</button>
-              <button type="button" className="ev-primary" onClick={saveEvent} disabled={!requiredOk || saving}>{saving ? "Spremanje…" : editId ? "Spremi izmjene" : "Spremi događaj"}</button>
+              <button type="button" className="ev-primary" onClick={saveEvent} disabled={!requiredOk || saving || !!timePickerOpen}>{saving ? "Spremanje…" : editId ? "Spremi izmjene" : "Spremi događaj"}</button>
             </div>
           </div>
         </div>
