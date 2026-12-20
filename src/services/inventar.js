@@ -104,6 +104,10 @@ async function readRows(ref, manifest) {
   return rows;
 }
 
+export async function loadInventoryRows(db, orgId, record) {
+  return readRows(sessionRef(db,orgId,record.id),record);
+}
+
 export async function loadInventories(db, orgId) {
   const parents = docs(await getDocsFromServer(orgCollection(db, orgId, "inventure")))
     .filter((s) => s.status !== "cancelled");

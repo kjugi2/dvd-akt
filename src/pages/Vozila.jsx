@@ -1,3 +1,5 @@
+import useActiveOrg from "../hooks/useActiveOrg";
+import {mayDelete} from "./permissionsUtils";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { collection, doc, getDocsFromServer, query, where, limit, runTransaction, serverTimestamp } from "firebase/firestore";
@@ -111,6 +113,7 @@ function Deadline({ deadline }) {
 }
 
 function VehicleCard({ vehicle, orgId, refs, eventsReady, assetsReady, onEdit, onDelete, deleting, today }) {
+  const canDelete=mayDelete(useActiveOrg(),"vozila");
   const deadlines = vehicleDeadlines(vehicle,today);
   const linked = refs.events > 0 || refs.assets > 0 || !!vehicle.operativniIzlasci?.length || !!vehicle.operativniKvarovi?.length;
   const trip=currentTrip(vehicle),fault=currentFault(vehicle);
@@ -143,7 +146,7 @@ function VehicleCard({ vehicle, orgId, refs, eventsReady, assetsReady, onEdit, o
     <footer className="vc-card-footer">
       {linked&&<span className="vc-linked-hint">Povezano s evidencijom</span>}
       <button className="vc-quiet" type="button" disabled={!!deleting} onClick={()=>onEdit(vehicle)}>Uredi</button>
-      <button className="vc-danger" type="button" disabled={!!deleting||linked||!assetsReady||!eventsReady}
+      <button className="vc-danger" type="button" disabled={!canDelete||!!deleting||linked||!assetsReady||!eventsReady}
         title={linked?"Vozilo je povezano s opremom ili događajima. Umjesto brisanja odaberi Izvan uporabe.":undefined} onClick={()=>onDelete(vehicle)}>{deleting===vehicle.id?"Brisanje…":"Obriši"}</button>
     </footer>
   </article>;

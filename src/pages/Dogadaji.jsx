@@ -8,6 +8,8 @@ import {saveEventAttendance} from "../services/attendance";
 import { format, parseISO, isValid, differenceInMinutes } from "date-fns";
 import hr from "date-fns/locale/hr";
 import "./Dogadaji.css";
+import useActiveOrg from "../hooks/useActiveOrg";
+import {mayEdit,mayDelete} from "./permissionsUtils";
 import {removeOperationalEvent} from "../services/evidencije";
 import {formatLocalDateTime} from "./operativaUtils";
 import {
@@ -25,6 +27,7 @@ import {
 
 export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   const { orgId } = useParams();
+  const session=useActiveOrg(),canEdit=mayEdit(session,"dogadaji"),canDelete=mayDelete(session,"dogadaji");
   const [searchParams, setSearchParams] = useSearchParams();
   const vehicleFilter = searchParams.get("vozilo") || "";
   const linkedEvent = searchParams.get("dogadaj") || "";
@@ -262,6 +265,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   };
 
   const uredi = (id) => {
+    if(!canEdit)return;
     const d = (dogadaji || []).find((x) => x.id === id);
     if (!d) return;
     setEditId(id);
@@ -285,7 +289,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   };
 
   const obrisi = async (id) => {
-    if (!orgId) return;
+    if (!orgId||!canDelete) return;
     if (!window.confirm("Sigurno obrisati događaj?")) return;
 
     try {
@@ -342,18 +346,19 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     const next=new URLSearchParams(searchParams);next.delete("vozilo");next.delete("dogadaj");next.delete("vrijeme");setSearchParams(next,{replace:true});
     setPage(1); setExpandedId(null);
   };
-  const newEvent = () => { resetForm(); setShowForm(true); };
+  const newEvent = () => { if(!canEdit)return;resetForm(); setShowForm(true); };
   useEffect(()=>{
     if(linkedEvent){setExpandedId(linkedEvent);setPage(1);}
   },[linkedEvent]);
   useEffect(()=>{
-    if(!startNew)return;
+    if(!startNew||!canEdit)return;
     newEvent();
     const next=new URLSearchParams(searchParams);next.delete("novi");next.delete("dogadaj");next.delete("vrijeme");next.delete("vozilo");setSearchParams(next,{replace:true});
   },[startNew]);
 
   /* === TIME EDITOR === */
   const openTimeEditor = (eventId) => {
+    if(!canEdit)return;
     const ev = allEvents.find(e => e.id === eventId);
     if (!ev) return;
     setTimeEditEvent(ev);
@@ -361,7 +366,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     setShowTimeEditor(true);
   };
   useEffect(()=>{
-    if(!startAttendance||!linkedEvent||showForm||showTimeEditor||!allEvents.some(e=>e.id===linkedEvent))return;
+    if(!canEdit||!startAttendance||!linkedEvent||showForm||showTimeEditor||!allEvents.some(e=>e.id===linkedEvent))return;
     openTimeEditor(linkedEvent);
     const next=new URLSearchParams(searchParams);next.delete("vrijeme");setSearchParams(next,{replace:true});
   },[startAttendance,linkedEvent,allEvents,showForm,showTimeEditor]);
@@ -466,7 +471,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     <div className="ft-events">
       <header className="ev-page-header">
         <div><h2>Događaji</h2><p>Evidencija aktivnosti, sudionika i angažirane opreme</p></div>
-        <button type="button" className="ev-primary" onClick={newEvent}>+ Dodaj događaj</button>
+        <button type="button" className="ev-primary" disabled={!canEdit} onClick={newEvent}>+ Dodaj događaj</button>
       </header>
 
       <section className="ev-stats" aria-label="Sažetak prikazanih događaja">
@@ -493,7 +498,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
           <div className="ev-list">
             {visible.map(d => (
               <EventRow key={d.id} d={d} fmt={fmt} expandedId={expandedId} setExpandedId={setExpandedId}
-                uredi={uredi} obrisi={obrisi} openTimeEditor={openTimeEditor} onPrintPDF={generatePdf}
+                canEdit={canEdit} canDelete={canDelete} uredi={uredi} obrisi={obrisi} openTimeEditor={openTimeEditor} onPrintPDF={generatePdf}
                 clanovi={clanovi} vozila={vozila} oprema={opremaList} categories={katList}/>
             ))}
           </div>
@@ -509,7 +514,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
           <div className="ev-empty-symbol" aria-hidden="true">▤</div>
           <h4>{hasFilters ? "Nema odgovarajućih događaja" : "Još nema događaja"}</h4>
           <p>{hasFilters ? "Promijeni kriterije pretrage ili ukloni filtre." : "Dodaj prvi događaj i započni voditi evidenciju aktivnosti društva."}</p>
-          <button type="button" className={hasFilters ? "ev-quiet" : "ev-primary"} onClick={hasFilters ? clearFilters : newEvent}>{hasFilters ? "Očisti filtre" : "+ Dodaj događaj"}</button>
+          <button type="button" className={hasFilters ? "ev-quiet" : "ev-primary"} disabled={!hasFilters&&!canEdit} onClick={hasFilters ? clearFilters : newEvent}>{hasFilters ? "Očisti filtre" : "+ Dodaj događaj"}</button>
         </div>}
       </section>
 
@@ -751,7 +756,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
 
 function EventRow({
   d, fmt, expandedId, setExpandedId, uredi, obrisi, openTimeEditor, onPrintPDF,
-  clanovi, vozila, oprema, categories
+  clanovi, vozila, oprema, categories, canEdit, canDelete
 }) {
   const {orgId}=useParams();
   const connectedTrips=(vozila||[]).flatMap(v=>(Array.isArray(v.operativniIzlasci)?v.operativniIzlasci:[]).filter(t=>t.eventId===d.id).map(t=>({v,t})));
@@ -783,8 +788,8 @@ function EventRow({
         <div className="ev-participants"><span className="ev-mobile-label">Članovi</span><strong>{members.length}</strong>{members.length>0&&<small className={progress.missing?"ev-attention-text":""}>{progress.recorded}/{progress.total} s vremenom</small>}</div>
         <div className="ev-row-actions">
           <button type="button" className="ev-quiet ev-detail-toggle" aria-expanded={expanded} onClick={toggle}>{expanded ? "Sakrij ↑" : "Detalji ↓"}</button>
-          <button type="button" className="ev-quiet" onClick={() => uredi(d.id)}>Uredi</button>
-          {members.length>0&&<button type="button" className={"ev-quiet ev-attendance-link"+(progress.missing?" ev-attendance-pending":"")} onClick={()=>openTimeEditor(d.id)}>Vrijeme članova</button>}
+          <button type="button" className="ev-quiet" disabled={!canEdit} onClick={() => uredi(d.id)}>Uredi</button>
+          {canEdit&&members.length>0&&<button type="button" className={"ev-quiet ev-attendance-link"+(progress.missing?" ev-attendance-pending":"")} onClick={()=>openTimeEditor(d.id)}>Vrijeme članova</button>}
         </div>
       </div>
       {expanded && <div className="ev-details">
@@ -796,7 +801,7 @@ function EventRow({
               const record=timeMap.get(id),range=record&&attendanceRange(record.pocetak,record.kraj);
               return <div key={id}><div><strong>{clanName(id)}</strong>{range&&<small>{fmt(range.pocetak)} – {fmt(range.kraj)}</small>}</div><b className={!record?"ev-attention-text":""}>{record?durationLabel(record.minutes):"Nije uneseno"}</b></div>;
             })}</div>:<p>Nema odabranih članova.</p>}
-            {members.length>0&&<button type="button" className="ev-quiet ev-attendance-link" onClick={()=>openTimeEditor(d.id)}>Uredi vremena sudjelovanja</button>}
+            {canEdit&&members.length>0&&<button type="button" className="ev-quiet ev-attendance-link" onClick={()=>openTimeEditor(d.id)}>Uredi vremena sudjelovanja</button>}
           </section>
           <section className="ev-detail-card"><h4>Vozila <span>{vehicleNames.length}</span></h4>{vehicleNames.length ? <div className="ev-tags">{vehicleNames.map((name,i) => <span key={i}>{name}</span>)}</div> : <p>Nema odabranih vozila.</p>}</section>
           {connectedTrips.length>0&&<section className="ev-detail-card"><h4>Povezani izlasci vozila <span>{connectedTrips.length}</span></h4><div className="ev-tags">{connectedTrips.map(({v,t})=><Link key={v.id+":"+t.id} to={`/app/${encodeURIComponent(orgId)}/vozila?vozilo=${encodeURIComponent(v.id)}&dogadaj=${encodeURIComponent(d.id)}&operativa=history`}>{v.oznaka||v.model} · {formatLocalDateTime(t.izlazak)} · {t.povratak?"Vraćeno":"Na terenu"}</Link>)}</div></section>}
@@ -804,7 +809,7 @@ function EventRow({
         </div>
         <div className="ev-detail-footer">
           <button type="button" className="ev-quiet" onClick={() => onPrintPDF(d)}>Izvještaj (PDF)</button>
-          <button type="button" className="ev-delete" onClick={() => obrisi(d.id)}>Obriši događaj</button>
+          <button type="button" className="ev-delete" disabled={!canDelete} onClick={() => obrisi(d.id)}>Obriši događaj</button>
         </div>
       </div>}
     </article>

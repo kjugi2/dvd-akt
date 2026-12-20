@@ -1,21 +1,25 @@
 import {useEffect,useState} from "react";
 import {collection,onSnapshot} from "firebase/firestore";
 import {db} from "../lib/firebase";
+import {useActiveOrg} from "./useActiveOrg";
+import {mayView} from "../pages/permissionsUtils";
 
-// Stranice montiraju zasebnu radnu zonu s ključem orgId: stari rezultati ne mogu prijeći u drugi DVD.
 export default function useBookData(orgId,names){
-  const key=names.join("|");
-  const [state,setState]=useState({});
+  const session=useActiveOrg();
+  const allowed=names.filter(name=>mayView(session,name));
+  const key=allowed.join("|"),scope=orgId+":"+key+":"+session.user?.uid;
+  const [state,setState]=useState({scope:"",rows:{}});
   useEffect(()=>{
-    if(!orgId)return;
+    if(!orgId||!key)return;
     let active=true;
-    setState({});
-    const unsubs=key.split("|").map(name=>onSnapshot(collection(db,"orgs",orgId,name),snap=>{
-      if(active)setState(prev=>({...prev,[name]:{rows:snap.docs.map(d=>({...d.data(),id:d.id})),ready:true,error:""}}));
+    setState({scope,rows:{}});
+    const stops=key.split("|").map(name=>onSnapshot(collection(db,"orgs",orgId,name),{includeMetadataChanges:true},snap=>{
+      if(active&&!snap.metadata.fromCache)setState(prev=>({scope,rows:{...(prev.scope===scope?prev.rows:{}),[name]:{rows:snap.docs.map(d=>({...d.data(),id:d.id})),ready:true,error:""}}}));
     },()=>{
-      if(active)setState(prev=>({...prev,[name]:{rows:prev[name]?.rows||[],ready:false,error:"Podaci nisu dostupni: "+name}}));
+      if(active)setState(prev=>({scope,rows:{...(prev.scope===scope?prev.rows:{}),[name]:{rows:[],ready:false,error:"Podaci nisu dostupni: "+name}}}));
     }));
-    return()=>{active=false;unsubs.forEach(stop=>stop());};
-  },[orgId,key]);
-  return {data:Object.fromEntries(names.map(name=>[name,state[name]?.rows||[]])),readyBy:Object.fromEntries(names.map(name=>[name,!!state[name]?.ready])),ready:names.every(name=>state[name]?.ready),error:names.map(name=>state[name]?.error).filter(Boolean).join(" • ")};
+    return()=>{active=false;stops.forEach(stop=>stop());};
+  },[scope,key,orgId]);
+  const current=state.scope===scope?state.rows:{};
+  return {data:Object.fromEntries(names.map(name=>[name,allowed.includes(name)?current[name]?.rows||[]:[]])),readyBy:Object.fromEntries(names.map(name=>[name,allowed.includes(name)&&!!current[name]?.ready])),ready:names.every(name=>allowed.includes(name)&&current[name]?.ready),error:names.map(name=>current[name]?.error).filter(Boolean).join(" • ")};
 }

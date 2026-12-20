@@ -8,6 +8,8 @@ import {
 } from "./clanoviUtils";
 import MemberImport from "../components/MemberImport";
 import "./Clanovi.css";
+import useActiveOrg from "../hooks/useActiveOrg";
+import {mayEdit,mayDelete,mayView} from "./permissionsUtils";
 
 const emptyFilters = { search: "", role: "", rank: "", medical: "" };
 const PAGE_SIZE = 25;
@@ -24,7 +26,7 @@ function MemberField({ label, name, form, setForm, required = false, ...props })
   );
 }
 
-function MemberEditor({ member, members, onClose, onSave }) {
+function MemberEditor({ member, members, onClose, onSave, medicalEditable }) {
   const [form, setForm] = useState(() => memberForm(member || {}));
   const [specialty, setSpecialty] = useState("");
   const [dutiesText,setDutiesText]=useState(()=>normalizeSpecialties(member?.duznosti).join(", "));
@@ -68,7 +70,9 @@ function MemberEditor({ member, members, onClose, onSave }) {
     setSaving(true);
     setError("");
     try {
-      await onSave(memberPayload({...form,duznosti:normalizeSpecialties(dutiesText)}, specialty, member || {}));
+      const payload=memberPayload({...form,duznosti:normalizeSpecialties(dutiesText)}, specialty, member || {});
+      if(!medicalEditable){delete payload.lijecnicki;delete payload.lijecnickiDatum;}
+      await onSave(payload);
     } catch (e) {
       setError(e?.message==="Datum isteka liječničkog ne može biti prije obavljenog pregleda."?e.message:"Spremanje nije uspjelo. Provjeri vezu i pokušaj ponovno.");
       savingRef.current = false;
@@ -135,8 +139,8 @@ function MemberEditor({ member, members, onClose, onSave }) {
           <section className="cm-form-section">
             <h4>Liječnički pregled</h4>
             <div className="cm-field-grid cm-medical-field">
-              <MemberField {...common} label="Obavljen pregled" name="lijecnickiDatum" type="date" />
-              <MemberField {...common} label="Vrijedi do" name="lijecnicki" type="date" />
+              <MemberField {...common} label="Obavljen pregled" name="lijecnickiDatum" type="date" disabled={saving||!medicalEditable} />
+              <MemberField {...common} label="Vrijedi do" name="lijecnicki" type="date" disabled={saving||!medicalEditable} />
               {form.lijecnicki && <div className="cm-medical-preview">
                 <MedicalBadge value={form.lijecnicki} />
               </div>}
@@ -223,7 +227,21 @@ function MemberProfile({member,close,today,orgId}){
   </dialog>;
 }
 
+function MedicalEditor({member,close,orgId}){
+  const [form,setForm]=useState(()=>memberForm(member)),[busy,setBusy]=useState(false),[error,setError]=useState("");
+  async function save(e){
+    e.preventDefault();if(busy)return;
+    if(form.lijecnickiDatum&&form.lijecnicki&&form.lijecnickiDatum>form.lijecnicki){setError("Datum isteka ne može biti prije pregleda.");return;}
+    setBusy(true);setError("");
+    try{await ClanoviAPI.update(orgId,member.id,{lijecnicki:form.lijecnicki,lijecnickiDatum:form.lijecnickiDatum});close();}
+    catch{setError("Spremanje liječničkog nije uspjelo.");setBusy(false);}
+  }
+  return <div className="cm-overlay"><form className="cm-modal" role="dialog" aria-modal="true" aria-label="Uredi liječnički pregled" onSubmit={save}><header className="cm-modal-header"><div><h3>Liječnički pregled</h3><p>{member.ime} {member.prezime}</p></div><button type="button" className="cm-quiet" onClick={close} disabled={busy}>×</button></header><div className="cm-form-body"><div className="cm-field-grid"><MemberField label="Obavljen pregled" name="lijecnickiDatum" form={form} setForm={setForm} type="date" disabled={busy}/><MemberField label="Vrijedi do" name="lijecnicki" form={form} setForm={setForm} type="date" disabled={busy}/></div>{error&&<div role="alert" className="cm-error">{error}</div>}</div><footer className="cm-modal-footer"><button type="button" className="cm-quiet" disabled={busy} onClick={close}>Odustani</button><button type="submit" className="cm-primary" disabled={busy}>Spremi liječnički</button></footer></form></div>;
+}
+
 function MemberList({ orgId }) {
+  const session=useActiveOrg(),canEdit=mayEdit(session,"clanovi"),canDelete=mayDelete(session,"clanovi"),canMedical=mayEdit(session,"lijecnicki");
+  const [medicalMember,setMedicalMember]=useState(null);
   const [params,setParams]=useSearchParams();
   const linkedMember=params.get("clan")||"";
   const [members, setMembers] = useState([]);
@@ -301,7 +319,7 @@ function MemberList({ orgId }) {
           <h2>Članovi</h2>
           <p>Evidencija članstva, činova, specijalnosti i liječničkih pregleda.</p>
         </div>
-        <div className="cm-header-actions"><button className="cm-quiet" disabled={loading||!orgId} onClick={()=>{setImportNotice("");setShowImport(true);}}>Masovni unos</button><button className="cm-primary" disabled={loading || !orgId} onClick={() => setEditor({ member: null })}>+ Dodaj člana</button></div>
+        <div className="cm-header-actions">{canEdit&&canMedical&&<button className="cm-quiet" disabled={loading||!orgId} onClick={()=>{setImportNotice("");setShowImport(true);}}>Masovni unos</button>}{canEdit&&<button className="cm-primary" disabled={loading || !orgId} onClick={() => setEditor({ member: null })}>+ Dodaj člana</button>}</div>
       </header>
 
       <div className="cm-stats">
@@ -332,7 +350,7 @@ function MemberList({ orgId }) {
           : !visible.length ? <div className="cm-empty">
             <strong>{members.length ? "Nema rezultata pretrage" : "Još nema članova"}</strong>
             <p>{members.length ? "Promijeni kriterije pretrage ili očisti filtre." : "Dodaj prvog člana u evidenciju društva."}</p>
-            <button className="cm-quiet" onClick={members.length ? clearFilters : () => setEditor({ member: null })}>{members.length ? "Očisti filtre" : "Dodaj člana"}</button>
+            <button className="cm-quiet" disabled={!members.length&&!canEdit} onClick={members.length ? clearFilters : () => setEditor({ member: null })}>{members.length ? "Očisti filtre" : "Dodaj člana"}</button>
           </div>
           : <>
             <div className="cm-table-wrap" tabIndex={0} role="region" aria-label="Popis članova s vodoravnim pomicanjem">
@@ -360,9 +378,9 @@ function MemberList({ orgId }) {
                         <td data-label="Ime roditelja">{valueOrDash(member.imeRoditelja)}</td>
                       </>}
                       <td data-label="Akcije" className="cm-actions-cell"><div className="cm-actions">
-                        <Link className="cm-book-link" to={`/app/${orgId}/knjiga-zaduzenja?clan=${encodeURIComponent(member.id)}`}>Zaduženja</Link>
-                        <button className="cm-quiet" onClick={() => setEditor({ member })} disabled={!!deleting}>Uredi</button>
-                        <button className="cm-danger" onClick={() => remove(member)} disabled={!!deleting}>{deleting === member.id ? "Brisanje…" : "Obriši"}</button>
+                        {mayView(session,"zaduzenja")&&<Link className="cm-book-link" to={`/app/${orgId}/knjiga-zaduzenja?clan=${encodeURIComponent(member.id)}`}>Zaduženja</Link>}
+                        {canEdit&&<button className="cm-quiet" onClick={() => setEditor({ member })} disabled={!!deleting}>Uredi</button>}{canMedical&&!canEdit&&<button className="cm-quiet" onClick={()=>setMedicalMember(member)}>Liječnički</button>}
+                        {canDelete&&<button className="cm-danger" onClick={() => remove(member)} disabled={!!deleting}>{deleting === member.id ? "Brisanje…" : "Obriši"}</button>}
                       </div></td>
                     </tr>;
                   })}
@@ -378,7 +396,7 @@ function MemberList({ orgId }) {
       </section>
       {showImport&&<MemberImport orgId={orgId} members={members} onClose={closeImport} onSuccess={(added,skipped,medical)=>{setShowImport(false);clearFilters();setImportNotice((medical?"Ažurirano liječničkih pregleda: ":"Dodano članova: ")+added+". Preskočeno: "+skipped+".");}}/>}
       {profile&&<MemberProfile key={profile.id} member={profile} orgId={orgId} today={today} close={()=>setProfileId("")}/>}
-      {editor && <MemberEditor member={editor.member} members={members} onClose={closeEditor} onSave={save} />}
+      {medicalMember&&canMedical&&<MedicalEditor member={medicalMember} orgId={orgId} close={()=>setMedicalMember(null)}/>}{editor&&canEdit&&<MemberEditor member={editor.member} members={members} onClose={closeEditor} onSave={save} medicalEditable={canMedical}/>}
     </div>
   );
 }

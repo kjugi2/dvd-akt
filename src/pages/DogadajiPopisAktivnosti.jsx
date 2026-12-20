@@ -1,3 +1,5 @@
+import useActiveOrg from "../hooks/useActiveOrg";
+import {mayEdit,mayDelete} from "./permissionsUtils";
 import {useState} from "react";
 import {collection,doc,serverTimestamp,writeBatch} from "firebase/firestore";
 import {db} from "../lib/firebase";
@@ -10,6 +12,7 @@ import {activityGroups,catalogKey,cleanName,matches,references,uniqueNames} from
 
 export default function DogadajiPopisAktivnosti(){return <CatalogPage Page={Activities}/>;}
 function Activities({orgId}){
+  const session=useActiveOrg(),canEdit=mayEdit(session,"aktivnosti"),canDelete=mayDelete(session,"aktivnosti");
   const {data,ready,error}=useBookData(orgId,["aktivnostiKategorije","aktivnosti","dogadaji"]);
   const [query,setQuery]=useState(""),[expanded,setExpanded]=useState({}),[modal,setModal]=useState(null),[name,setName]=useState(""),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[formError,setFormError]=useState("");
   const refs=references(data.dogadaji);
@@ -47,7 +50,7 @@ function Activities({orgId}){
       setModal(null);
     }catch(e){setFormError(e.message||"Spremanje nije uspjelo.");}finally{setBusy(false);}
   }
-  async function remove(row,category=false){
+  async function remove(row,category=false){if(!canDelete)return;
     if(busy||!ready)return;setBusy(true);setMessage("");
     try{
       const latest=references(await freshRows(orgId,"dogadaji"));
@@ -67,7 +70,7 @@ function Activities({orgId}){
     }catch(e){setMessage(e.message||"Brisanje nije uspjelo.");}finally{setBusy(false);}
   }
   const metrics=[["Kategorije",data.aktivnostiKategorije.length],["Vrste aktivnosti",data.aktivnosti.length],["Korištene aktivnosti",data.aktivnosti.filter(a=>refs.activities.has(a.id)).length,"green"]];
-  return <><InsightHeader title="Događaji – popis aktivnosti" subtitle="Upravljanje kategorijama i vrstama aktivnosti dostupnima pri unosu događaja."><button className="fi-primary" disabled={!ready||busy} onClick={()=>open("category")}>+ Dodaj kategoriju</button></InsightHeader>
+  return <><InsightHeader title="Događaji – popis aktivnosti" subtitle="Upravljanje kategorijama i vrstama aktivnosti dostupnima pri unosu događaja."><button className="fi-primary" disabled={!canEdit||!ready||busy} onClick={()=>open("category")}>+ Dodaj kategoriju</button></InsightHeader>
   <LoadState ready={ready} error={error}/>{message&&<Notice error>{message}</Notice>}
   <div className="fi-metrics cat-three">{metrics.map(([label,value,tone])=><Metric key={label} label={label} value={ready?value:"—"} tone={tone}/>)}</div>
   <Panel title="Kategorije i aktivnosti" subtitle={ready?visible.length+" grupa u prikazu":undefined}><div className="bk-filters"><Field label="Pretraži kategorije i aktivnosti"><input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Npr. intervencija, vježba…"/></Field><button className="fi-quiet" onClick={()=>setExpanded(Object.fromEntries(groups.map(g=>[g.id,true])))}>Proširi sve</button><button className="fi-quiet" onClick={()=>{setExpanded({});setQuery("");}}>Sažmi sve</button></div></Panel>
@@ -75,8 +78,8 @@ function Activities({orgId}){
   {ready&&visible.map(g=>{
     const isOpen=expanded[g.id]||!!query;
     const protectedGroup=refs.categories.has(g.id)||g.allItems.some(a=>refs.activities.has(a.id));
-    return <section className="fi-panel cat-group" key={g.id??"uncategorized"}><div className="cat-group-head"><button className="cat-group-toggle" type="button" aria-expanded={isOpen} disabled={!!query} onClick={()=>setExpanded(x=>({...x,[g.id]:!x[g.id]}))}><span className="cat-chevron">{isOpen?"▾":"▸"}</span><span><strong>{g.naziv}</strong><small>{g.allItems.length} aktivnosti</small></span></button>{g.id&&<div className="fi-actions"><button className="fi-primary" disabled={busy} onClick={()=>open("activity",null,g.id)}>+ Aktivnost</button><RowActions edit={()=>open("category",g)} remove={()=>remove(g,true)} disabled={busy} protectedItem={protectedGroup}/></div>}</div>
-    {isOpen&&<Table rows={g.items} columns={[{key:"naziv",label:"Vrsta aktivnosti",render:a=><strong>{a.naziv||"—"}</strong>},{key:"usage",label:"Broj događaja",render:a=>refs.activities.get(a.id)||0},{key:"status",label:"Uporaba",render:a=><Tone code={refs.activities.has(a.id)?"green":"neutral"}>{refs.activities.has(a.id)?"U evidenciji":"Nekorišteno"}</Tone>},{key:"actions",label:"Akcije",render:a=><RowActions edit={()=>open("activity",a,g.id)} remove={()=>remove(a)} disabled={busy} protectedItem={refs.activities.has(a.id)}/>}]} empty="U ovoj kategoriji još nema aktivnosti."/>}</section>;
+    return <section className="fi-panel cat-group" key={g.id??"uncategorized"}><div className="cat-group-head"><button className="cat-group-toggle" type="button" aria-expanded={isOpen} disabled={!!query} onClick={()=>setExpanded(x=>({...x,[g.id]:!x[g.id]}))}><span className="cat-chevron">{isOpen?"▾":"▸"}</span><span><strong>{g.naziv}</strong><small>{g.allItems.length} aktivnosti</small></span></button>{g.id&&<div className="fi-actions"><button className="fi-primary" disabled={!canEdit||busy} onClick={()=>open("activity",null,g.id)}>+ Aktivnost</button><RowActions canEdit={canEdit} canDelete={canDelete} edit={()=>open("category",g)} remove={()=>remove(g,true)} disabled={busy} protectedItem={protectedGroup}/></div>}</div>
+    {isOpen&&<Table rows={g.items} columns={[{key:"naziv",label:"Vrsta aktivnosti",render:a=><strong>{a.naziv||"—"}</strong>},{key:"usage",label:"Broj događaja",render:a=>refs.activities.get(a.id)||0},{key:"status",label:"Uporaba",render:a=><Tone code={refs.activities.has(a.id)?"green":"neutral"}>{refs.activities.has(a.id)?"U evidenciji":"Nekorišteno"}</Tone>},{key:"actions",label:"Akcije",render:a=><RowActions canEdit={canEdit} canDelete={canDelete} edit={()=>open("activity",a,g.id)} remove={()=>remove(a)} disabled={busy} protectedItem={refs.activities.has(a.id)}/>}]} empty="U ovoj kategoriji još nema aktivnosti."/>}</section>;
   })}
   {modal&&<BookModal title={modal.kind==="category"?(modal.row?"Uredi kategoriju":"Dodaj kategoriju"):(modal.row?"Uredi aktivnost":"Dodaj aktivnosti")} close={()=>setModal(null)} submit={save} busy={busy} error={formError} disableSave={!cleanName(name)||!ready}>{modal.kind==="activity"&&!modal.row?<><Field label="Nazivi aktivnosti (jedna po retku)" required><textarea required rows={7} value={name} onChange={e=>setName(e.target.value)} placeholder={"Intervencija\nVježba\nOsposobljavanje"}/></Field><p className="cat-help">{uniqueNames(name).length} različitih naziva; postojeći nazivi bit će preskočeni.</p></>:<Field label={modal.kind==="category"?"Naziv kategorije":"Naziv aktivnosti"} required><input required value={name} onChange={e=>setName(e.target.value)}/></Field>}</BookModal>}</>;
 }

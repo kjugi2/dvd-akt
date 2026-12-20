@@ -1,5 +1,6 @@
 import {useState,useRef} from "react";
 import {useSearchParams} from "react-router-dom";
+import {mayEdit,mayDelete} from "./permissionsUtils";
 import {useActiveOrg} from "../hooks/useActiveOrg";
 import useBookData from "../hooks/useBookData";
 import {IzvjestajiSjednicaAPI} from "../services/db";
@@ -61,6 +62,7 @@ function MeetingPreview({record,members,orgName}){
   return <div className="fi-document fi-print-active"><PrintHeader orgName={orgName} title={record.naslov} period={formatCalendarDate(record.datumYMD)}/><dl className="fi-details"><dt>Mjesto</dt><dd>{dash(record.mjesto)}</dd><dt>Predsjedava</dt><dd>{dash(record.predsjedava)}</dd><dt>Zapisničar</dt><dd>{dash(record.zapisnicar)}</dd><dt>Prisutni</dt><dd>{(record.prisutniIds||[]).map(id=>meetingName(record,id,members)).join(", ")||"—"}</dd></dl><div className="fi-document-section"><h3>Dnevni red</h3><p className="fi-prewrap">{dash(record.dnevniRed)}</p></div><div className="fi-document-section"><h3>Zaključci</h3><p className="fi-prewrap">{dash(record.zakljucci)}</p></div><div className="fi-signatures"><span>Predsjedava: __________________</span><span>Zapisničar: __________________</span></div></div>;
 }
 function Workspace({orgId}){
+  const session=useActiveOrg(),canEdit=mayEdit(session,"izvjestajiSjednica"),canDelete=mayDelete(session,"izvjestajiSjednica");
   const {data,readyBy,error}=useBookData(orgId,NAMES),name=useOrgName(orgId),now=new Date();
   const [params]=useSearchParams();
   const [tab,setTab]=useState(params.get("tab")==="sjednice"?"meetings":"reports");
@@ -93,9 +95,9 @@ function Workspace({orgId}){
       {["loans","deadlines"].includes(type)?<div className="fi-toolrow">{type==="deadlines"?<label className="fi-inline-check"><input type="checkbox" checked={attention} onChange={e=>setAttention(e.target.checked)}/> Samo istekli, uskoro istječu i nedostajući rokovi</label>:<span>Prikazuje se trenutno stanje, ne povijesni datum.</span>}</div>:<PeriodControls period={period} onChange={setPeriod} kind={kind} onKind={type==="equipment"?undefined:setKind} now={now}/>}</Panel>
       {report?<ReportPreview orgName={name} report={report}/>:<Notice>{!reportDataReady?"Evidencije se učitavaju ili nisu dostupne.":"Ispravi datume odabranog razdoblja."}</Notice>}
     </>:<>
-      <Panel title="Zapisnici sjednica" subtitle={meetingsReady?meetings.length+" zapisa":"Učitavanje…"} action={<button className="fi-primary" disabled={!meetingsReady||busy} onClick={()=>{setWriteError("");setEditor({record:null});}}>+ Novi zapisnik</button>}>
+      <Panel title="Zapisnici sjednica" subtitle={meetingsReady?meetings.length+" zapisa":"Učitavanje…"} action={<button className="fi-primary" disabled={!canEdit||!meetingsReady||busy} onClick={()=>{setWriteError("");setEditor({record:null});}}>+ Novi zapisnik</button>}>
         <div className="fi-toolrow"><input type="search" placeholder="Pretraži zapisnike…" aria-label="Pretraži zapisnike" value={q} onChange={e=>setQ(e.target.value)}/></div>
-        {!meetingsReady?<Empty>Podaci nisu dostupni.</Empty>:!meetings.length?<Empty>Nema zapisnika za ovaj prikaz.</Empty>:meetings.map(r=><div className="fi-list-row fi-meeting-row" key={r.id}><div className="fi-row-main"><strong>{r.naslov}</strong><small>{formatCalendarDate(r.datumYMD)} · {r.mjesto||"Bez mjesta"} · {(r.prisutniIds||[]).length} prisutnih</small></div><div className="fi-actions"><button className={selectedId===r.id?"fi-selected":"fi-quiet"} onClick={()=>setSelectedId(r.id)}>Pregled</button><button className="fi-quiet" disabled={busy} onClick={()=>{setWriteError("");setEditor({record:r});}}>Uredi</button><button className="fi-danger" disabled={busy} onClick={()=>remove(r)}>Obriši</button></div></div>)}
+        {!meetingsReady?<Empty>Podaci nisu dostupni.</Empty>:!meetings.length?<Empty>Nema zapisnika za ovaj prikaz.</Empty>:meetings.map(r=><div className="fi-list-row fi-meeting-row" key={r.id}><div className="fi-row-main"><strong>{r.naslov}</strong><small>{formatCalendarDate(r.datumYMD)} · {r.mjesto||"Bez mjesta"} · {(r.prisutniIds||[]).length} prisutnih</small></div><div className="fi-actions"><button className={selectedId===r.id?"fi-selected":"fi-quiet"} onClick={()=>setSelectedId(r.id)}>Pregled</button><button className="fi-quiet" disabled={!canEdit||busy} onClick={()=>{setWriteError("");setEditor({record:r});}}>Uredi</button><button className="fi-danger" disabled={!canDelete||busy} onClick={()=>remove(r)}>Obriši</button></div></div>)}
       </Panel>
       {selected&&meetingsReady&&<><div className="fi-actions fi-no-print"><button className="fi-primary" onClick={printReport}>Ispis / spremi PDF zapisnika</button><button className="fi-quiet" onClick={()=>setSelectedId("")}>Zatvori pregled</button></div><MeetingPreview record={selected} members={data.clanovi} orgName={name}/></>}
       {editor&&<MeetingEditor record={editor.record} members={data.clanovi} close={()=>{if(!busy){setEditor(null);setWriteError("");}}} save={save} busy={busy} error={writeError}/>}

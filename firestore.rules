@@ -56,10 +56,72 @@ service cloud.firestore {
       return isSuperAdmin() || (verifiedEmail() && matchingOrgRole(orgId, ['admin']));
     }
 
-    // Upisivanje ili mijenjanje vlastite uloge NIJE dopušteno.
+    function may(orgId, module, minimum) {
+      let index = indexData();
+      let member = memberData(orgId);
+      return index.active == true && index.orgId == orgId &&
+        index.role in ['admin','member'] && member.active == true &&
+        member.role == index.role && activeOrg(orgId) &&
+        (index.role == 'admin' || member.get('permissions', {}).get(module, 0) >= minimum);
+    }
+
+    function permitted(orgId, module, minimum) {
+      return isSuperAdmin() || (verifiedEmail() && may(orgId, module, minimum));
+    }
+
+    function moduleKey(module) {
+      return {'aktivnostiKategorije':'aktivnosti','skladiste':'zaduzenja'}.get(module,module);
+    }
+
+    function validPermissions(p) {
+      return p is map && p.keys().hasOnly([
+        'dogadaji','oprema','aktivnosti','statistika','clanovi','lijecnicki','vozila',
+        'zaduzenja','kontrolnaKnjiga','inventar','atesti','izvjestajiSjednica'
+      ]) && p.values().hasOnly([0,1,2,3]);
+    }
+
+    function managedAccount(orgId, accountEmail) {
+      return verifiedEmail() && emailId() != accountEmail && canAdmin(orgId);
+    }
+    function accountValid(data, accountEmail) {
+      return data.email == accountEmail && accountEmail == accountEmail.lower() &&
+        data.fullName is string && data.fullName.size() > 0 &&
+        data.role in ['admin','member'] && data.active is bool;
+    }
+    function indexPath(accountEmail) {
+      return /databases/$(database)/documents/userIndex/$(accountEmail);
+    }
+    function membershipPath(orgId,accountEmail) {
+      return /databases/$(database)/documents/orgs/$(orgId)/members/$(accountEmail);
+    }
+    function mirrorMatches(orgId,accountEmail,data) {
+      let index = getAfter(indexPath(accountEmail)).data;
+      return index.orgId == orgId && index.email == accountEmail &&
+        index.role == data.role && index.active == data.active &&
+        index.fullName == data.fullName;
+    }
+    function memberMirrorMatches(orgId,accountEmail,data) {
+      let member = getAfter(membershipPath(orgId,accountEmail)).data;
+      return member.email == accountEmail && member.role == data.role &&
+        member.active == data.active && member.fullName == data.fullName;
+    }
+
     match /userIndex/{accountEmail} {
       allow get: if isSuperAdmin() || (verifiedEmail() && accountEmail == emailId());
-      allow list, create, update, delete: if isSuperAdmin();
+      allow list, delete: if isSuperAdmin();
+      allow create: if isSuperAdmin() || (
+        managedAccount(request.resource.data.orgId,accountEmail) &&
+        accountValid(request.resource.data,accountEmail) &&
+        request.resource.data.keys().hasOnly(['email','fullName','role','active','orgId','updatedAt']) &&
+        request.resource.data.updatedAt == request.time &&
+        !exists(membershipPath(request.resource.data.orgId,accountEmail)) &&
+        memberMirrorMatches(request.resource.data.orgId,accountEmail,request.resource.data));
+      allow update: if isSuperAdmin() || (
+        managedAccount(resource.data.orgId,accountEmail) &&
+        accountValid(request.resource.data,accountEmail) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName','role','active','updatedAt']) &&
+        request.resource.data.updatedAt == request.time &&
+        memberMirrorMatches(resource.data.orgId,accountEmail,request.resource.data));
     }
 
     match /orgs/{orgId} {
@@ -67,18 +129,75 @@ service cloud.firestore {
       allow list, create, update, delete: if isSuperAdmin();
 
       match /members/{accountEmail} {
-        allow read: if canAdmin(orgId);
-        allow create, update, delete: if isSuperAdmin();
+        allow get: if canAdmin(orgId) ||
+          (verifiedEmail() && accountEmail == emailId() && indexData().orgId == orgId);
+        allow list: if canAdmin(orgId);
+        allow delete: if isSuperAdmin();
+        allow create: if isSuperAdmin() || (
+          managedAccount(orgId,accountEmail) &&
+          accountValid(request.resource.data,accountEmail) &&
+          validPermissions(request.resource.data.permissions) &&
+          request.resource.data.keys().hasOnly(['email','fullName','role','active','permissions','createdAt','updatedAt']) &&
+          request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
+          !exists(indexPath(accountEmail)) &&
+          mirrorMatches(orgId,accountEmail,request.resource.data));
+        allow update: if isSuperAdmin() || (
+          managedAccount(orgId,accountEmail) &&
+          accountValid(request.resource.data,accountEmail) &&
+          validPermissions(request.resource.data.permissions) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName','role','active','permissions','updatedAt']) &&
+          request.resource.data.updatedAt == request.time &&
+          mirrorMatches(orgId,accountEmail,request.resource.data));
       }
 
-      // Postojeći FireTrack moduli. Ovdje NEMA kolekcija korisničkih uloga
-      // niti inventura, kako općenito pravo ne bi poništilo posebne uvjete.
+      function knownModule(module) {
+        return module in ['vozila','dogadaji','oprema','aktivnostiKategorije','aktivnosti',
+          'skladiste','zaduzenja','kontrolnaKnjiga','atesti','izvjestajiSjednica'];
+      }
+      function isBookLock(module,documentId) {
+        return module == 'skladiste' && documentId == '__firetrack_book_revision';
+      }
+      function bookEditor() {
+        return permitted(orgId,'zaduzenja',2) || permitted(orgId,'kontrolnaKnjiga',2) ||
+          permitted(orgId,'inventar',2) || permitted(orgId,'vozila',2) || permitted(orgId,'dogadaji',3);
+      }
+      function bookLockValid() {
+        let data = request.resource.data;
+        return data.keys().hasOnly(['bookGuard','version','updatedAt']) &&
+          data.bookGuard == true && data.version is int && data.version > 0 &&
+          data.updatedAt == request.time;
+      }
+      match /skladiste/__firetrack_book_revision {
+        allow get: if bookEditor();
+        allow create: if bookEditor() && bookLockValid() && request.resource.data.version == 1;
+        allow update: if bookEditor() && bookLockValid() && request.resource.data.version == resource.data.version + 1;
+        allow delete: if false;
+      }
       match /{module}/{documentId} {
-        allow read, write: if module in [
-          'clanovi', 'vozila', 'dogadaji', 'oprema', 'aktivnostiKategorije',
-          'aktivnosti', 'skladiste', 'zaduzenja', 'kontrolnaKnjiga',
-          'atesti', 'izvjestajiSjednica'
-        ] && canAccess(orgId);
+        allow read: if knownModule(module) && permitted(orgId,moduleKey(module),1);
+        allow create, update: if knownModule(module) && !isBookLock(module,documentId) &&
+          permitted(orgId,moduleKey(module),2);
+        allow delete: if knownModule(module) && !isBookLock(module,documentId) &&
+          permitted(orgId,moduleKey(module),3);
+        // Kvar opreme može se evidentirati iz kontrolne knjige. Ne daje pravo
+        // na dodavanje/brisanje opreme niti izmjene njezinih inventarnih podataka.
+        allow update: if module == 'skladiste' && !isBookLock(module,documentId) &&
+          permitted(orgId,'zaduzenja',1) && permitted(orgId,'kontrolnaKnjiga',2) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['operativniKvarovi','updatedAt']);
+      }
+
+      match /clanovi/{clanId} {
+        allow read: if permitted(orgId,'clanovi',1);
+        allow create: if permitted(orgId,'clanovi',2) &&
+          (permitted(orgId,'lijecnicki',2) ||
+            (request.resource.data.get('lijecnicki','') == '' &&
+             request.resource.data.get('lijecnickiDatum','') == ''));
+        allow update: if (permitted(orgId,'clanovi',2) &&
+          (permitted(orgId,'lijecnicki',2) ||
+           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['lijecnicki','lijecnickiDatum']))) ||
+          (permitted(orgId,'clanovi',1) && permitted(orgId,'lijecnicki',2) &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lijecnicki','lijecnickiDatum','updatedAt']));
+        allow delete: if permitted(orgId,'clanovi',3);
       }
 
       // Trajni inventar: broj fizičke stavke je ujedno nepromjenjiv ID.
@@ -130,8 +249,8 @@ service cloud.firestore {
       }
 
       match /inventar/{assetId} {
-        allow read: if canAccess(orgId);
-        allow create: if canAccess(orgId) &&
+        allow read: if permitted(orgId,'inventar',1);
+        allow create: if permitted(orgId,'inventar',2) &&
           validAsset(request.resource.data, assetId) &&
           categoryPrefix(request.resource.data.kategorija) == request.resource.data.prefix &&
           request.resource.data.createdAt == request.time &&
@@ -139,7 +258,12 @@ service cloud.firestore {
           request.resource.data.updatedAt == request.time &&
           request.resource.data.updatedBy == request.auth.uid &&
           nextCounter(request.resource.data);
-        allow update: if canAccess(orgId) &&
+        allow update: if (permitted(orgId,'inventar',2) ||
+          (permitted(orgId,'inventar',1) && permitted(orgId,'kontrolnaKnjiga',2) &&
+           resource.data.status != 'Rashodovano' && request.resource.data.status != 'Rashodovano' &&
+           request.resource.data.operativniKvarovi is list &&
+           request.resource.data.diff(resource.data).affectedKeys().hasAny(['operativniKvarovi']) &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['operativniKvarovi','status','stanje','updatedAt','updatedBy']))) &&
           validAsset(request.resource.data, assetId) &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['inv','prefix','sequence','createdAt','createdBy']) &&
           request.resource.data.updatedAt == request.time &&
@@ -162,9 +286,9 @@ service cloud.firestore {
       }
 
       match /inventarBrojaci/{prefix} {
-        allow read: if canAccess(orgId);
-        allow create: if canAccess(orgId) && validCounter(prefix, 1);
-        allow update: if canAccess(orgId) && validCounter(prefix, resource.data.sequence + 1);
+        allow read: if permitted(orgId,'inventar',1);
+        allow create: if permitted(orgId,'inventar',2) && validCounter(prefix, 1);
+        allow update: if permitted(orgId,'inventar',2) && validCounter(prefix, resource.data.sequence + 1);
         allow delete: if false;
       }
 
@@ -199,7 +323,7 @@ service cloud.firestore {
       }
 
       function draftAccess(prior) {
-        return prior.correctsId == '' ? canAccess(orgId) : canAdmin(orgId);
+        return prior.correctsId == '' ? permitted(orgId,'inventar',2) : canAdmin(orgId);
       }
 
       function canEditDraft(id) {
@@ -237,7 +361,7 @@ service cloud.firestore {
       }
 
       match /inventure/{inventoryId} {
-        allow read: if canAccess(orgId);
+        allow read: if permitted(orgId,'inventar',1);
         allow create: if draftAccess(request.resource.data) &&
           validSession(request.resource.data) &&
           request.resource.data.status == 'draft' &&
@@ -271,7 +395,7 @@ service cloud.firestore {
         allow delete: if false;
 
         match /stavke/{rowId} {
-          allow read: if canAccess(orgId);
+          allow read: if permitted(orgId,'inventar',1);
           allow create: if canEditDraft(inventoryId) &&
             getAfter(inventoryPath(inventoryId)).data.status == 'draft' &&
             request.resource.data.keys().hasOnly(['generation','index','rows']) &&

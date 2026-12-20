@@ -1,3 +1,4 @@
+import {mayDelete} from "./permissionsUtils";
 import {useState,useMemo,useRef,useEffect} from "react";
 import {Link,useSearchParams} from "react-router-dom";
 import useActiveOrg from "../hooks/useActiveOrg";
@@ -83,6 +84,7 @@ function ReturnEditor({record,close,busy,error,save}){
 }
 
 function Workspace({orgId}){
+  const canDelete=mayDelete(useActiveOrg(),"zaduzenja");
   const {data,ready,error:loadError}=useBookData(orgId,NAMES);
   const stock=useMemo(()=>stockRows(data.skladiste),[data.skladiste]);
   const {zaduzenja:loans,inventar:assets,clanovi:members,vozila:vehicles}=data;
@@ -147,7 +149,7 @@ function Workspace({orgId}){
           <td data-label="Količina">{qtyLabel(z.kolicina)} {z.jedinica}</td><td data-label="Datum">{formatCalendarDate(z.datumYMD)}</td>
           <td data-label="Status">{activeLoan(z)?<Badge tone="warning">Zaduženo</Badge>:<><Badge tone="good">Razduženo</Badge><small>{formatCalendarDate(z.razduzenoDatum)}</small></>}</td>
           <td data-label="Napomena">{z.napomena||"—"}</td>
-          <td data-label="Akcije"><div className="bk-actions">{activeLoan(z)&&<><button className="bk-primary" disabled={!ready||busy} onClick={()=>open({type:"return",record:z})}>Razduži</button><button className="bk-quiet" disabled={!ready||busy} onClick={()=>open({type:"loan",record:z})}>Uredi</button></>}<button className="bk-danger" disabled={!ready||busy} onClick={()=>{if(window.confirm("Obrisati pogrešno uneseno zaduženje? Za stvarni povrat koristi Razduži."))perform(()=>removeLoan(orgId,z.id),false);}}>Obriši</button></div></td>
+          <td data-label="Akcije"><div className="bk-actions">{activeLoan(z)&&<><button className="bk-primary" disabled={!ready||busy} onClick={()=>open({type:"return",record:z})}>Razduži</button><button className="bk-quiet" disabled={!ready||busy} onClick={()=>open({type:"loan",record:z})}>Uredi</button></>}<button className="bk-danger" disabled={!canDelete||!ready||busy} onClick={()=>{if(window.confirm("Obrisati pogrešno uneseno zaduženje? Za stvarni povrat koristi Razduži."))perform(()=>removeLoan(orgId,z.id),false);}}>Obriši</button></div></td>
         </tr>)}
       </tbody></table></div>}
     </section>:<section className="bk-panel">
@@ -159,7 +161,7 @@ function Workspace({orgId}){
           <td data-label="Izvor / lokacija"><Badge tone={c.source==="inventory"?"blue":"neutral"}>{sourceName(c.source)}</Badge><small>{assetLocation(c.row,vehicles)}</small></td>
           <td data-label="Ukupno">{qtyLabel(c.total)} {c.unit}</td><td data-label="Dostupno"><Badge tone={c.selectable&&c.available>0?"good":"warning"}>{c.linked?"Koristi inventuru":!c.selectable?"Nedostupno":qtyLabel(Math.max(0,c.available))+" "+c.unit}</Badge>{c.available<0&&<small>Zaduženo više od evidentirane količine.</small>}</td>
           <td data-label="Akcije"><div className="bk-actions">{c.linked?<button className="bk-quiet" disabled={busy||!ready} onClick={()=>open({type:"loan",initial:{source:"inventory",id:c.linked.id}})}>Koristi inventuru</button>:<button className="bk-primary" disabled={busy||!ready||!c.selectable||c.available<=0} onClick={()=>open({type:"loan",initial:c})}>Zaduži</button>}
-          {c.source==="manual"?<><Link className="bk-link" to={`/app/${orgId}/kontrolna-knjiga?oprema=${encodeURIComponent(c.inv||c.id)}`}>Kontrolna knjiga ›</Link><button className="bk-quiet" disabled={busy||!ready} onClick={()=>open({type:"stock",row:c.row})}>Uredi</button><button className="bk-danger" disabled={busy||!ready||!!c.row.operativniKvarovi?.length||loans.some(z=>z.artikalId===c.id)} onClick={()=>{if(window.confirm("Ukloniti ručnu zalihu bez povijesti zaduženja?"))perform(()=>removeManualStock(orgId,c.id),false);}}>Obriši</button></>:<Link className="bk-link" to={`/app/${orgId}/kontrolna-knjiga?oprema=${encodeURIComponent(c.id)}`}>Kontrolna knjiga ›</Link>}</div></td>
+          {c.source==="manual"?<><Link className="bk-link" to={`/app/${orgId}/kontrolna-knjiga?oprema=${encodeURIComponent(c.inv||c.id)}`}>Kontrolna knjiga ›</Link><button className="bk-quiet" disabled={busy||!ready} onClick={()=>open({type:"stock",row:c.row})}>Uredi</button><button className="bk-danger" disabled={!canDelete||busy||!ready||!!c.row.operativniKvarovi?.length||loans.some(z=>z.artikalId===c.id)} onClick={()=>{if(window.confirm("Ukloniti ručnu zalihu bez povijesti zaduženja?"))perform(()=>removeManualStock(orgId,c.id),false);}}>Obriši</button></>:<Link className="bk-link" to={`/app/${orgId}/kontrolna-knjiga?oprema=${encodeURIComponent(c.id)}`}>Kontrolna knjiga ›</Link>}</div></td>
         </tr>)}
       </tbody></table></div>}
     </section>}

@@ -29,7 +29,7 @@ export default function Registracija() {
       let message;
       try {
         await sendEmailVerification(cred.user);
-        message = "Račun je kreiran. Potvrdi e-mail preko primljene poveznice pa se prijavi. Pristup DVD-u mora odobriti SuperAdmin.";
+        message = "Račun je kreiran. Potvrdi e-mail preko primljene poveznice pa se prijavi. Pristup DVD-u mora odobriti administrator društva ili SuperAdmin.";
       } catch (verificationError) {
         console.error("[Auth] verification failed:", verificationError?.code);
         message = "Račun je kreiran, ali potvrda nije poslana. Prijavi se kako bi ponovno zatražio potvrdu.";

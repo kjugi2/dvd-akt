@@ -1,3 +1,5 @@
+import {KEYS} from "../src/pages/permissionsUtils.js";
+const testGrants=Object.fromEntries(KEYS.map(key=>[key,3]));
 // Isključivo Firestore Emulator. Ne može koristiti projekt firetrack-d9b65.
 import assert from "node:assert/strict";
 import { saveAsset, createInventory, saveInventory, closeInventory, loadInventories } from "../src/services/inventar.js";
@@ -6,10 +8,14 @@ import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebas
 import { doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "firebase/firestore";
 
 const PROJECT = "demo-firetrack";
-const SUPER = "fiQ0Iy6XszdCrRa2xCNYsWo9IfX2";
+const SUPER = "emulator-superadmin";
+const productionRules = readFileSync("firestore.rules", "utf8");
+// Zamjena isključivo u memoriji demo emulatora; produkcijski identitet se ne mijenja.
+const testRules = productionRules.replace(/request\.auth\.uid == '[^']+'/, "request.auth.uid == '" + SUPER + "'");
+assert.notEqual(testRules, productionRules);
 const env = await initializeTestEnvironment({
   projectId: PROJECT,
-  firestore: { host: "127.0.0.1", port: 8085, rules: readFileSync("firestore.rules", "utf8") }
+  firestore: { host: "127.0.0.1", port: 8085, rules: testRules }
 });
 let passed = 0;
 const ok = async (label, p) => { await assertSucceeds(p); passed++; console.log("OK:", label); };
@@ -28,7 +34,7 @@ try {
       ["unverified@example.test","dvd-a","admin",true],
     ]) {
       await setDoc(doc(db,"userIndex",email),{email,orgId:org,role,active});
-      await setDoc(doc(db,"orgs",org,"members",email),{email,role,active});
+      await setDoc(doc(db,"orgs",org,"members",email),{email,role,active,permissions:testGrants});
     }
     await setDoc(doc(db,"orgs","dvd-a","clanovi","c1"),{ime:"Test"});
     await setDoc(doc(db,"orgs","dvd-b","clanovi","c2"),{ime:"Test B"});
@@ -51,7 +57,7 @@ try {
   await ok("Član čita svoj indeks",getDoc(doc(member,"userIndex","member@example.test")));
   await deny("Član ne čita tuđi indeks",getDoc(doc(member,"userIndex","admin@example.test")));
   await deny("Član ne može sebi dodijeliti admin ulogu",updateDoc(doc(member,"userIndex","member@example.test"),{role:"admin"}));
-  await deny("Admin DVD-a ne može sam dodavati korisničke uloge",setDoc(doc(admin,"orgs","dvd-a","members","new@example.test"),{active:true,role:"admin"}));
+  await deny("Admin DVD-a ne može dodati nepotpuno članstvo bez indeksa",setDoc(doc(admin,"orgs","dvd-a","members","new@example.test"),{active:true,role:"admin"}));
   await deny("Član ne može pregledati popis svih DVD-ova",getDocs(collection(member,"orgs")));
   await ok("Član čita članove svojeg DVD-a",getDoc(doc(member,"orgs","dvd-a","clanovi","c1")));
   await ok("Član uređuje obične podatke svojeg DVD-a",updateDoc(doc(member,"orgs","dvd-a","clanovi","c1"),{ime:"Test izmjena"}));

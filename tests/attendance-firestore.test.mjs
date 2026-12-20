@@ -1,3 +1,5 @@
+import {KEYS} from "../src/pages/permissionsUtils.js";
+const testGrants=Object.fromEntries(KEYS.map(key=>[key,3]));
 // Tests use only the demo emulator and never access real FireTrack data.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -20,7 +22,7 @@ try{
     await setDoc(doc(db,"orgs",org),{name:"Test DVD",status:"active"});
     for(const email of ["a@example.test","b@example.test"]){
       await setDoc(doc(db,"userIndex",email),{email,orgId:org,role:"member",active:true});
-      await setDoc(doc(db,"orgs",org,"members",email),{email,role:"member",active:true});
+      await setDoc(doc(db,"orgs",org,"members",email),{email,role:"member",active:true,permissions:testGrants});
     }
     await setDoc(ref(db),{...event,createdAt:serverTimestamp()});
   });

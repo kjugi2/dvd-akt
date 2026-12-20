@@ -1,3 +1,5 @@
+import {KEYS} from "../src/pages/permissionsUtils.js";
+const testGrants=Object.fromEntries(KEYS.map(key=>[key,3]));
 // Isključivo Firestore Emulator – nema uvoza produkcijskog Firebase projekta.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -21,7 +23,7 @@ try{
     await setDoc(doc(db,"orgs",org),{name:"Test DVD",status:"active"});
     for(const [email,role] of [["a@example.test","admin"],["b@example.test","member"]]){
       await setDoc(doc(db,"userIndex",email),{email,orgId:org,role,active:true});
-      await setDoc(doc(db,"orgs",org,"members",email),{email,role,active:true});
+      await setDoc(doc(db,"orgs",org,"members",email),{email,role,active:true,permissions:testGrants});
     }
     await setDoc(doc(col(db,"clanovi"),"c1"),{ime:"Ana",prezime:"Test",createdAt:serverTimestamp()});
     await setDoc(doc(col(db,"vozila"),"v1"),{tip:"Navalno vozilo",model:"MAN",registracija:"KR TEST",createdAt:serverTimestamp()});

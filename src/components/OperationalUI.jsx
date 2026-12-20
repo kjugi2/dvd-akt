@@ -2,6 +2,7 @@ import {useEffect,useMemo,useRef,useState} from "react";
 import {Link,useSearchParams} from "react-router-dom";
 import useBookData from "../hooks/useBookData";
 import {useActiveOrg} from "../hooks/useActiveOrg";
+import {mayEdit,mayView} from "../pages/permissionsUtils";
 import {saveOperationalFault,saveVehicleTrip} from "../services/evidencije";
 import {ActionLink,Panel,Metric,Tone,Empty,Notice,Table} from "./InsightUI";
 import EventDateTimePicker from "./EventDateTimePicker";
@@ -58,7 +59,7 @@ export function OperationalOverview({orgId,data,ready}){
   </section>;
 }
 export function OperationalSection({orgId,scope,linkedId=""}){
-  const {user}=useActiveOrg();
+  const session=useActiveOrg(),{user}=session;
   const names=scope==="vehicles"?VEHICLES:EQUIPMENT;
   const {data,ready,error}=useBookData(orgId,names);
   return <OperationsPanel key={orgId+scope} orgId={orgId} uid={user?.uid} scope={scope} linkedId={linkedId} data={data} ready={ready} loadError={error}/>;
@@ -66,6 +67,8 @@ export function OperationalSection({orgId,scope,linkedId=""}){
 function OperationsPanel({orgId,uid,scope,linkedId,data,ready,loadError}){
   const [params,setParams]=useSearchParams();
   const [modal,setModal]=useState(null),[showHistory,setShowHistory]=useState(false),[search,setSearch]=useState(""),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[formError,setFormError]=useState("");
+  const session=useActiveOrg();
+  const canTarget=t=>t&&(mayEdit(session,t.module)||(t.module!=="vozila"&&mayView(session,t.module)&&mayEdit(session,"kontrolnaKnjiga")));
   const busyRef=useRef(false);
   const vehicles=data.vozila||[],members=data.clanovi||[];
   const groups=useMemo(()=>equipmentGroups(data.inventar,data.skladiste,data.kontrolnaKnjiga),[data.inventar,data.skladiste,data.kontrolnaKnjiga]);
@@ -82,8 +85,8 @@ function OperationsPanel({orgId,uid,scope,linkedId,data,ready,loadError}){
   const linkedEvent=params.get("dogadaj")||"",linkedMember=params.get("clan")||"";
   const faultHistory=scope==="vehicles"?selectedVehicles.flatMap(row=>faultsFor(row).map(fault=>({module:"vozila",row,fault,label:vehicleName(row)}))):selectedGroups.flatMap(g=>g.faults.map(t=>({...t,label:groupLabel(g)})));
   const tripHistory=selectedVehicles.flatMap(row=>tripsFor(row).map(trip=>({module:"vozila",row,trip,label:vehicleName(row)})));
-  const canWrite=ready&&!!uid&&!busy;
-  function open(kind,target=null,choiceList=null){setMessage("");setFormError("");setModal({kind,target,choiceList});}
+  const canWrite=ready&&!!uid&&!busy&&(scope==="vehicles"?mayEdit(session,"vozila"):["inventar","skladiste","kontrolnaKnjiga"].some(module=>canTarget({module})));
+  function open(kind,target=null,choiceList=null){if(!canWrite||target&&!canTarget(target))return;const allowed=choiceList?.filter(canTarget);if(allowed&&!allowed.length)return;setMessage("");setFormError("");setModal({kind,target,choiceList:allowed});}
   useEffect(()=>{
     const kind=params.get("operativa");
     if(!ready||!uid||!kind||busyRef.current)return;
@@ -99,7 +102,7 @@ function OperationsPanel({orgId,uid,scope,linkedId,data,ready,loadError}){
     const next=new URLSearchParams(params);next.delete("operativa");next.delete("izvor");next.delete("stavka");setParams(next,{replace:true});
   },[ready,uid,params,scope,linkedId]); // once per explicit navigation
   async function save(form,target){
-    if(busyRef.current||!uid||!ready||!target)return;
+    if(busyRef.current||!uid||!ready||!canTarget(target))return;
     busyRef.current=true;setBusy(true);setFormError("");
     try{
       if(modal.kind.startsWith("trip"))await saveVehicleTrip(orgId,uid,target.row.id,form,modal.kind==="tripEnd");
@@ -115,7 +118,7 @@ function OperationsPanel({orgId,uid,scope,linkedId,data,ready,loadError}){
     <Panel title={scope==="vehicles"?"Izlasci vozila i kvarovi":"Kvarovi i održavanje opreme"} subtitle={scope==="vehicles"?"Trenutno operativno stanje i povijest vozila":"Prijava neispravnosti i vraćanje opreme u uporabu"} action={<div className="fi-actions">{scope==="vehicles"&&<button type="button" className="fi-primary" disabled={!canWrite||!availableTrips.length} onClick={()=>open("tripStart",null,availableTrips)}>+ Izlazak vozila</button>}<button type="button" className={scope==="vehicles"?"fi-quiet":"fi-primary"} disabled={!canWrite||!availableFault.length} onClick={()=>open("faultStart",null,availableFault)}>+ Prijavi kvar</button><button type="button" className="fi-quiet" onClick={()=>setShowHistory(x=>!x)} aria-expanded={showHistory}>{showHistory?"Sakrij povijest":"Povijest"}</button></div>}>
       {loadError?<Notice error>{loadError}</Notice>:!ready?<Empty>Učitavanje operativnog stanja…</Empty>:!faults.length&&!trips.length?<Empty>Nema aktivnih izlazaka ili kvarova u ovom prikazu.</Empty>:<div className="fi-list">
         {trips.map(t=><div className="fi-list-row op-row" key={targetKey(t)}><div className="fi-row-main"><strong>{sourceLabel(t)}</strong><small>{t.trip.clanNaziv} · {t.trip.svrha} · {formatLocalDateTime(t.trip.izlazak)}</small></div><Tone code="blue">Na terenu</Tone><button type="button" className="fi-quiet" disabled={!canWrite} onClick={()=>open("tripEnd",t,[t])}>Evidentiraj povratak</button></div>)}
-        {faults.map(t=><div className="fi-list-row op-row" key={t.key}><div className="fi-row-main"><strong>{t.label}</strong><small>{t.fault?.opis||"Zatečeno stanje: "+operationFaultLabel(t.row,t.module)}{t.fault?.datum?" · "+formatCalendarDate(t.fault.datum):""}</small></div><Tone code="expired">{t.fault?.stanje||operationFaultLabel(t.row,t.module)}</Tone><button type="button" className="fi-quiet" disabled={!canWrite} onClick={()=>open("faultEnd",t,[t])}>Evidentiraj popravak</button></div>)}
+        {faults.map(t=><div className="fi-list-row op-row" key={t.key}><div className="fi-row-main"><strong>{t.label}</strong><small>{t.fault?.opis||"Zatečeno stanje: "+operationFaultLabel(t.row,t.module)}{t.fault?.datum?" · "+formatCalendarDate(t.fault.datum):""}</small></div><Tone code="expired">{t.fault?.stanje||operationFaultLabel(t.row,t.module)}</Tone><button type="button" className="fi-quiet" disabled={!canWrite||!canTarget(t)} onClick={()=>open("faultEnd",t,[t])}>Evidentiraj popravak</button></div>)}
       </div>}
       {message&&<Notice error>{message}</Notice>}
       {showHistory&&ready&&<div className="op-history">{(linkedMember||linkedEvent)&&<div className="bk-link-filter">Povijest filtrirana prema {linkedMember?"članu":"događaju"}. <button type="button" className="fi-quiet" onClick={()=>{const next=new URLSearchParams(params);next.delete("clan");next.delete("dogadaj");setParams(next,{replace:true});}}>Prikaži sve</button></div>}<div className="bk-filters"><Field label="Pretraži povijest"><input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Naziv, član, opis…"/></Field></div>{scope==="vehicles"&&<><h4>Povijest izlazaka</h4><Table columns={tripColumns} rows={tripHistory.filter(listMatches).sort((a,b)=>b.trip.izlazak.localeCompare(a.trip.izlazak)).map(t=>({...t,id:targetKey(t)+":"+t.trip.id}))} empty="Nema evidentiranih izlazaka."/></>}<h4>Povijest kvarova i popravaka</h4><Table columns={faultColumns} rows={faultHistory.filter(listMatches).sort((a,b)=>(b.fault.datum||"").localeCompare(a.fault.datum||"")).map(t=>({...t,id:targetKey(t)+":"+t.fault.id}))} empty="Nema evidentiranih kvarova."/></div>}

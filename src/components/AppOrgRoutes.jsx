@@ -17,100 +17,23 @@ import IzvjestajiSjednica from "../pages/IzvjestajiSjednica";
 // 🔥 NOVO
 import PregledOpremeAtesti from "../pages/PregledOpremeAtesti";
 
-export default function AppOrgRoutes({
-  clanovi,
-  setClanovi,
-  vozila,
-  setVozila,
-  oprema,
-  dogadaji,
-  setDogadaji,
-  skladiste,
-  setSkladiste,
-  zaduzenja,
-  setZaduzenja,
-}) {
-  return (
-    <Routes>
-      <Route
-        path="/"
-        element={
-          <Pocetna
-            clanovi={clanovi}
-            vozila={vozila}
-            oprema={oprema}
-            dogadaji={dogadaji}
-          />
-        }
-      />
+import useActiveOrg from "../hooks/useActiveOrg";
+import {MODULES,mayView,mayEdit} from "../pages/permissionsUtils";
+import {PermissionPage,LimitedHome} from "./PermissionViews";
+import Korisnici from "../pages/Korisnici";
 
-      <Route
-        path="/dogadaji"
-        element={
-          <Dogadaji
-            dogadaji={dogadaji}
-            setDogadaji={setDogadaji}
-            clanovi={clanovi}
-            vozila={vozila}
-            oprema={oprema}
-          />
-        }
-      />
-
-      <Route path="/dogadaji-oprema" element={<DogadajiOprema />} />
-
-      <Route
-        path="/dogadaji-aktivnosti"
-        element={
-          <DogadajiPopisAktivnosti
-            dogadaji={dogadaji}
-            setDogadaji={setDogadaji}
-          />
-        }
-      />
-
-      <Route path="/statistika" element={<Statistika />} />
-      <Route path="/clanovi" element={<Clanovi />} />
-      <Route path="/vozila" element={<Vozila />} />
-
-      <Route
-        path="/knjiga-zaduzenja"
-        element={
-          <KnjigaZaduzenja
-            clanovi={clanovi}
-            skladiste={skladiste}
-            setSkladiste={setSkladiste}
-            zaduzenja={zaduzenja}
-            setZaduzenja={setZaduzenja}
-          />
-        }
-      />
-
-      <Route
-        path="/masovno-zaduzivanje"
-        element={
-          <MasovnoZaduzenje
-            clanovi={clanovi}
-            skladiste={skladiste}
-            zaduzenja={zaduzenja}
-            setZaduzenja={setZaduzenja}
-          />
-        }
-      />
-
-      <Route
-        path="/kontrolna-knjiga"
-        element={<KontrolnaKnjiga clanovi={clanovi} />}
-      />
-
-      <Route path="/inventura" element={<Inventura vozila={vozila} clanovi={clanovi} />} />
-
-      {/* 🔥 NOVA STRANICA */}
-      <Route path="/atesti" element={<PregledOpremeAtesti />} />
-
-      <Route path="/izvjestaji-sjednica" element={<IzvjestajiSjednica />} />
-
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
-  );
+export default function AppOrgRoutes(props) {
+  const session=useActiveOrg(),{orgId,role}=session;
+  const elements={
+    dogadaji:<Dogadaji {...props}/>,oprema:<DogadajiOprema/>,aktivnosti:<DogadajiPopisAktivnosti {...props}/>,
+    statistika:<Statistika/>,clanovi:<Clanovi/>,vozila:<Vozila/>,zaduzenja:<KnjigaZaduzenja {...props}/>,
+    kontrolnaKnjiga:<KontrolnaKnjiga {...props}/>,inventar:<Inventura {...props}/>,atesti:<PregledOpremeAtesti/>,izvjestajiSjednica:<IzvjestajiSjednica/>,
+  };
+  return <Routes>
+    <Route path="/" element={role==="admin"?<Pocetna {...props}/>:<LimitedHome/>}/>
+    {MODULES.map(([key,,path])=><Route key={key} path={path} element={<PermissionPage module={key}>{elements[key]}</PermissionPage>}/>)}
+    <Route path="/masovno-zaduzivanje" element={mayEdit(session,"zaduzenja")?<PermissionPage module="zaduzenja"><MasovnoZaduzenje {...props}/></PermissionPage>:<Navigate to={`/app/${orgId}/knjiga-zaduzenja`} replace/>}/>
+    <Route path="/korisnici" element={role==="admin"?<Korisnici/>:<Navigate to={`/app/${orgId}`} replace/>}/>
+    <Route path="*" element={<Navigate to={`/app/${orgId}`} replace/>}/>
+  </Routes>;
 }

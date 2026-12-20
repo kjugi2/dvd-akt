@@ -13,7 +13,7 @@ export async function freshRows(orgId,name){
   const snap=await getDocsFromServer(collection(db,"orgs",orgId,name));
   return snap.docs.map(d=>({...d.data(),id:d.id}));
 }
-export function RowActions({edit,remove,disabled,protectedItem}){
-  return <div className="fi-actions cat-row-actions"><button type="button" className="fi-quiet" onClick={edit} disabled={disabled}>Uredi</button><button type="button" className="fi-danger" onClick={remove} disabled={disabled||protectedItem} title={protectedItem?"Stavka se koristi u događajima i ne može se obrisati.":undefined}>Obriši</button></div>;
+export function RowActions({edit,remove,disabled,protectedItem,canEdit=true,canDelete=true}){
+  return <div className="fi-actions cat-row-actions">{canEdit&&<button type="button" className="fi-quiet" onClick={edit} disabled={disabled}>Uredi</button>}{canDelete&&<button type="button" className="fi-danger" onClick={remove} disabled={disabled||protectedItem} title={protectedItem?"Stavka se koristi u događajima i ne može se obrisati.":undefined}>Obriši</button>}</div>;
 }
 export function LoadState({ready,error}){return error?<Notice error>{error} Osvježi stranicu za ponovni pokušaj.</Notice>:!ready?<Notice>Učitavanje podataka iz baze…</Notice>:null;}

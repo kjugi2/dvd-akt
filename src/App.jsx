@@ -18,14 +18,16 @@ import AppOrgRoutes from "./components/AppOrgRoutes";
 import "react-datepicker/dist/react-datepicker.css";
 import "./App.css";
 
-import { useActiveOrg } from "./hooks/useActiveOrg";
+import { useActiveOrg, ActiveOrgProvider } from "./hooks/useActiveOrg";
 
 /* Pages */
 import Prijava from "./pages/Prijava";
 import Registracija from "./pages/Registracija";
 
 /* Firestore API */
-import { ClanoviAPI, VozilaAPI, DogadajiAPI } from "./services/db";
+import { collection, onSnapshot } from "firebase/firestore";
+import { db } from "./lib/firebase";
+import { mayView } from "./pages/permissionsUtils";
 
 /* ========== APP LAYOUT (za org dio) ========== */
 function AppLayout({
@@ -42,62 +44,21 @@ function AppLayout({
   zaduzenja,
   setZaduzenja,
 }) {
-  const { loading, orgId, role } = useActiveOrg();
-
-  // Očisti stare podatke kad nema orgId ili si superadmin
-  useEffect(() => {
-    if (loading) return;
-
-    const clearAll = () => {
-      setClanovi([]);
-      setVozila([]);
-      setOprema([]);
-      setDogadaji([]);
-      setSkladiste([]);
-      setZaduzenja([]);
-    };
-
-    if (!orgId || role === "superadmin") {
-      clearAll();
-      return;
-    }
-
-    // promjena orga -> reset prije sub
-    clearAll();
-  }, [
-    loading,
-    orgId,
-    role,
-    setClanovi,
-    setVozila,
-    setOprema,
-    setDogadaji,
-    setSkladiste,
-    setZaduzenja,
-  ]);
-
-  // Subscribe PO DVD-u (trenutno samo ova 3)
-  useEffect(() => {
-    if (loading) return;
-    if (!orgId) return;
-    if (role === "superadmin") return;
-
-    let unsubClanovi = null;
-    let unsubVozila = null;
-    let unsubDogadaji = null;
-
-    (async () => {
-      unsubClanovi = await ClanoviAPI.subscribe(orgId, (list) => setClanovi(list));
-      unsubVozila = await VozilaAPI.subscribe(orgId, (list) => setVozila(list));
-      unsubDogadaji = await DogadajiAPI.subscribe(orgId, (list) => setDogadaji(list));
-    })();
-
-    return () => {
-      if (typeof unsubClanovi === "function") unsubClanovi();
-      if (typeof unsubVozila === "function") unsubVozila();
-      if (typeof unsubDogadaji === "function") unsubDogadaji();
-    };
-  }, [loading, orgId, role, setClanovi, setVozila, setDogadaji]);
+  const session = useActiveOrg();
+  const { loading, orgId, role, user, permissions } = session;
+  const grantKey=JSON.stringify(permissions);
+  const scope=orgId+":"+role+":"+user?.uid+":"+grantKey;
+  const [dataScope,setDataScope]=useState("");
+  useEffect(()=>{
+    setClanovi([]);setVozila([]);setDogadaji([]);setOprema([]);setSkladiste([]);setZaduzenja([]);setDataScope(scope);
+    if(loading||!orgId||role==="superadmin")return;
+    let live=true;
+    const stops=[["clanovi",setClanovi],["vozila",setVozila],["dogadaji",setDogadaji]].filter(([name])=>mayView(session,name)).map(([name,set])=>
+      onSnapshot(collection(db,"orgs",orgId,name),{includeMetadataChanges:true},snap=>{
+        if(live&&!snap.metadata.fromCache)set(snap.docs.map(d=>({...d.data(),id:d.id})));
+      },()=>{if(live)set([]);}));
+    return()=>{live=false;stops.forEach(stop=>stop());};
+  },[loading,orgId,role,user?.uid,grantKey]);
 
   return (
     <div className="app-container">
@@ -121,18 +82,18 @@ function AppLayout({
               path="/app/:orgId/*"
               element={
                 <OrgGate>
-                  <AppOrgRoutes
-                    clanovi={clanovi}
+                  <AppOrgRoutes key={orgId+":"+role+":"+grantKey}
+                    clanovi={dataScope===scope?clanovi:[]}
                     setClanovi={setClanovi}
-                    vozila={vozila}
+                    vozila={dataScope===scope?vozila:[]}
                     setVozila={setVozila}
-                    oprema={oprema}
+                    oprema={dataScope===scope?oprema:[]}
                     setOprema={setOprema}
-                    dogadaji={dogadaji}
+                    dogadaji={dataScope===scope?dogadaji:[]}
                     setDogadaji={setDogadaji}
-                    skladiste={skladiste}
+                    skladiste={dataScope===scope?skladiste:[]}
                     setSkladiste={setSkladiste}
-                    zaduzenja={zaduzenja}
+                    zaduzenja={dataScope===scope?zaduzenja:[]}
                     setZaduzenja={setZaduzenja}
                   />
                 </OrgGate>
@@ -152,6 +113,8 @@ function AppLayout({
             <Route path="/kontrolna-knjiga" element={<OrgRedirect to="/kontrolna-knjiga" />} />
             <Route path="/inventura" element={<OrgRedirect to="/inventura" />} />
             <Route path="/izvjestaji-sjednica" element={<OrgRedirect to="/izvjestaji-sjednica" />} />
+            <Route path="/korisnici" element={<OrgRedirect to="/korisnici" />} />
+            <Route path="/atesti" element={<OrgRedirect to="/atesti" />} />
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
@@ -164,7 +127,7 @@ function AppLayout({
 }
 
 /* ========== ROOT ROUTER ========== */
-export default function App() {
+function AppRouter() {
   const [clanovi, setClanovi] = useState([]);
   const [vozila, setVozila] = useState([]);
   const [oprema, setOprema] = useState([]);
@@ -225,3 +188,4 @@ export default function App() {
     </Routes>
   );
 }
+export default function App(){return <ActiveOrgProvider><AppRouter/></ActiveOrgProvider>;}
