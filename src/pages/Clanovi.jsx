@@ -160,6 +160,63 @@ function MedicalBadge({ value, today }) {
   return <span className={`cm-status cm-status-${status.code}`}><i className={`cm-lamp cm-lamp-${status.code}`} aria-hidden="true" />{status.label}</span>;
 }
 
+function ProfileField({label,children,wide=false}){
+  return <div className={"cm-profile-field"+(wide?" cm-profile-wide":"")}><dt>{label}</dt><dd>{children||"—"}</dd></div>;
+}
+
+function MemberProfile({member,close,today}){
+  const dialog=useRef(null);
+  const title=[member.ime,member.prezime].filter(Boolean).join(" ")||"Član";
+  const duties=normalizeSpecialties(member.duznosti),specialties=normalizeSpecialties(member.specijalnosti);
+  const initials=[member.ime,member.prezime].map(n=>String(n||"").trim().charAt(0)).join("").toLocaleUpperCase("hr")||"Č";
+  useEffect(()=>{
+    const el=dialog.current,previous=document.activeElement;
+    if(!el)return;
+    el.showModal();
+    el.querySelector("button")?.focus();
+    return()=>{if(el.open)el.close();if(previous?.isConnected)previous.focus();};
+  },[]);
+  return <dialog ref={dialog} className="cm-modal cm-profile" aria-labelledby="cm-profile-title" onCancel={e=>{e.preventDefault();close();}} onClick={e=>{if(e.target===e.currentTarget)close();}}>
+    <div className="cm-profile-shell">
+      <header className="cm-modal-header cm-profile-header">
+        <div className="cm-profile-identity"><span className="cm-avatar" aria-hidden="true">{initials}</span><div><h3 id="cm-profile-title">{title}</h3><span className="cm-role">{member.uloga||"Vrsta članstva nije upisana"}</span></div></div>
+        <button type="button" className="cm-quiet cm-close" aria-label="Zatvori pregled" onClick={close}>×</button>
+      </header>
+      <div className="cm-modal-body cm-profile-body">
+        <section className="cm-form-section">
+          <h4>Članstvo i dužnosti</h4>
+          <dl className="cm-profile-grid">
+            <ProfileField label="Vrsta članstva">{member.uloga}</ProfileField>
+            <ProfileField label="Čin">{member.cin}</ProfileField>
+            <ProfileField label="Dužnosti" wide>{duties.length?<div className="cm-specialties">{duties.map(d=><span key={d} className="cm-duty">{d}</span>)}</div>:"—"}</ProfileField>
+            <ProfileField label="Specijalnosti" wide>{specialties.length?<div className="cm-specialties">{specialties.map(d=><span key={d} className="cm-chip">{d}</span>)}</div>:"—"}</ProfileField>
+          </dl>
+        </section>
+        <section className="cm-form-section">
+          <h4>Osobni i kontakt podaci</h4>
+          <dl className="cm-profile-grid">
+            <ProfileField label="Ime">{member.ime}</ProfileField>
+            <ProfileField label="Prezime">{member.prezime}</ProfileField>
+            <ProfileField label="Datum rođenja">{formatMemberDate(member.datumRodenja)}</ProfileField>
+            <ProfileField label="Ime roditelja">{member.imeRoditelja}</ProfileField>
+            <ProfileField label="OIB">{member.oib}</ProfileField>
+            <ProfileField label="Telefon">{member.telefon}</ProfileField>
+            <ProfileField label="E-mail" wide>{member.email}</ProfileField>
+          </dl>
+        </section>
+        <section className="cm-form-section">
+          <div className="cm-profile-section-title"><h4>Liječnički pregled</h4><MedicalBadge value={member.lijecnicki} today={today}/></div>
+          <dl className="cm-profile-grid">
+            <ProfileField label="Obavljen pregled">{formatMemberDate(member.lijecnickiDatum)}</ProfileField>
+            <ProfileField label="Vrijedi do">{formatMemberDate(member.lijecnicki)}</ProfileField>
+          </dl>
+        </section>
+      </div>
+      <footer className="cm-modal-footer"><button type="button" className="cm-quiet" onClick={close}>Zatvori</button></footer>
+    </div>
+  </dialog>;
+}
+
 function MemberList({ orgId }) {
   const [params,setParams]=useSearchParams();
   const linkedMember=params.get("clan")||"";
@@ -170,6 +227,8 @@ function MemberList({ orgId }) {
   const [page, setPage] = useState(1);
   const [showDetails,setShowDetails]=useState(false);
   const [editor, setEditor] = useState(null);
+  const [profileId,setProfileId]=useState("");
+  const profile=members.find(m=>m.id===profileId);
   const [showImport,setShowImport]=useState(false);
   const [importNotice,setImportNotice]=useState("");
   const closeImport=useMemo(()=>()=>setShowImport(false),[]);
@@ -277,8 +336,8 @@ function MemberList({ orgId }) {
                   {visible.map((member) => {
                     const specialties = normalizeSpecialties(member.specijalnosti);
                     return <tr key={member.id}>
-                      <td data-label="Ime" className="cm-name">{valueOrDash(member.ime)}</td>
-                      <td data-label="Prezime" className="cm-name">{valueOrDash(member.prezime)}</td>
+                      <td data-label="Ime" className="cm-name"><button type="button" className="cm-name-link" onClick={()=>setProfileId(member.id)} aria-label={`Pregled člana ${member.ime||""} ${member.prezime||""}`}>{valueOrDash(member.ime)}</button></td>
+                      <td data-label="Prezime" className="cm-name"><button type="button" className="cm-name-link" onClick={()=>setProfileId(member.id)} aria-label={`Pregled člana ${member.ime||""} ${member.prezime||""}`}>{valueOrDash(member.prezime)}</button></td>
                       <td data-label="Članstvo / dužnosti" className="cm-role-cell"><div className="cm-role-stack">{member.uloga ? <span className="cm-role">{member.uloga}</span> : "—"}{normalizeSpecialties(member.duznosti).map(d=><span className="cm-duty" key={d}>{d}</span>)}</div></td>
                       <td data-label="Datum rođenja" className="cm-nowrap">{formatMemberDate(member.datumRodenja)}</td>
                       <td data-label="OIB" className="cm-nowrap">{valueOrDash(member.oib)}</td>
@@ -312,6 +371,7 @@ function MemberList({ orgId }) {
           </>}
       </section>
       {showImport&&<MemberImport orgId={orgId} members={members} onClose={closeImport} onSuccess={(added,skipped,medical)=>{setShowImport(false);clearFilters();setImportNotice((medical?"Ažurirano liječničkih pregleda: ":"Dodano članova: ")+added+". Preskočeno: "+skipped+".");}}/>}
+      {profile&&<MemberProfile key={profile.id} member={profile} today={today} close={()=>setProfileId("")}/>}
       {editor && <MemberEditor member={editor.member} members={members} onClose={closeEditor} onSave={save} />}
     </div>
   );
