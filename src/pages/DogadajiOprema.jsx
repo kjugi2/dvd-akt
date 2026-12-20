@@ -1,236 +1,44 @@
-// src/pages/DogadajiOprema.jsx
-import { useEffect, useState } from "react";
-import { OpremaAPI } from "../services/db";
-import { useActiveOrg } from "../hooks/useActiveOrg";
+import {useState} from "react";
+import {OpremaAPI} from "../services/db";
+import useBookData from "../hooks/useBookData";
+import {InsightHeader,Metric,Panel,Notice,Table,Tone} from "../components/InsightUI";
+import {BookModal,Field} from "../components/BookUI";
+import {CatalogPage,RowActions,LoadState,freshRows} from "../components/CatalogUI";
+import {catalogKey,cleanName,matches,nameSort,references} from "./catalogUtils";
 
-// isto normaliziraj i u komponenti (drži u sync s API helperom)
-const normalizeName = (s) =>
-  (s || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, " ");
-
-export default function DogadajiOprema() {
-  const { orgId, loading, role, error } = useActiveOrg();
-
-  const [oprema, setOprema] = useState([]);
-  const [novoIme, setNovoIme] = useState("");
-
-  // stanje uređivanja
-  const [editId, setEditId] = useState(null);
-  const [editNaziv, setEditNaziv] = useState("");
-
-  // realtime subscribe (org-aware)
-  useEffect(() => {
-    if (loading) return;
-    if (!orgId) return;
-
-    let unsub;
-    (async () => {
-      unsub = await OpremaAPI.subscribe(orgId, setOprema);
-    })();
-
-    return () => unsub && unsub();
-  }, [loading, orgId]);
-
-  const postojiDuplikat = (name, ignoreId = null) => {
-    const key = normalizeName(name);
-    return oprema.some(
-      (it) => normalizeName(it.naziv) === key && it.id !== ignoreId
-    );
-  };
-
-  const dodaj = async () => {
-    const val = (novoIme || "").trim();
-    if (!val) return;
-
-    if (!orgId) {
-      alert("Nema orgId (odaberi DVD / prijavi se).");
-      return;
-    }
-
-    // lokalna provjera
-    if (postojiDuplikat(val)) {
-      alert("Ta oprema već postoji.");
-      return;
-    }
-
-    // backend provjera + kreiraj-ili-vrati
-    try {
-      await OpremaAPI.createIfNotExists(orgId, val);
-      setNovoIme("");
-    } catch (err) {
-      console.error(err);
-      alert("Ne mogu dodati opremu.");
-    }
-  };
-
-  const obrisi = async (id) => {
-    if (!orgId) {
-      alert("Nema orgId (odaberi DVD / prijavi se).");
-      return;
-    }
-    if (!window.confirm("Obrisati ovu opremu?")) return;
-
-    try {
-      await OpremaAPI.remove(orgId, id);
-      if (editId === id) {
-        setEditId(null);
-        setEditNaziv("");
-      }
-    } catch (err) {
-      console.error(err);
-      alert("Ne mogu obrisati opremu.");
-    }
-  };
-
-  const startEdit = (it) => {
-    setEditId(it.id);
-    setEditNaziv(it.naziv || "");
-  };
-
-  const odustaniEdit = () => {
-    setEditId(null);
-    setEditNaziv("");
-  };
-
-  const spremiEdit = async () => {
-    const val = (editNaziv || "").trim();
-    if (!editId || !val) return;
-
-    if (!orgId) {
-      alert("Nema orgId (odaberi DVD / prijavi se).");
-      return;
-    }
-
-    // spriječi preimenovanje u već postojeće ime (case-insensitive)
-    if (postojiDuplikat(val, editId)) {
-      alert("Već postoji oprema s tim imenom.");
-      return;
-    }
-
-    try {
-      await OpremaAPI.updateName(orgId, editId, val);
-      setEditId(null);
-      setEditNaziv("");
-    } catch (err) {
-      console.error(err);
-      alert("Ne mogu spremiti promjenu.");
-    }
-  };
-
-  const onInputKeyDown = (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      dodaj();
-    }
-  };
-
-  const onEditKeyDown = (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      spremiEdit();
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      odustaniEdit();
-    }
-  };
-
-  // UI stanja
-  if (loading) return <div>Učitavam…</div>;
-  if (error) return <div style={{ color: "#900" }}>Greška: {error}</div>;
-
-  // superadmin nema orgId dok ne odabere org (po tvom hooku)
-  if (!orgId) {
-    return (
-      <div className="oprema-wrap">
-        <h2>Događaji – oprema</h2>
-        <p style={{ color: "#900" }}>
-          Nema orgId (nije odabran DVD / URL nije /app/:orgId/...).
-        </p>
-        {role === "superadmin" && (
-          <p>Ulogiran si kao superadmin — prvo odaberi/otvori neki DVD.</p>
-        )}
-      </div>
-    );
+export default function DogadajiOprema(){return <CatalogPage Page={Equipment}/>;}
+function Equipment({orgId}){
+  const {data,ready,error}=useBookData(orgId,["oprema","dogadaji"]);
+  const [query,setQuery]=useState(""),[filter,setFilter]=useState(""),[modal,setModal]=useState(null),[name,setName]=useState(""),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[formError,setFormError]=useState("");
+  const refs=references(data.dogadaji).equipment;
+  const rows=data.oprema.slice().sort(nameSort).map(a=>({...a,usage:refs.get(a.id)||0}));
+  const used=rows.filter(a=>a.usage>0).length;
+  const visible=rows.filter(a=>matches(query,a.naziv)&&(!filter||(filter==="used"?a.usage>0:a.usage===0)));
+  const open=(row={})=>{setName(row.naziv||"");setFormError("");setMessage("");setModal(row);};
+  async function save(e){
+    e.preventDefault();if(busy||!ready||!modal)return;
+    const value=cleanName(name);if(!value)return;
+    setBusy(true);setFormError("");
+    try{
+      const latest=await freshRows(orgId,"oprema");
+      if(latest.some(a=>a.id!==modal.id&&catalogKey(a.naziv)===catalogKey(value)))throw new Error("Oprema s tim nazivom već postoji.");
+      if(modal.id)await OpremaAPI.updateName(orgId,modal.id,value);else await OpremaAPI.createIfNotExists(orgId,value);
+      setModal(null);
+    }catch(e){setFormError(e.message||"Spremanje nije uspjelo.");}finally{setBusy(false);}
   }
-
-  return (
-    <div className="oprema-wrap">
-      <h2>Događaji – oprema</h2>
-
-      <div className="oprema-form">
-        <input
-          type="text"
-          placeholder="Naziv nove opreme"
-          value={novoIme}
-          onChange={(e) => setNovoIme(e.target.value)}
-          onKeyDown={onInputKeyDown}
-        />
-        <button onClick={dodaj}>Dodaj</button>
-      </div>
-
-      {oprema.length === 0 ? (
-        <p>Nema opreme na popisu.</p>
-      ) : (
-        <table className="oprema-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Naziv</th>
-              <th style={{ width: 180 }}>Akcije</th>
-            </tr>
-          </thead>
-          <tbody>
-            {oprema.map((it, i) => {
-              const isEditing = editId === it.id;
-              return (
-                <tr key={it.id}>
-                  <td>{i + 1}</td>
-                  <td
-                    onDoubleClick={() => startEdit(it)}
-                    title="Dvoklik za uređivanje"
-                  >
-                    {isEditing ? (
-                      <input
-                        autoFocus
-                        type="text"
-                        value={editNaziv}
-                        onChange={(e) => setEditNaziv(e.target.value)}
-                        onKeyDown={onEditKeyDown}
-                        style={{ width: "100%", padding: "6px 8px" }}
-                      />
-                    ) : (
-                      it.naziv
-                    )}
-                  </td>
-                  <td>
-                    {isEditing ? (
-                      <div className="actions" style={{ display: "flex", gap: 8 }}>
-                        <button onClick={spremiEdit}>Spremi</button>
-                        <button className="btn-secondary" onClick={odustaniEdit}>
-                          Odustani
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="actions" style={{ display: "flex", gap: 8 }}>
-                        <button className="btn-secondary" onClick={() => startEdit(it)}>
-                          Uredi
-                        </button>
-                        <button className="btn-danger" onClick={() => obrisi(it.id)}>
-                          Obriši
-                        </button>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
-    </div>
-  );
+  async function remove(row){
+    if(busy||!ready)return;setBusy(true);setMessage("");
+    try{
+      if(references(await freshRows(orgId,"dogadaji")).equipment.has(row.id))throw new Error("Oprema je povezana s događajem. Brisanje nije dopušteno.");
+      if(window.confirm('Obrisati opremu „'+row.naziv+'”?'))await OpremaAPI.remove(orgId,row.id);
+    }catch(e){setMessage(e.message||"Brisanje nije uspjelo.");}finally{setBusy(false);}
+  }
+  return <><InsightHeader title="Događaji – oprema" subtitle="Katalog opreme koja se odabire prilikom unosa događaja."><button className="fi-primary" disabled={!ready||busy} onClick={()=>open()}>+ Dodaj opremu</button></InsightHeader>
+  <LoadState ready={ready} error={error}/>{message&&<Notice error>{message}</Notice>}
+  <div className="fi-metrics cat-three"><Metric label="Ukupno opreme" value={ready?rows.length:"—"}/><Metric label="Korišteno u događajima" value={ready?used:"—"} tone="green"/><Metric label="Još nije korišteno" value={ready?rows.length-used:"—"} tone="blue"/></div>
+  <Panel title="Popis opreme" subtitle={ready?visible.length+" od "+rows.length+" stavki":undefined}>
+    <div className="bk-filters"><Field label="Pretraži"><input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Naziv opreme…"/></Field><Field label="Uporaba"><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">Sva oprema</option><option value="used">Korištena</option><option value="unused">Nekorištena</option></select></Field><button className="fi-quiet" onClick={()=>{setQuery("");setFilter("");}}>Očisti filtre</button></div>
+    {ready&&<Table rows={visible} columns={[{key:"naziv",label:"Naziv opreme",render:a=><strong>{a.naziv||"—"}</strong>},{key:"usage",label:"Broj događaja"},{key:"status",label:"Uporaba",render:a=><Tone code={a.usage?"green":"neutral"}>{a.usage?"U evidenciji":"Nekorišteno"}</Tone>},{key:"actions",label:"Akcije",render:a=><RowActions edit={()=>open(a)} remove={()=>remove(a)} disabled={busy} protectedItem={!!a.usage}/>}]} empty="Nema opreme koja odgovara odabranim filtrima."/>}
+  </Panel>
+  {modal&&<BookModal title={modal.id?"Uredi opremu":"Dodaj opremu"} description="Naziv će biti dostupan pri unosu događaja." close={()=>setModal(null)} submit={save} busy={busy} error={formError} disableSave={!cleanName(name)||!ready}><Field label="Naziv opreme" required><input required value={name} onChange={e=>setName(e.target.value)} placeholder="Npr. motorna pila"/></Field></BookModal>}</>;
 }

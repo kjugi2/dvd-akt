@@ -5,6 +5,7 @@ import { doc, getDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import useActiveOrg from "../hooks/useActiveOrg";
 import InventuraIzvjestaji, { printAssetList } from "./InventuraIzvjestaji";
+import "./InventuraUI.css";
 import { INV_PREFIX, observeAssets, observeCounters, saveAsset } from "../services/inventar";
 
 const KATEGORIJE = [

@@ -1,0 +1,24 @@
+/* Shared FireTrack catalog screens; only scoped styles. */
+.ft-catalog .cat-three {grid-template-columns:repeat(3,minmax(0,1fr))}
+.ft-catalog .cat-five {grid-template-columns:repeat(5,minmax(0,1fr))}
+.ft-catalog .cat-row-actions {flex-wrap:nowrap}
+.ft-catalog .fi-table {min-width:610px}
+.ft-catalog .fi-table td {vertical-align:middle}
+.ft-catalog .fi-table .fi-row-main {align-items:start;justify-items:start}
+.ft-catalog .fi-table td strong {font-weight:650}
+.ft-catalog .cat-group-head {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 17px;flex-wrap:wrap}
+.ft-catalog.ft-catalog.ft-catalog button.cat-group-toggle {background:transparent!important;color:var(--fi-ink)!important;border:0!important;text-align:left;justify-content:flex-start;min-width:0;flex:1;padding:5px 0;gap:11px}
+.ft-catalog.ft-catalog.ft-catalog button.cat-group-toggle:hover {background:transparent!important;color:var(--fi-red)!important}
+.ft-catalog button.cat-group-toggle span:last-child {display:grid;gap:4px}
+.ft-catalog button.cat-group-toggle strong {font-size:15px;overflow-wrap:anywhere}
+.ft-catalog button.cat-group-toggle small {font-size:12px;color:var(--fi-muted);font-weight:500}
+.ft-catalog .cat-chevron {font-size:20px;line-height:1;color:#667385}
+.ft-catalog .cat-group .fi-table-wrap {border-top:1px solid var(--fi-line)}
+.ft-catalog .bk-form-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.ft-catalog .bk-form-grid .bk-wide {grid-column:1/-1}
+.ft-catalog .cat-preview {border:1px solid var(--fi-line);border-radius:8px;padding:12px;background:#f8fafc;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ft-catalog .cat-preview>div {display:grid;gap:4px;min-width:0}
+.ft-catalog .cat-preview strong {overflow-wrap:anywhere}
+.ft-catalog .cat-preview small,.ft-catalog .cat-help {font-size:12px;color:var(--fi-muted);line-height:1.5;margin:0}
+@media(max-width:1150px){.ft-catalog .cat-five{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:680px){.ft-catalog :is(.cat-three,.cat-five){grid-template-columns:repeat(2,minmax(0,1fr))}.ft-catalog .bk-form-grid{grid-template-columns:1fr}.ft-catalog .cat-group-head{padding:12px}.ft-catalog .cat-group-head>.fi-actions{width:100%;flex-wrap:wrap}}

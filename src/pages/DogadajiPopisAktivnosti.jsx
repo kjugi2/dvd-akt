@@ -1,747 +1,82 @@
-// src/pages/DogadajiKategorije.jsx
-import { useEffect, useMemo, useState } from "react";
-import { AktivnostiAPI, AktivnostiKategorijeAPI } from "../services/db";
-import { useActiveOrg } from "../hooks/useActiveOrg";
+import {useState} from "react";
+import {collection,doc,serverTimestamp,writeBatch} from "firebase/firestore";
+import {db} from "../lib/firebase";
+import {AktivnostiAPI,AktivnostiKategorijeAPI} from "../services/db";
+import useBookData from "../hooks/useBookData";
+import {InsightHeader,Metric,Panel,Notice,Empty,Table,Tone} from "../components/InsightUI";
+import {BookModal,Field} from "../components/BookUI";
+import {CatalogPage,RowActions,LoadState,freshRows} from "../components/CatalogUI";
+import {activityGroups,catalogKey,cleanName,matches,references,uniqueNames} from "./catalogUtils";
 
-/* ===== helper za normalizaciju ===== */
-const normalizeName = (s) =>
-  (s || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, " ");
-
-/* ===== Modal (isti stil kao u Kontrolnoj knjizi) ===== */
-function Modal({ open, onClose, title, children, maxWidth = 600 }) {
-  if (!open) return null;
-  return (
-    <div
-      onClick={onClose}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(0,0,0,0.45)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: 1000,
-        padding: 16,
-      }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: "100%",
-          maxWidth,
-          background: "#fff",
-          color: "#000",
-          borderRadius: 12,
-          boxShadow: "0 10px 30px rgba(0,0,0,0.3)",
-          overflow: "hidden",
-        }}
-      >
-        <div
-          style={{
-            padding: "14px 18px",
-            borderBottom: "1px solid #eee",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>{title}</h3>
-          <button
-            onClick={onClose}
-            style={{
-              background: "transparent",
-              border: "1px solid #ccc",
-              color: "#000",
-              padding: "6px 10px",
-              borderRadius: 8,
-              cursor: "pointer",
-            }}
-          >
-            ✕
-          </button>
-        </div>
-        <div style={{ padding: 18 }}>{children}</div>
-      </div>
-    </div>
-  );
-}
-
-export default function DogadajiKategorije() {
-  const { orgId, loading, role, error } = useActiveOrg();
-
-  /* ===== SVI STATE-OVI NA VRHU ===== */
-  // kategorije
-  const [kategorije, setKategorije] = useState([]);
-  const [catModalOpen, setCatModalOpen] = useState(false);
-  const [catEdit, setCatEdit] = useState(null);
-  const [catName, setCatName] = useState("");
-
-  // aktivnosti (po kategoriji)
-  const [aktivnostiByCat, setAktivnostiByCat] = useState({}); // {catId: Array}
-  const [expandedCatIds, setExpandedCatIds] = useState([]); // otvorene kategorije
-
-  // modal: aktivnost (single edit ili bulk add)
-  const [actModalOpen, setActModalOpen] = useState(false);
-  const [actEdit, setActEdit] = useState(null);
-  const [actCatId, setActCatId] = useState("");
-
-  // za single edit
-  const [actName, setActName] = useState("");
-
-  // za bulk add
-  const [pendingActs, setPendingActs] = useState([]); // array stringova
-  const [pendingInput, setPendingInput] = useState("");
-
-  /* ===== SUBSCRIBE NA KATEGORIJE + ESC HANDLER ===== */
-  useEffect(() => {
-    if (loading) return;
-    if (!orgId) return;
-
-    let unsubCats = null;
-
-    (async () => {
-      try {
-        unsubCats = await AktivnostiKategorijeAPI.subscribe(orgId, setKategorije);
-      } catch (err) {
-        console.error("Subscribe kategorije error:", err);
-      }
-    })();
-
-    const onEsc = (e) => {
-      if (e.key !== "Escape") return;
-
-      if (catModalOpen) {
-        setCatModalOpen(false);
-        setCatEdit(null);
-        return;
-      }
-
-      if (actModalOpen) {
-        setActModalOpen(false);
-        setActEdit(null);
-        setPendingActs([]);
-        setPendingInput("");
-        return;
-      }
-
-      if (expandedCatIds.length) setExpandedCatIds([]); // skupi sve
-    };
-
-    window.addEventListener("keydown", onEsc);
-
-    return () => {
-      if (typeof unsubCats === "function") unsubCats();
-      window.removeEventListener("keydown", onEsc);
-    };
-  }, [loading, orgId, catModalOpen, actModalOpen, expandedCatIds.length]);
-
-  /* ===== SUBSCRIBE NA AKTIVNOSTI ZA SVAKU OTVORENU KATEGORIJU ===== */
-  useEffect(() => {
-    if (loading) return;
-    if (!orgId) return;
-
-    const unsubs = {};
-
-    (async () => {
-      for (const catId of expandedCatIds) {
-        try {
-          unsubs[catId] = await AktivnostiAPI.subscribe(
-            orgId,
-            (rows) =>
-              setAktivnostiByCat((prev) => ({
-                ...prev,
-                [catId]: rows, // query već filtrira
-              })),
-            [["kategorijaId", "==", catId]]
-          );
-        } catch (err) {
-          console.error(`Subscribe aktivnosti (${catId}) error:`, err);
+export default function DogadajiPopisAktivnosti(){return <CatalogPage Page={Activities}/>;}
+function Activities({orgId}){
+  const {data,ready,error}=useBookData(orgId,["aktivnostiKategorije","aktivnosti","dogadaji"]);
+  const [query,setQuery]=useState(""),[expanded,setExpanded]=useState({}),[modal,setModal]=useState(null),[name,setName]=useState(""),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[formError,setFormError]=useState("");
+  const refs=references(data.dogadaji);
+  const groups=activityGroups(data.aktivnostiKategorije,data.aktivnosti);
+  const visible=groups.map(g=>({...g,allItems:g.items,items:matches(query,g.naziv)?g.items:g.items.filter(a=>matches(query,a.naziv))})).filter(g=>matches(query,g.naziv)||g.items.length);
+  const open=(kind,row=null,catId=null)=>{setModal({kind,row,catId});setName(row?.naziv||"");setFormError("");setMessage("");};
+  async function save(e){
+    e.preventDefault();if(busy||!ready||!modal)return;
+    const {kind,row,catId}=modal,value=cleanName(name);
+    if(!value)return;setBusy(true);setFormError("");
+    try{
+      if(kind==="category"){
+        const latest=await freshRows(orgId,"aktivnostiKategorije");
+        if(latest.some(a=>a.id!==row?.id&&catalogKey(a.naziv)===catalogKey(value)))throw new Error("Kategorija s tim nazivom već postoji.");
+        const payload={naziv:value,naziv_ci:catalogKey(value)};
+        if(row)await AktivnostiKategorijeAPI.update(orgId,row.id,payload);else await AktivnostiKategorijeAPI.create(orgId,payload);
+      }else{
+        const latest=await freshRows(orgId,"aktivnosti");
+        const category=row?row.kategorijaId:catId;
+        const existing=latest.filter(a=>a.kategorijaId===category&&a.id!==row?.id);
+        if(row){
+          if(existing.some(a=>catalogKey(a.naziv)===catalogKey(value)))throw new Error("Aktivnost s tim nazivom već postoji u kategoriji.");
+          await AktivnostiAPI.update(orgId,row.id,{naziv:value,naziv_ci:catalogKey(value)});
+        }else{
+          if(!(await freshRows(orgId,"aktivnostiKategorije")).some(c=>c.id===catId))throw new Error("Kategorija više nije dostupna.");
+          const names=uniqueNames(name).filter(n=>!existing.some(a=>catalogKey(a.naziv)===catalogKey(n)));
+          if(!names.length)throw new Error("Sve unesene aktivnosti već postoje.");
+          if(names.length>400)throw new Error("Dodaj najviše 400 aktivnosti odjednom.");
+          const batch=writeBatch(db);
+          for(const naziv of names)batch.set(doc(collection(db,"orgs",orgId,"aktivnosti")),{naziv,naziv_ci:catalogKey(naziv),kategorijaId:catId,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+          await batch.commit();
+          setExpanded(x=>({...x,[catId]:true}));
         }
       }
-    })();
-
-    return () => {
-      Object.values(unsubs).forEach((u) => typeof u === "function" && u());
-    };
-  }, [loading, orgId, expandedCatIds]);
-
-  const toggleExpand = (catId) => {
-    setExpandedCatIds((prev) =>
-      prev.includes(catId) ? prev.filter((id) => id !== catId) : [...prev, catId]
-    );
-  };
-
-  /* ===== KATEGORIJE: dodaj/uredi/obriši ===== */
-  const openAddCategory = () => {
-    setCatEdit(null);
-    setCatName("");
-    setCatModalOpen(true);
-  };
-
-  const openEditCategory = (cat) => {
-    setCatEdit(cat);
-    setCatName(cat.naziv || "");
-    setCatModalOpen(true);
-  };
-
-  const saveCategory = async () => {
-    const naziv = (catName || "").trim();
-    if (!naziv) return;
-
-    if (!orgId) {
-      alert("Nema orgId (odaberi DVD / prijavi se).");
-      return;
-    }
-
-    const key = normalizeName(naziv);
-    const dupe = kategorije.some(
-      (k) => normalizeName(k.naziv) === key && k.id !== catEdit?.id
-    );
-    if (dupe) {
-      alert("Kategorija s tim imenom već postoji.");
-      return;
-    }
-
-    try {
-      if (catEdit) {
-        await AktivnostiKategorijeAPI.update(orgId, catEdit.id, { naziv, naziv_ci: key });
-      } else {
-        await AktivnostiKategorijeAPI.create(orgId, { naziv, naziv_ci: key });
-      }
-      setCatModalOpen(false);
-      setCatEdit(null);
-      setCatName("");
-    } catch (err) {
-      console.error("Greška spremanja kategorije:", err);
-      alert("Greška: " + (err?.message || String(err)));
-    }
-  };
-
-  const deleteCategory = async (catId) => {
-    if (!orgId) {
-      alert("Nema orgId (odaberi DVD / prijavi se).");
-      return;
-    }
-
-    if (!window.confirm("Obrisati kategoriju i sve njene aktivnosti?")) return;
-
-    try {
-      const acts = aktivnostiByCat[catId] || [];
-
-      // obriši aktivnosti iz te kategorije
-      for (const a of acts) {
-        await AktivnostiAPI.remove(orgId, a.id);
-      }
-
-      // obriši kategoriju
-      await AktivnostiKategorijeAPI.remove(orgId, catId);
-
-      setAktivnostiByCat((prev) => {
-        const copy = { ...prev };
-        delete copy[catId];
-        return copy;
-      });
-      setExpandedCatIds((prev) => prev.filter((id) => id !== catId));
-    } catch (err) {
-      console.error("Greška brisanja kategorije:", err);
-      alert("Greška brisanja: " + (err?.message || String(err)));
-    }
-  };
-
-  /* ===== AKTIVNOSTI: dodaj/uredi/obriši ===== */
-  const openAddActivity = (catId) => {
-    setActEdit(null);
-    setActCatId(catId);
-    setActName("");
-    setPendingActs([]);
-    setPendingInput("");
-    setActModalOpen(true);
-  };
-
-  const openEditActivity = (catId, act) => {
-    setActEdit(act);
-    setActCatId(catId);
-    setActName(act.naziv || "");
-    setPendingActs([]);
-    setPendingInput("");
-    setActModalOpen(true);
-  };
-
-  const addPendingOne = () => {
-    const raw = (pendingInput || "").trim();
-    if (!raw) return;
-
-    const key = normalizeName(raw);
-
-    // duplikat u pending listi?
-    if (pendingActs.some((n) => normalizeName(n) === key)) {
-      setPendingInput("");
-      return;
-    }
-
-    // duplikat u postojećim aktivnostima kategorije?
-    const exists = (aktivnostiByCat[actCatId] || []).some(
-      (a) => normalizeName(a.naziv) === key
-    );
-    if (exists) {
-      alert(`"${raw}" već postoji u ovoj kategoriji.`);
-      setPendingInput("");
-      return;
-    }
-
-    setPendingActs((prev) => [...prev, raw]);
-    setPendingInput("");
-  };
-
-  const onPendingKeyDown = (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      addPendingOne();
-    }
-  };
-
-  const removePendingAt = (idx) => {
-    setPendingActs((prev) => prev.filter((_, i) => i !== idx));
-  };
-
-  const saveActivity = async () => {
-    if (!orgId) {
-      alert("Nema orgId (odaberi DVD / prijavi se).");
-      return;
-    }
-
-    // EDIT SINGLE
-    if (actEdit) {
-      const naziv = (actName || "").trim();
-      const kategorijaId = actCatId;
-      if (!naziv || !kategorijaId) return;
-
-      const key = normalizeName(naziv);
-      const dupe = (aktivnostiByCat[kategorijaId] || []).some(
-        (a) => normalizeName(a.naziv) === key && a.id !== actEdit?.id
-      );
-      if (dupe) {
-        alert("U ovoj kategoriji već postoji aktivnost s tim imenom.");
-        return;
-      }
-
-      try {
-        await AktivnostiAPI.update(orgId, actEdit.id, {
-          naziv,
-          naziv_ci: key,
-          kategorijaId,
-        });
-        setActModalOpen(false);
-        setActEdit(null);
-        setActName("");
-      } catch (err) {
-        console.error("Greška spremanja aktivnosti:", err);
-        alert("Greška: " + (err?.message || String(err)));
-      }
-      return;
-    }
-
-    // BULK ADD
-    const kategorijaId = actCatId;
-    const allItems = [
-      ...pendingActs,
-      ...(pendingInput.trim() ? [pendingInput.trim()] : []),
-    ];
-    if (!kategorijaId || allItems.length === 0) return;
-
-    const cleaned = [];
-    const seen = new Set();
-    for (const label of allItems) {
-      const t = label.trim();
-      if (!t) continue;
-      const key = normalizeName(t);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      cleaned.push({ label: t, key });
-    }
-
-    const existing = new Set(
-      (aktivnostiByCat[kategorijaId] || []).map((a) => normalizeName(a.naziv))
-    );
-    const toCreate = cleaned.filter((x) => !existing.has(x.key));
-
-    if (toCreate.length === 0) {
-      alert("Sve navedene aktivnosti već postoje u ovoj kategoriji.");
-      return;
-    }
-
-    try {
-      for (const item of toCreate) {
-        await AktivnostiAPI.create(orgId, {
-          naziv: item.label,
-          naziv_ci: item.key,
-          kategorijaId,
-        });
-      }
-      setActModalOpen(false);
-      setPendingActs([]);
-      setPendingInput("");
-    } catch (err) {
-      console.error("Greška pri masovnom dodavanju aktivnosti:", err);
-      alert("Greška pri dodavanju: " + (err?.message || String(err)));
-    }
-  };
-
-  const deleteActivity = async (actId) => {
-    if (!orgId) {
-      alert("Nema orgId (odaberi DVD / prijavi se).");
-      return;
-    }
-
-    if (!window.confirm("Obrisati ovu aktivnost?")) return;
-    try {
-      await AktivnostiAPI.remove(orgId, actId);
-    } catch (err) {
-      console.error("Greška brisanja aktivnosti:", err);
-      alert("Greška brisanja: " + (err?.message || String(err)));
-    }
-  };
-
-  const grouped = useMemo(() => kategorije, [kategorije]);
-
-  /* ===== UI ===== */
-  if (loading) return <div style={{ padding: 20 }}>Učitavam…</div>;
-  if (error) return <div style={{ padding: 20, color: "#900" }}>Greška: {error}</div>;
-
-  if (!orgId) {
-    return (
-      <div style={{ padding: 20 }}>
-        <h2>Događaji – kategorije i aktivnosti</h2>
-        <p style={{ color: "#900" }}>
-          Nema orgId (URL nije /app/:orgId/... ili nije odabran DVD).
-        </p>
-        {role === "superadmin" && <p>Ulogiran si kao superadmin — prvo odaberi/otvori neki DVD.</p>}
-      </div>
-    );
+      setModal(null);
+    }catch(e){setFormError(e.message||"Spremanje nije uspjelo.");}finally{setBusy(false);}
   }
-
-  return (
-    <div style={{ padding: 20 }}>
-      <h2>Događaji – kategorije i aktivnosti</h2>
-
-      <button
-        onClick={openAddCategory}
-        style={{
-          background: "#000",
-          color: "#fff",
-          padding: "10px 14px",
-          borderRadius: 8,
-          border: "1px solid #000",
-          cursor: "pointer",
-          fontWeight: 700,
-          marginBottom: 16,
-        }}
-      >
-        + Dodaj kategoriju
-      </button>
-
-      {grouped.length === 0 ? (
-        <div style={{ color: "#777" }}>Nema kategorija.</div>
-      ) : (
-        grouped.map((cat) => {
-          const catActs = aktivnostiByCat[cat.id] || [];
-          const expanded = expandedCatIds.includes(cat.id);
-
-          return (
-            <div
-              key={cat.id}
-              style={{
-                border: "1px solid #ccc",
-                borderRadius: 12,
-                marginBottom: 16,
-                overflow: "hidden",
-                background: "#fff",
-              }}
-            >
-              <div
-                style={{
-                  padding: 12,
-                  background: "#f6f6f6",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                }}
-              >
-                <b style={{ fontSize: 16 }}>{cat.naziv}</b>
-                <span style={{ color: "#777" }}>
-                  {expanded ? `${catActs.length} aktivnosti` : ""}
-                </span>
-                <div style={{ flex: 1 }} />
-
-                <button
-                  onClick={() => toggleExpand(cat.id)}
-                  title={expanded ? "Sakrij aktivnosti" : "Prikaži aktivnosti"}
-                  style={{
-                    border: "1px solid #ccc",
-                    background: "#fff",
-                    borderRadius: 8,
-                    padding: "6px 10px",
-                    cursor: "pointer",
-                    color: "#000",
-                    fontWeight: 500,
-                  }}
-                >
-                  {expanded ? "Sakrij ▴" : "Prikaži ▾"}
-                </button>
-
-                <button
-                  className="btn-secondary"
-                  style={{ marginLeft: 6 }}
-                  onClick={() => openEditCategory(cat)}
-                >
-                  Uredi kategoriju
-                </button>
-                <button
-                  className="btn-danger"
-                  style={{ marginLeft: 6 }}
-                  onClick={() => deleteCategory(cat.id)}
-                >
-                  Obriši
-                </button>
-                <button style={{ marginLeft: 6 }} onClick={() => openAddActivity(cat.id)}>
-                  + Dodaj aktivnost
-                </button>
-              </div>
-
-              {expanded && (
-                <div style={{ padding: 12 }}>
-                  {catActs.length === 0 ? (
-                    <div style={{ color: "#777" }}>Nema aktivnosti u ovoj kategoriji.</div>
-                  ) : (
-                    <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 560 }}>
-                      <thead>
-                        <tr style={{ background: "#eee" }}>
-                          <th style={th}>#</th>
-                          <th style={th}>Naziv aktivnosti</th>
-                          <th style={thRight}>Akcije</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {catActs.map((a, i) => (
-                          <tr key={a.id}>
-                            <td style={td}>{i + 1}</td>
-                            <td style={td}>{a.naziv}</td>
-                            <td style={tdRight}>
-                              <button
-                                className="btn-secondary"
-                                style={{ marginRight: 6 }}
-                                onClick={() => openEditActivity(cat.id, a)}
-                              >
-                                Uredi
-                              </button>
-                              <button className="btn-danger" onClick={() => deleteActivity(a.id)}>
-                                Obriši
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })
-      )}
-
-      {/* Modal: kategorija */}
-      <Modal
-        open={catModalOpen}
-        onClose={() => {
-          setCatModalOpen(false);
-          setCatEdit(null);
-        }}
-        title={catEdit ? "Uredi kategoriju" : "Dodaj kategoriju"}
-        maxWidth={520}
-      >
-        <div style={{ display: "grid", gap: 12 }}>
-          <div style={field}>
-            <label style={label}>Naziv kategorije</label>
-            <input
-              style={input}
-              value={catName}
-              onChange={(e) => setCatName(e.target.value)}
-              placeholder="npr. Operativne aktivnosti"
-            />
-          </div>
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <button className="btn-secondary" onClick={() => setCatModalOpen(false)}>
-              Odustani
-            </button>
-            <button onClick={saveCategory}>Spremi</button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* Modal: aktivnost (single edit ili bulk add) */}
-      <Modal
-        open={actModalOpen}
-        onClose={() => {
-          setActModalOpen(false);
-          setActEdit(null);
-          setPendingActs([]);
-          setPendingInput("");
-        }}
-        title={actEdit ? "Uredi aktivnost" : "Dodaj aktivnosti"}
-        maxWidth={620}
-      >
-        <div style={{ display: "grid", gap: 12, marginBottom: 12 }}>
-          <div style={field}>
-            <label style={label}>Kategorija</label>
-            <select
-              style={input}
-              value={actCatId}
-              onChange={(e) => setActCatId(e.target.value)}
-              disabled={!!actEdit}
-            >
-              <option value="">— Odaberi kategoriju —</option>
-              {kategorije.map((k) => (
-                <option key={k.id} value={k.id}>
-                  {k.naziv}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {actEdit ? (
-          <div style={{ display: "grid", gap: 12 }}>
-            <div style={field}>
-              <label style={label}>Naziv aktivnosti</label>
-              <input
-                style={input}
-                value={actName}
-                onChange={(e) => setActName(e.target.value)}
-                placeholder="npr. Intervencija"
-              />
-            </div>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-              <button
-                className="btn-secondary"
-                onClick={() => {
-                  setActModalOpen(false);
-                  setActEdit(null);
-                }}
-              >
-                Odustani
-              </button>
-              <button onClick={saveActivity}>Spremi</button>
-            </div>
-          </div>
-        ) : (
-          <div style={{ display: "grid", gap: 12 }}>
-            <div style={field}>
-              <label style={label}>Naziv aktivnosti</label>
-              <div style={{ display: "flex", gap: 8 }}>
-                <input
-                  style={{ ...input, flex: 1 }}
-                  value={pendingInput}
-                  onChange={(e) => setPendingInput(e.target.value)}
-                  onKeyDown={onPendingKeyDown}
-                  placeholder="Upiši naziv i Enter (ili klikni +)"
-                />
-                <button onClick={addPendingOne}>+ Dodaj u listu</button>
-              </div>
-              <small style={{ color: "#666" }}>
-                Tip: upiši → Enter → upiši → Enter…
-              </small>
-            </div>
-
-            {pendingActs.length > 0 && (
-              <div style={field}>
-                <label style={label}>Za dodati ({pendingActs.length})</label>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                  {pendingActs.map((labelTxt, idx) => (
-                    <span
-                      key={`${labelTxt}-${idx}`}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 6,
-                        padding: "6px 10px",
-                        border: "1px solid #ddd",
-                        borderRadius: 999,
-                        background: "#fafafa",
-                        fontSize: 13,
-                      }}
-                    >
-                      {labelTxt}
-                      <button
-                        onClick={() => removePendingAt(idx)}
-                        title="Ukloni"
-                        style={{
-                          border: "1px solid #ccc",
-                          background: "#fff",
-                          borderRadius: 6,
-                          padding: "0 6px",
-                          cursor: "pointer",
-                          color: "#000",
-                        }}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-              <button
-                className="btn-secondary"
-                onClick={() => {
-                  setActModalOpen(false);
-                  setPendingActs([]);
-                  setPendingInput("");
-                }}
-              >
-                Odustani
-              </button>
-              <button onClick={saveActivity}>
-                Spremi {pendingActs.length > 0 || pendingInput.trim() ? "sve" : ""}
-              </button>
-            </div>
-          </div>
-        )}
-      </Modal>
-    </div>
-  );
+  async function remove(row,category=false){
+    if(busy||!ready)return;setBusy(true);setMessage("");
+    try{
+      const latest=references(await freshRows(orgId,"dogadaji"));
+      if(category){
+        const children=(await freshRows(orgId,"aktivnosti")).filter(a=>a.kategorijaId===row.id);
+        if(latest.categories.has(row.id)||children.some(a=>latest.activities.has(a.id)))throw new Error("Kategorija ili njezine aktivnosti koriste se u događajima.");
+        if(children.length>400)throw new Error("Prvo ukloni nekorištene aktivnosti pojedinačno.");
+        if(!window.confirm('Obrisati kategoriju „'+row.naziv+'” i '+children.length+' pripadajućih aktivnosti?'))return;
+        const batch=writeBatch(db);
+        children.forEach(a=>batch.delete(doc(db,"orgs",orgId,"aktivnosti",a.id)));
+        batch.delete(doc(db,"orgs",orgId,"aktivnostiKategorije",row.id));
+        await batch.commit();
+      }else{
+        if(latest.activities.has(row.id))throw new Error("Aktivnost se koristi u događajima i ne može se obrisati.");
+        if(window.confirm('Obrisati aktivnost „'+row.naziv+'”?'))await AktivnostiAPI.remove(orgId,row.id);
+      }
+    }catch(e){setMessage(e.message||"Brisanje nije uspjelo.");}finally{setBusy(false);}
+  }
+  const metrics=[["Kategorije",data.aktivnostiKategorije.length],["Vrste aktivnosti",data.aktivnosti.length],["Korištene aktivnosti",data.aktivnosti.filter(a=>refs.activities.has(a.id)).length,"green"]];
+  return <><InsightHeader title="Događaji – popis aktivnosti" subtitle="Upravljanje kategorijama i vrstama aktivnosti dostupnima pri unosu događaja."><button className="fi-primary" disabled={!ready||busy} onClick={()=>open("category")}>+ Dodaj kategoriju</button></InsightHeader>
+  <LoadState ready={ready} error={error}/>{message&&<Notice error>{message}</Notice>}
+  <div className="fi-metrics cat-three">{metrics.map(([label,value,tone])=><Metric key={label} label={label} value={ready?value:"—"} tone={tone}/>)}</div>
+  <Panel title="Kategorije i aktivnosti" subtitle={ready?visible.length+" grupa u prikazu":undefined}><div className="bk-filters"><Field label="Pretraži kategorije i aktivnosti"><input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Npr. intervencija, vježba…"/></Field><button className="fi-quiet" onClick={()=>setExpanded(Object.fromEntries(groups.map(g=>[g.id,true])))}>Proširi sve</button><button className="fi-quiet" onClick={()=>{setExpanded({});setQuery("");}}>Sažmi sve</button></div></Panel>
+  {ready&&!visible.length&&<Panel title="Popis"><Empty>Nema kategorija ili aktivnosti za prikaz.</Empty></Panel>}
+  {ready&&visible.map(g=>{
+    const isOpen=expanded[g.id]||!!query;
+    const protectedGroup=refs.categories.has(g.id)||g.allItems.some(a=>refs.activities.has(a.id));
+    return <section className="fi-panel cat-group" key={g.id??"uncategorized"}><div className="cat-group-head"><button className="cat-group-toggle" type="button" aria-expanded={isOpen} disabled={!!query} onClick={()=>setExpanded(x=>({...x,[g.id]:!x[g.id]}))}><span className="cat-chevron">{isOpen?"▾":"▸"}</span><span><strong>{g.naziv}</strong><small>{g.allItems.length} aktivnosti</small></span></button>{g.id&&<div className="fi-actions"><button className="fi-primary" disabled={busy} onClick={()=>open("activity",null,g.id)}>+ Aktivnost</button><RowActions edit={()=>open("category",g)} remove={()=>remove(g,true)} disabled={busy} protectedItem={protectedGroup}/></div>}</div>
+    {isOpen&&<Table rows={g.items} columns={[{key:"naziv",label:"Vrsta aktivnosti",render:a=><strong>{a.naziv||"—"}</strong>},{key:"usage",label:"Broj događaja",render:a=>refs.activities.get(a.id)||0},{key:"status",label:"Uporaba",render:a=><Tone code={refs.activities.has(a.id)?"green":"neutral"}>{refs.activities.has(a.id)?"U evidenciji":"Nekorišteno"}</Tone>},{key:"actions",label:"Akcije",render:a=><RowActions edit={()=>open("activity",a,g.id)} remove={()=>remove(a)} disabled={busy} protectedItem={refs.activities.has(a.id)}/>}]} empty="U ovoj kategoriji još nema aktivnosti."/>}</section>;
+  })}
+  {modal&&<BookModal title={modal.kind==="category"?(modal.row?"Uredi kategoriju":"Dodaj kategoriju"):(modal.row?"Uredi aktivnost":"Dodaj aktivnosti")} close={()=>setModal(null)} submit={save} busy={busy} error={formError} disableSave={!cleanName(name)||!ready}>{modal.kind==="activity"&&!modal.row?<><Field label="Nazivi aktivnosti (jedna po retku)" required><textarea required rows={7} value={name} onChange={e=>setName(e.target.value)} placeholder={"Intervencija\nVježba\nOsposobljavanje"}/></Field><p className="cat-help">{uniqueNames(name).length} različitih naziva; postojeći nazivi bit će preskočeni.</p></>:<Field label={modal.kind==="category"?"Naziv kategorije":"Naziv aktivnosti"} required><input required value={name} onChange={e=>setName(e.target.value)}/></Field>}</BookModal>}</>;
 }
-
-/* ===== UI sitnice ===== */
-const th = {
-  textAlign: "left",
-  padding: "10px 12px",
-  fontWeight: 700,
-  borderBottom: "1px solid #e4e7eb",
-};
-const thRight = { ...th, textAlign: "right" };
-const td = {
-  padding: "10px 12px",
-  borderBottom: "1px solid #f0f0f0",
-  verticalAlign: "top",
-  fontSize: 14,
-};
-const tdRight = { ...td, textAlign: "right" };
-
-const field = { display: "grid", gap: 6 };
-const label = { fontSize: 13, color: "#333" };
-const input = {
-  padding: "10px 12px",
-  border: "1px solid #ccc",
-  background: "#fff",
-  color: "#000",
-  borderRadius: 10,
-  outline: "none",
-};
