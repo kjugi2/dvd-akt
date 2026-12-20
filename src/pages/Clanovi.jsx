@@ -6,6 +6,7 @@ import {
   memberSummary, medicalStatus, formatMemberDate, normalizeSpecialties,
   MEDICAL_FILTERS, MEDICAL_WARNING_DAYS,
 } from "./clanoviUtils";
+import MemberImport from "../components/MemberImport";
 import "./Clanovi.css";
 
 const emptyFilters = { search: "", role: "", rank: "", medical: "" };
@@ -26,6 +27,7 @@ function MemberField({ label, name, form, setForm, required = false, ...props })
 function MemberEditor({ member, members, onClose, onSave }) {
   const [form, setForm] = useState(() => memberForm(member || {}));
   const [specialty, setSpecialty] = useState("");
+  const [dutiesText,setDutiesText]=useState(()=>normalizeSpecialties(member?.duznosti).join(", "));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const dialogRef = useRef(null);
@@ -66,7 +68,7 @@ function MemberEditor({ member, members, onClose, onSave }) {
     setSaving(true);
     setError("");
     try {
-      await onSave(memberPayload(form, specialty, member || {}));
+      await onSave(memberPayload({...form,duznosti:normalizeSpecialties(dutiesText)}, specialty, member || {}));
     } catch {
       setError("Spremanje nije uspjelo. Provjeri vezu i pokušaj ponovno.");
       savingRef.current = false;
@@ -93,10 +95,12 @@ function MemberEditor({ member, members, onClose, onSave }) {
             <div className="cm-field-grid">
               <MemberField {...common} label="Ime" name="ime" required autoComplete="given-name" />
               <MemberField {...common} label="Prezime" name="prezime" required autoComplete="family-name" />
-              <MemberField {...common} label="Uloga" name="uloga" required list="cm-roles" placeholder="Upiši ili odaberi ulogu" />
+              <MemberField {...common} label="Vrsta članstva / uloga" name="uloga" required list="cm-roles" placeholder="Upiši ili odaberi ulogu" />
               <datalist id="cm-roles">{options.roles.map((role) => <option key={role} value={role} />)}</datalist>
               <MemberField {...common} label="Čin" name="cin" list="cm-ranks" placeholder="Upiši ili odaberi čin" />
               <datalist id="cm-ranks">{options.ranks.map((rank) => <option key={rank} value={rank} />)}</datalist>
+              <MemberField {...common} label="Ime roditelja" name="imeRoditelja" />
+              <label className="cm-field"><span>Dužnosti (odvoji zarezom)</span><input value={dutiesText} disabled={saving} onChange={e=>setDutiesText(e.target.value)} placeholder="Npr. Član zapovjedništva, tajnik"/></label>
             </div>
           </section>
           <section className="cm-form-section">
@@ -164,6 +168,9 @@ function MemberList({ orgId }) {
   const [filters, setFilters] = useState(emptyFilters);
   const [page, setPage] = useState(1);
   const [editor, setEditor] = useState(null);
+  const [showImport,setShowImport]=useState(false);
+  const [importNotice,setImportNotice]=useState("");
+  const closeImport=useMemo(()=>()=>setShowImport(false),[]);
   const [deleting, setDeleting] = useState("");
   const deleteRef = useRef(false);
   const closeEditor = useMemo(() => () => setEditor(null), []);
@@ -189,7 +196,7 @@ function MemberList({ orgId }) {
 
   const today = new Date();
   const summary = memberSummary(members, today);
-  const roles = useMemo(() => memberOptions(members, "uloga"), [members]);
+  const roles = useMemo(() => [...new Set([...memberOptions(members, "uloga"),...memberOptions(members,"duznosti")])].sort((a,b)=>a.localeCompare(b,"hr")), [members]);
   const ranks = useMemo(() => memberOptions(members, "cin"), [members]);
   const filtered = filterMembers(members, filters, today).filter(c=>!linkedMember||c.id===linkedMember);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -227,7 +234,7 @@ function MemberList({ orgId }) {
           <h2>Članovi</h2>
           <p>Evidencija članstva, činova, specijalnosti i liječničkih pregleda.</p>
         </div>
-        <button className="cm-primary" disabled={loading || !orgId} onClick={() => setEditor({ member: null })}>+ Dodaj člana</button>
+        <div className="cm-header-actions"><button className="cm-quiet" disabled={loading||!orgId} onClick={()=>{setImportNotice("");setShowImport(true);}}>Masovni unos</button><button className="cm-primary" disabled={loading || !orgId} onClick={() => setEditor({ member: null })}>+ Dodaj člana</button></div>
       </header>
 
       <div className="cm-stats">
@@ -242,13 +249,14 @@ function MemberList({ orgId }) {
       </div>
 
       {error && <div className="cm-error" role="alert">{error}</div>}
+      {importNotice&&<div className="cm-success" role="status">{importNotice}</div>}
       <section className="cm-panel">
         <div className="cm-panel-header">
           <h3>Popis članova</h3><span>{loading ? "Učitavanje…" : `${filtered.length} od ${members.length}`}</span>
         </div>
         <div className="cm-filters">
           <label className="cm-search"><span>Pretraži</span><input type="search" value={filters.search} placeholder="Ime, prezime, telefon, specijalnost…" onChange={(event) => setFilter("search", event.target.value)} /></label>
-          <label><span>Uloga</span><select value={filters.role} onChange={(event) => setFilter("role", event.target.value)}><option value="">Sve uloge</option>{roles.map((role) => <option key={role}>{role}</option>)}</select></label>
+          <label><span>Članstvo / dužnost</span><select value={filters.role} onChange={(event) => setFilter("role", event.target.value)}><option value="">Sve uloge</option>{roles.map((role) => <option key={role}>{role}</option>)}</select></label>
           <label><span>Čin</span><select value={filters.rank} onChange={(event) => setFilter("rank", event.target.value)}><option value="">Svi činovi</option>{ranks.map((rank) => <option key={rank}>{rank}</option>)}</select></label>
           <label><span>Liječnički</span><select value={filters.medical} onChange={(event) => setFilter("medical", event.target.value)}><option value="">Svi statusi</option>{MEDICAL_FILTERS.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></label>
           {(linkedMember||Object.values(filters).some(Boolean)) && <button className="cm-quiet cm-clear" onClick={clearFilters}>Očisti filtre</button>}
@@ -269,7 +277,7 @@ function MemberList({ orgId }) {
                     return <tr key={member.id}>
                       <td data-label="Ime" className="cm-name">{valueOrDash(member.ime)}</td>
                       <td data-label="Prezime" className="cm-name">{valueOrDash(member.prezime)}</td>
-                      <td data-label="Uloga">{member.uloga ? <span className="cm-role">{member.uloga}</span> : "—"}</td>
+                      <td data-label="Članstvo / dužnosti"><div className="cm-role-stack">{member.uloga ? <span className="cm-role">{member.uloga}</span> : "—"}{normalizeSpecialties(member.duznosti).map(d=><span className="cm-duty" key={d}>{d}</span>)}</div></td>
                       <td data-label="Čin">{valueOrDash(member.cin)}</td>
                       <td data-label="Telefon" className="cm-nowrap">{valueOrDash(member.telefon)}</td>
                       <td data-label="E-mail">{valueOrDash(member.email)}</td>
@@ -296,6 +304,7 @@ function MemberList({ orgId }) {
             </footer>
           </>}
       </section>
+      {showImport&&<MemberImport orgId={orgId} members={members} onClose={closeImport} onSuccess={(added,skipped)=>{setShowImport(false);clearFilters();setImportNotice("Dodano članova: "+added+". Preskočeno: "+skipped+".");}}/>}
       {editor && <MemberEditor member={editor.member} members={members} onClose={closeEditor} onSave={save} />}
     </div>
   );

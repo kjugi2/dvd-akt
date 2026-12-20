@@ -2,7 +2,7 @@
 import { normalizeCalendarDate as normalizeMemberDate, formatCalendarDate as formatMemberDate, deadlineStatus as medicalStatus, DEFAULT_WARNING_DAYS } from "./calendarDates.js";
 export { normalizeMemberDate, formatMemberDate, medicalStatus };
 const string = (v) => v == null ? "" : String(v).trim();
-const textFields = ["ime", "prezime", "uloga", "telefon", "email", "oib", "cin"];
+const textFields = ["ime", "prezime", "uloga", "telefon", "email", "oib", "cin", "imeRoditelja"];
 const dateFields = ["datumRodenja", "lijecnicki"];
 const collator = new Intl.Collator("hr", { sensitivity: "base", numeric: true });
 
@@ -24,6 +24,7 @@ export function memberForm(member = {}) {
   for (const key of textFields) result[key] = string(member[key]);
   for (const key of dateFields) result[key] = normalizeMemberDate(member[key]);
   result.specijalnosti = normalizeSpecialties(member.specijalnosti);
+  result.duznosti = normalizeSpecialties(member.duznosti);
   return result;
 }
 
@@ -64,16 +65,16 @@ function searchable(value) {
 }
 
 export function memberOptions(members, field) {
-  return [...new Set(members.map((member) => string(member[field])).filter(Boolean))].sort(collator.compare);
+  return [...new Set(members.flatMap(member=>field==="duznosti"?normalizeSpecialties(member.duznosti):[string(member[field])]).filter(Boolean))].sort(collator.compare);
 }
 
 export function filterMembers(members, { search = "", role = "", rank = "", medical = "" } = {}, today = new Date()) {
   const terms = searchable(search).split(/\s+/).filter(Boolean);
   return members.filter((member) => {
-    if (role && string(member.uloga) !== role) return false;
+    if (role && string(member.uloga) !== role && !normalizeSpecialties(member.duznosti).includes(role)) return false;
     if (rank && string(member.cin) !== rank) return false;
     if (medical && medicalStatus(member.lijecnicki, today).code !== medical) return false;
-    const haystack = searchable([...textFields.map((key) => member[key]), ...normalizeSpecialties(member.specijalnosti), ...dateFields.map((key) => formatMemberDate(member[key]))].join(" "));
+    const haystack = searchable([...textFields.map((key) => member[key]), ...normalizeSpecialties(member.specijalnosti), ...normalizeSpecialties(member.duznosti), ...dateFields.map((key) => formatMemberDate(member[key]))].join(" "));
     return terms.every((term) => haystack.includes(term));
   }).sort((a, b) => collator.compare(string(a.prezime), string(b.prezime)) || collator.compare(string(a.ime), string(b.ime)));
 }
