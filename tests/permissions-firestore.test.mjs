@@ -4,11 +4,13 @@ import {readFileSync} from "node:fs";
 import {initializeTestEnvironment,assertFails,assertSucceeds} from "@firebase/rules-unit-testing";
 import {collection,doc,getDoc,getDocs,setDoc,updateDoc,deleteDoc,writeBatch,serverTimestamp} from "firebase/firestore";
 const env=await initializeTestEnvironment({projectId:"demo-firetrack",firestore:{host:"127.0.0.1",port:8085,rules:readFileSync("firestore.rules","utf8")}});
-const email=id=>id+"@example.test";
+// Production stores both membership and index under normalized email document IDs.
+const email=id=>id.toLowerCase()+"@example.test";
 const account=(db,id)=>doc(db,"userIndex",email(id));
 const membership=(db,org,id)=>doc(db,"orgs",org,"members",email(id));
 const rec=(db,org,module,id)=>doc(db,"orgs",org,module,id);
-const auth=id=>env.authenticatedContext(id,{email:email(id),email_verified:true}).firestore();
+// Leave token casing untouched to test the rules’ emailId() normalization.
+const auth=id=>env.authenticatedContext(id,{email:id+"@example.test",email_verified:true}).firestore();
 let count=0;
 const ok=async(label,action)=>{await assertSucceeds(action);console.log("OK:",label);count++;};
 const no=async(label,action)=>{await assertFails(action);console.log("OK (odbijeno):",label);count++;};
@@ -44,6 +46,8 @@ try{
  const admin=auth("admin"),viewer=auth("viewer"),secretary=auth("secretary"),legacy=auth("legacy"),operator=auth("operator"),other=auth("otherAdmin"),editor=auth("memberEditor");
  await ok("Admin čita sve module",getDoc(rec(admin,"a","atesti","test")));
  await ok("Admin čita posudbe",getDocs(collection(admin,"orgs","a","posudbe")));
+ await ok("Admin s miješanim velikim i malim slovima čita svoje društvo",getDoc(doc(other,"orgs","b")));
+ await ok("Urednik s miješanim velikim i malim slovima čita svoje članstvo",getDoc(membership(editor,"a","memberEditor")));
  await ok("Član čita vlastite dozvole",getDoc(membership(viewer,"a","viewer")));
  await no("Član ne čita dozvole drugih",getDoc(membership(viewer,"a","admin")));
  await no("Član bez dozvola ne čita evidenciju",getDoc(rec(legacy,"a","dogadaji","event")));
