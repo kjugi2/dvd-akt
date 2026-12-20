@@ -1,284 +1,304 @@
-// src/pages/Clanovi.jsx
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useParams } from "react-router-dom";
-import DatePicker, { registerLocale } from "react-datepicker";
-import hr from "date-fns/locale/hr";
 import { ClanoviAPI } from "../services/db";
+import {
+  filterMembers, memberForm, memberPayload, memberRequiredOk, memberOptions,
+  memberSummary, medicalStatus, formatMemberDate, normalizeSpecialties,
+  MEDICAL_FILTERS, MEDICAL_WARNING_DAYS,
+} from "./clanoviUtils";
+import "./Clanovi.css";
 
-registerLocale("hr", hr);
+const emptyFilters = { search: "", role: "", rank: "", medical: "" };
+const PAGE_SIZE = 25;
+const valueOrDash = (value) => value || "—";
 
-// utili: konverzija datuma
-function toYMD(date) {
-  if (!date) return "";
-  const d = date instanceof Date ? date : new Date(date);
-  if (isNaN(d.getTime())) return "";
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+function MemberField({ label, name, form, setForm, required = false, ...props }) {
+  return (
+    <label className="cm-field">
+      <span>{label}{required && <span className="cm-required"> *</span>}</span>
+      <input {...props} name={name} value={form[name]}
+        onChange={(event) => setForm((previous) => ({ ...previous, [name]: event.target.value }))}
+        required={required} />
+    </label>
+  );
 }
-function fromYMD(ymd) {
-  if (!ymd) return null;
-  const [y, m, d] = ymd.split("-").map(Number);
-  if (!y || !m || !d) return null;
-  return new Date(y, m - 1, d);
+
+function MemberEditor({ member, members, onClose, onSave }) {
+  const [form, setForm] = useState(() => memberForm(member || {}));
+  const [specialty, setSpecialty] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const dialogRef = useRef(null);
+  const savingRef = useRef(false);
+  const options = useMemo(() => ({
+    roles: memberOptions(members, "uloga"),
+    ranks: memberOptions(members, "cin"),
+    specialties: normalizeSpecialties(members.flatMap((item) => normalizeSpecialties(item.specijalnosti))),
+  }), [members]);
+
+  useEffect(() => {
+    const previousFocus = document.activeElement;
+    dialogRef.current?.querySelector("input[name=ime]")?.focus();
+    const onKey = (event) => {
+      if (event.key === "Escape" && !savingRef.current) onClose();
+      if (event.key === "Tab") {
+        const elements = [...(dialogRef.current?.querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex='0']") || [])];
+        const first = elements[0], last = elements[elements.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      if (previousFocus?.isConnected) previousFocus.focus();
+    };
+  }, [onClose]);
+
+  const addSpecialty = () => {
+    setForm((previous) => ({ ...previous, specijalnosti: normalizeSpecialties([...previous.specijalnosti, specialty]) }));
+    setSpecialty("");
+  };
+  const submit = async (event) => {
+    event.preventDefault();
+    if (savingRef.current || !memberRequiredOk(form)) return;
+    savingRef.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      await onSave(memberPayload(form, specialty, member || {}));
+    } catch {
+      setError("Spremanje nije uspjelo. Provjeri vezu i pokušaj ponovno.");
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
+  const common = { form, setForm, disabled: saving };
+  return (
+    <div className="cm-overlay" onMouseDown={(event) => {
+      if (event.target === event.currentTarget && !savingRef.current) onClose();
+    }}>
+      <form className="cm-modal" role="dialog" aria-modal="true" aria-labelledby="cm-modal-title"
+        ref={dialogRef} onSubmit={submit}>
+        <header className="cm-modal-header">
+          <div>
+            <h3 id="cm-modal-title">{member ? "Uredi člana" : "Dodaj člana"}</h3>
+            <p>Obavezna su samo polja označena zvjezdicom.</p>
+          </div>
+          <button type="button" className="cm-quiet cm-close" aria-label="Zatvori obrazac" disabled={saving} onClick={onClose}>×</button>
+        </header>
+        <div className="cm-modal-body">
+          <section className="cm-form-section">
+            <h4>Osnovni podaci</h4>
+            <div className="cm-field-grid">
+              <MemberField {...common} label="Ime" name="ime" required autoComplete="given-name" />
+              <MemberField {...common} label="Prezime" name="prezime" required autoComplete="family-name" />
+              <MemberField {...common} label="Uloga" name="uloga" required list="cm-roles" placeholder="Upiši ili odaberi ulogu" />
+              <datalist id="cm-roles">{options.roles.map((role) => <option key={role} value={role} />)}</datalist>
+              <MemberField {...common} label="Čin" name="cin" list="cm-ranks" placeholder="Upiši ili odaberi čin" />
+              <datalist id="cm-ranks">{options.ranks.map((rank) => <option key={rank} value={rank} />)}</datalist>
+            </div>
+          </section>
+          <section className="cm-form-section">
+            <h4>Kontakt i osobni podaci</h4>
+            <div className="cm-field-grid">
+              <MemberField {...common} label="Broj telefona" name="telefon" type="tel" autoComplete="tel" placeholder="+385…" />
+              <MemberField {...common} label="E-mail" name="email" type="email" autoComplete="email" />
+              <MemberField {...common} label="Datum rođenja" name="datumRodenja" type="date" />
+              <MemberField {...common} label="OIB" name="oib" inputMode="numeric" autoComplete="off" placeholder="OIB člana" />
+            </div>
+          </section>
+          <section className="cm-form-section">
+            <h4>Specijalnosti</h4>
+            <label className="cm-field">
+              <span>Dodaj specijalnost</span>
+              <div className="cm-specialty-input">
+                <input value={specialty} disabled={saving} list="cm-specialties" placeholder="Upiši jednu ili više specijalnosti" onChange={(event) => setSpecialty(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addSpecialty(); } }} />
+                <button type="button" className="cm-quiet" onClick={addSpecialty} disabled={saving || !specialty.trim()}>Dodaj</button>
+              </div>
+              <datalist id="cm-specialties">{options.specialties.map((name) => <option key={name} value={name} />)}</datalist>
+            </label>
+            {!!form.specijalnosti.length && <div className="cm-specialties">
+              {form.specijalnosti.map((item) => (
+                <span className="cm-chip" key={item}>{item}
+                  <button type="button" aria-label={`Ukloni specijalnost ${item}`} disabled={saving} onClick={() => setForm((previous) => ({ ...previous, specijalnosti: previous.specijalnosti.filter((name) => name !== item) }))}>×</button>
+                </span>
+              ))}
+            </div>}
+            <p className="cm-help">Možeš dodati više specijalnosti, odvojenih zarezom.</p>
+          </section>
+          <section className="cm-form-section">
+            <h4>Liječnički pregled</h4>
+            <div className="cm-field-grid cm-medical-field">
+              <MemberField {...common} label="Vrijedi do" name="lijecnicki" type="date" />
+              {form.lijecnicki && <div className="cm-medical-preview">
+                <MedicalBadge value={form.lijecnicki} />
+              </div>}
+            </div>
+            <p className="cm-help">Unesi datum isteka valjanosti liječničkog pregleda, ne datum obavljenog pregleda.</p>
+            {member?.lijecnicki && !form.lijecnicki && !memberForm(member).lijecnicki && <p className="cm-help">Postojeći datum nije u prepoznatljivom formatu. Za ispravak odaberi datum.</p>}
+          </section>
+          {error && <div className="cm-error" role="alert">{error}</div>}
+        </div>
+        <footer className="cm-modal-footer">
+          <button type="button" className="cm-quiet" disabled={saving} onClick={onClose}>Odustani</button>
+          <button type="submit" className="cm-primary" disabled={saving || !memberRequiredOk(form)}>{saving ? "Spremanje…" : member ? "Spremi izmjene" : "Dodaj člana"}</button>
+        </footer>
+      </form>
+    </div>
+  );
+}
+
+function MedicalBadge({ value, today }) {
+  const status = medicalStatus(value, today);
+  return <span className={`cm-status cm-status-${status.code}`}><i aria-hidden="true" />{status.label}</span>;
+}
+
+function MemberList({ orgId }) {
+  const [members, setMembers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [filters, setFilters] = useState(emptyFilters);
+  const [page, setPage] = useState(1);
+  const [editor, setEditor] = useState(null);
+  const [deleting, setDeleting] = useState("");
+  const deleteRef = useRef(false);
+  const closeEditor = useMemo(() => () => setEditor(null), []);
+
+  useEffect(() => {
+    if (!orgId) return;
+    let active = true;
+    let unsubscribe;
+    // Jednokratno učitavanje prikazuje i eventualnu pogrešku pristupa.
+    ClanoviAPI.listOnce(orgId).then(async (items) => {
+      if (!active) return;
+      setMembers(items);
+      setLoading(false);
+      unsubscribe = await ClanoviAPI.subscribe(orgId, (items) => {
+        if (active) { setMembers(items); setLoading(false); setError(""); }
+      });
+      if (!active) unsubscribe?.();
+    }).catch(() => {
+      if (active) { setLoading(false); setError("Nije moguće učitati članove. Osvježi stranicu i provjeri pristup."); }
+    });
+    return () => { active = false; unsubscribe?.(); };
+  }, [orgId]);
+
+  const today = new Date();
+  const summary = memberSummary(members, today);
+  const roles = useMemo(() => memberOptions(members, "uloga"), [members]);
+  const ranks = useMemo(() => memberOptions(members, "cin"), [members]);
+  const filtered = filterMembers(members, filters, today);
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const activePage = Math.min(page, pages);
+  const visible = filtered.slice((activePage - 1) * PAGE_SIZE, activePage * PAGE_SIZE);
+  const setFilter = (key, value) => { setFilters((previous) => ({ ...previous, [key]: value })); setPage(1); };
+  const clearFilters = () => { setFilters(emptyFilters); setPage(1); };
+
+  const save = async (payload) => {
+    if (editor?.member?.id) await ClanoviAPI.update(orgId, editor.member.id, payload);
+    else await ClanoviAPI.create(orgId, payload);
+    closeEditor();
+  };
+  const remove = async (member) => {
+    if (deleteRef.current || !window.confirm(`Obrisati člana ${member.ime} ${member.prezime} iz evidencije? Ova radnja nije povratna.`)) return;
+    deleteRef.current = true;
+    setDeleting(member.id);
+    setError("");
+    try { await ClanoviAPI.remove(orgId, member.id); }
+    catch { setError("Brisanje nije uspjelo. Pokušaj ponovno."); }
+    finally { setDeleting(""); deleteRef.current = false; }
+  };
+
+  const stats = [
+    { label: "Ukupno članova", value: summary.total, code: "", hint: "Evidencija društva" },
+    { label: "Istječe uskoro", value: summary.soon, code: "soon", hint: `Unutar ${MEDICAL_WARNING_DAYS} dana` },
+    { label: "Istekao liječnički", value: summary.expired, code: "expired", hint: "Potreban novi pregled" },
+    { label: "Bez datuma", value: summary.missing, code: "missing", hint: "Nije upisan istek" },
+  ];
+
+  return (
+    <div className="ft-members">
+      <header className="cm-page-header">
+        <div>
+          <h2>Članovi</h2>
+          <p>Evidencija članstva, činova, specijalnosti i liječničkih pregleda.</p>
+        </div>
+        <button className="cm-primary" disabled={loading || !orgId} onClick={() => setEditor({ member: null })}>+ Dodaj člana</button>
+      </header>
+
+      <div className="cm-stats">
+        {stats.map((stat) => (
+          <button type="button" key={stat.label} className={`cm-stat cm-stat-${stat.code || "total"}${filters.medical === stat.code ? " cm-stat-active" : ""}`}
+            onClick={() => { setFilters({ ...emptyFilters, medical: stat.code }); setPage(1); }} aria-pressed={filters.medical === stat.code}>
+            <span className="cm-stat-label"><i aria-hidden="true"/>{stat.label}</span>
+            <strong>{loading ? "—" : stat.value}</strong>
+            <span className="cm-stat-hint">{stat.hint}</span>
+          </button>
+        ))}
+      </div>
+
+      {error && <div className="cm-error" role="alert">{error}</div>}
+      <section className="cm-panel">
+        <div className="cm-panel-header">
+          <h3>Popis članova</h3><span>{loading ? "Učitavanje…" : `${filtered.length} od ${members.length}`}</span>
+        </div>
+        <div className="cm-filters">
+          <label className="cm-search"><span>Pretraži</span><input type="search" value={filters.search} placeholder="Ime, prezime, telefon, specijalnost…" onChange={(event) => setFilter("search", event.target.value)} /></label>
+          <label><span>Uloga</span><select value={filters.role} onChange={(event) => setFilter("role", event.target.value)}><option value="">Sve uloge</option>{roles.map((role) => <option key={role}>{role}</option>)}</select></label>
+          <label><span>Čin</span><select value={filters.rank} onChange={(event) => setFilter("rank", event.target.value)}><option value="">Svi činovi</option>{ranks.map((rank) => <option key={rank}>{rank}</option>)}</select></label>
+          <label><span>Liječnički</span><select value={filters.medical} onChange={(event) => setFilter("medical", event.target.value)}><option value="">Svi statusi</option>{MEDICAL_FILTERS.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></label>
+          {Object.values(filters).some(Boolean) && <button className="cm-quiet cm-clear" onClick={clearFilters}>Očisti filtre</button>}
+        </div>
+        {loading ? <div className="cm-empty" role="status">Učitavanje članova…</div>
+          : !visible.length ? <div className="cm-empty">
+            <strong>{members.length ? "Nema rezultata pretrage" : "Još nema članova"}</strong>
+            <p>{members.length ? "Promijeni kriterije pretrage ili očisti filtre." : "Dodaj prvog člana u evidenciju društva."}</p>
+            <button className="cm-quiet" onClick={members.length ? clearFilters : () => setEditor({ member: null })}>{members.length ? "Očisti filtre" : "Dodaj člana"}</button>
+          </div>
+          : <>
+            <div className="cm-table-wrap" tabIndex={0} role="region" aria-label="Popis članova s vodoravnim pomicanjem">
+              <table className="cm-table">
+                <thead><tr>{["Ime", "Prezime", "Uloga", "Čin", "Telefon", "E-mail", "Datum rođenja", "OIB", "Specijalnosti", "Liječnički", "Akcije"].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+                <tbody>
+                  {visible.map((member) => {
+                    const specialties = normalizeSpecialties(member.specijalnosti);
+                    return <tr key={member.id}>
+                      <td data-label="Ime" className="cm-name">{valueOrDash(member.ime)}</td>
+                      <td data-label="Prezime" className="cm-name">{valueOrDash(member.prezime)}</td>
+                      <td data-label="Uloga">{member.uloga ? <span className="cm-role">{member.uloga}</span> : "—"}</td>
+                      <td data-label="Čin">{valueOrDash(member.cin)}</td>
+                      <td data-label="Telefon" className="cm-nowrap">{valueOrDash(member.telefon)}</td>
+                      <td data-label="E-mail">{valueOrDash(member.email)}</td>
+                      <td data-label="Datum rođenja" className="cm-nowrap">{formatMemberDate(member.datumRodenja)}</td>
+                      <td data-label="OIB" className="cm-nowrap">{valueOrDash(member.oib)}</td>
+                      <td data-label="Specijalnosti"><div className="cm-specialties">{specialties.length ? specialties.map((item) => <span className="cm-chip" key={item}>{item}</span>) : "—"}</div></td>
+                      <td data-label="Liječnički" className="cm-medical-cell">
+                        <span className="cm-date">{formatMemberDate(member.lijecnicki)}</span>
+                        <MedicalBadge value={member.lijecnicki} today={today} />
+                      </td>
+                      <td data-label="Akcije" className="cm-actions-cell"><div className="cm-actions">
+                        <button className="cm-quiet" onClick={() => setEditor({ member })} disabled={!!deleting}>Uredi</button>
+                        <button className="cm-danger" onClick={() => remove(member)} disabled={!!deleting}>{deleting === member.id ? "Brisanje…" : "Obriši"}</button>
+                      </div></td>
+                    </tr>;
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <footer className="cm-pagination">
+              <span>Prikaz {(activePage - 1) * PAGE_SIZE + 1}–{Math.min(activePage * PAGE_SIZE, filtered.length)} od {filtered.length} članova</span>
+              {pages > 1 && <div><button className="cm-quiet" disabled={activePage <= 1} onClick={() => setPage(activePage - 1)}>Prethodna</button><span>{activePage} / {pages}</span><button className="cm-quiet" disabled={activePage >= pages} onClick={() => setPage(activePage + 1)}>Sljedeća</button></div>}
+            </footer>
+          </>}
+      </section>
+      {editor && <MemberEditor member={editor.member} members={members} onClose={closeEditor} onSave={save} />}
+    </div>
+  );
 }
 
 export default function Clanovi() {
   const { orgId } = useParams();
-
-  const [clanovi, setClanovi] = useState([]);
-
-  const [showForm, setShowForm] = useState(false);
-  const [ime, setIme] = useState("");
-  const [prezime, setPrezime] = useState("");
-  const [uloga, setUloga] = useState("");
-  const [telefon, setTelefon] = useState("");
-  const [email, setEmail] = useState("");
-  const [datumRodenjaDate, setDatumRodenjaDate] = useState(null);
-  const [oib, setOib] = useState("");
-  const [lijecnickiDate, setLijecnickiDate] = useState(null);
-  const [editId, setEditId] = useState(null);
-
-  // ✅ realtime subscribe PO DVD-u
-  useEffect(() => {
-    if (!orgId) return;
-
-    let unsub;
-    (async () => {
-      unsub = await ClanoviAPI.subscribe(orgId, setClanovi);
-    })();
-
-    const onEsc = (e) => {
-      if (e.key === "Escape") {
-        resetForm();
-        setShowForm(false);
-      }
-    };
-
-    window.addEventListener("keydown", onEsc);
-
-    return () => {
-      unsub && unsub();
-      window.removeEventListener("keydown", onEsc);
-    };
-  }, [orgId]);
-
-  const resetForm = () => {
-    setIme("");
-    setPrezime("");
-    setUloga("");
-    setTelefon("");
-    setEmail("");
-    setDatumRodenjaDate(null);
-    setOib("");
-    setLijecnickiDate(null);
-    setEditId(null);
-  };
-
-  // ✅ SAMO ime i prezime su obavezni
-  const requiredOk = ime.trim() && prezime.trim();
-
-  const dodajClana = async () => {
-    if (!requiredOk) return;
-
-    await ClanoviAPI.create(orgId, {
-      ime,
-      prezime,
-      uloga,
-      telefon,
-      email,
-      datumRodenja: toYMD(datumRodenjaDate),
-      oib,
-      lijecnicki: toYMD(lijecnickiDate),
-    });
-
-    resetForm();
-    setShowForm(false);
-  };
-
-  const spremiClana = async () => {
-    if (!editId || !requiredOk) return;
-
-    await ClanoviAPI.update(orgId, editId, {
-      ime,
-      prezime,
-      uloga,
-      telefon,
-      email,
-      datumRodenja: toYMD(datumRodenjaDate),
-      oib,
-      lijecnicki: toYMD(lijecnickiDate),
-    });
-
-    resetForm();
-    setShowForm(false);
-  };
-
-  const uredi = (id) => {
-    const c = clanovi.find((x) => x.id === id);
-    if (!c) return;
-
-    setEditId(id);
-    setIme(c.ime || "");
-    setPrezime(c.prezime || "");
-    setUloga(c.uloga || "");
-    setTelefon(c.telefon || "");
-    setEmail(c.email || "");
-    setDatumRodenjaDate(fromYMD(c.datumRodenja || ""));
-    setOib(c.oib || "");
-    setLijecnickiDate(fromYMD(c.lijecnicki || ""));
-    setShowForm(true);
-  };
-
-  const obrisi = async (id) => {
-    if (!window.confirm("Sigurno obrisati člana?")) return;
-    await ClanoviAPI.remove(orgId, id);
-  };
-
-  const filtered = useMemo(() => clanovi, [clanovi]);
-
-  return (
-    <div>
-      <h2>Članovi</h2>
-
-      {clanovi.length === 0 && (
-        <div className="info">
-          Nema članova u bazi. Klikni <b>Dodaj člana</b> za unos prvog.
-        </div>
-      )}
-
-      <button onClick={() => setShowForm(true)}>Dodaj člana</button>
-
-      <div className="table-wrap" style={{ marginTop: "12px" }}>
-        <table>
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Ime</th>
-              <th>Prezime</th>
-              <th>Uloga</th>
-              <th>Telefon</th>
-              <th>Email</th>
-              <th>Datum rođenja</th>
-              <th>OIB</th>
-              <th>Liječnički</th>
-              <th>Akcije</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((c, i) => (
-              <tr key={c.id}>
-                <td>{i + 1}</td>
-                <td>{c.ime}</td>
-                <td>{c.prezime}</td>
-                <td>{c.uloga || "—"}</td>
-                <td>{c.telefon || "—"}</td>
-                <td>{c.email || "—"}</td>
-                <td>{c.datumRodenja || "—"}</td>
-                <td>{c.oib || "—"}</td>
-                <td>{c.lijecnicki || "—"}</td>
-                <td>
-                  <div className="actions">
-                    <button className="btn-secondary" onClick={() => uredi(c.id)}>
-                      Uredi
-                    </button>
-                    <button className="btn-danger" onClick={() => obrisi(c.id)}>
-                      Obriši
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-            {filtered.length === 0 && (
-              <tr>
-                <td colSpan="10">Nema unosa.</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {showForm && (
-        <div
-          className="modal-overlay"
-          onClick={() => {
-            resetForm();
-            setShowForm(false);
-          }}
-        >
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3>{editId ? "Uredi člana" : "Dodaj člana"}</h3>
-
-            <div className="modal-body">
-              <div className="form-col">
-                <label>Ime *</label>
-                <input
-                  type="text"
-                  value={ime}
-                  onChange={(e) => setIme(e.target.value)}
-                />
-              </div>
-
-              <div className="form-col">
-                <label>Prezime *</label>
-                <input
-                  type="text"
-                  value={prezime}
-                  onChange={(e) => setPrezime(e.target.value)}
-                />
-              </div>
-
-              <div className="form-col">
-                <label>Uloga</label>
-                <input
-                  type="text"
-                  value={uloga}
-                  onChange={(e) => setUloga(e.target.value)}
-                />
-              </div>
-
-              <div className="form-col">
-                <label>Telefon</label>
-                <input
-                  type="text"
-                  value={telefon}
-                  onChange={(e) => setTelefon(e.target.value)}
-                />
-              </div>
-
-              <div className="form-col">
-                <label>Email</label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
-
-              <div className="form-row">
-                {editId ? (
-                  <button onClick={spremiClana} disabled={!requiredOk}>
-                    Spremi izmjene
-                  </button>
-                ) : (
-                  <button onClick={dodajClana} disabled={!requiredOk}>
-                    Spremi
-                  </button>
-                )}
-
-                <button
-                  className="btn-secondary"
-                  onClick={() => {
-                    resetForm();
-                    setShowForm(false);
-                  }}
-                >
-                  Odustani
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+  return <MemberList key={orgId} orgId={orgId} />;
 }
