@@ -1,10 +1,10 @@
 import {normalizeCalendarDate,formatCalendarDate,deadlineStatus} from "./calendarDates.js";
-import {foldText,eventDate,eventDuration,memberIds,memberTimeMap} from "./dogadajiUtils.js";
+import {foldText,eventDate,eventDuration,memberIds,memberTimeMap,eventGroup} from "./dogadajiUtils.js";
 import {vehicleDeadlines,vehicleLabel} from "./vozilaUtils.js";
 import {activeLoan,loanDisplay,loanTarget,stockRows,memberName,inventoryNumber,durationMinutes} from "./evidencijaUtils.js";
 
 export const MONTHS=["Sij","Velj","Ožu","Tra","Svi","Lip","Srp","Kol","Ruj","Lis","Stu","Pro"];
-export const KINDS=[["intervention","Intervencije"],["training","Vježbe i osposobljavanja"],["other","Ostale aktivnosti"]];
+export const KINDS=[["intervention","Intervencije"],["training","Vježbe i osposobljavanja"],["other","Ostale aktivnosti"],["youth","Podmladak / mladež"]];
 const arr=v=>Array.isArray(v)?v:[];
 const collator=new Intl.Collator("hr",{sensitivity:"base",numeric:true});
 export const orgRoute=(org,path,params={})=>{
@@ -31,7 +31,8 @@ export function eventClass(event,categories=[],activities=[]){
   const category=categories.find(c=>c.id===event.aktivnostKategorijaId)?.naziv||event.aktivnostKategorijaNaziv||"";
   const activity=activities.find(a=>a.id===event.aktivnostId)?.naziv||event.aktivnostNaziv||event.tip||event.vrsta||"";
   const value=foldText([category,activity,event.tip,event.vrsta,event.category].filter(Boolean).join(" "));
-  const kind=/\bintervenc/.test(value)?"intervention":/\b(vjezb|uvjezb|osposoblj|obuk|usavrsav)/.test(value)?"training":"other";
+  const group=eventGroup(event,categories,activities);
+  const kind=group==="intervention"?"intervention":group==="youth"?"youth":/\b(vjezb|uvjezb|osposoblj|obuk|usavrsav)/.test(value)?"training":"other";
   return {category:category||"Bez kategorije",activity:activity||"Bez vrste",kind};
 }
 export function selectEvents(events,period={},categories=[],activities=[],now=new Date(),kind=""){
@@ -59,7 +60,7 @@ export function activityStats(events,members=[],vehicles=[]){
   const people=new Map(members.map(m=>[m.id,{id:m.id,name:memberName(m),role:m.uloga||"",events:0,interventions:0,minutes:0,withoutTime:0}]));
   const cars=new Map(vehicles.map(v=>[v.id,{id:v.id,name:vehicleLabel(v),type:v.tip||"",events:0,interventions:0,eventMinutes:0}]));
   const categories=new Map();
-  const totals={events:0,intervention:0,training:0,other:0,minutes:0,memberMinutes:0,participations:0,withoutTime:0,withoutDuration:0};
+  const totals={events:0,intervention:0,training:0,other:0,youth:0,minutes:0,memberMinutes:0,participations:0,withoutTime:0,withoutDuration:0};
   for(const event of events){
     const type=event._kind||eventClass(event).kind;
     const isIntervention=type==="intervention";
@@ -96,13 +97,13 @@ export function monthSeries(events,period={}){
     if(count>0&&count<=60){
       for(let i=0;i<count;i++){
         const d=new Date(y,m-1+i,1);
-        keys.set(d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"),{intervention:0,training:0,other:0,total:0});
+        keys.set(d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"),{intervention:0,training:0,other:0,youth:0,total:0});
       }
     }
   }
   for(const e of events){
     const date=e._day||eventDay(e);if(!date)continue;
-    const key=monthKey(date),row=keys.get(key)||{intervention:0,training:0,other:0,total:0};
+    const key=monthKey(date),row=keys.get(key)||{intervention:0,training:0,other:0,youth:0,total:0};
     row[e._kind||eventClass(e).kind]++;row.total++;keys.set(key,row);
   }
   const multiYear=new Set([...keys.keys()].map(k=>k.slice(0,4))).size>1;

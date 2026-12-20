@@ -5,6 +5,7 @@ import Pocetna from "../pages/Pocetna";
 import Dogadaji from "../pages/Dogadaji";
 import Statistika from "../pages/Statistika";
 import Clanovi from "../pages/Clanovi";
+import Podmladak from "../pages/Podmladak";
 import Vozila from "../pages/Vozila";
 import Posudbe from "../pages/Posudbe";
 import KnjigaZaduzenja from "../pages/KnjigaZaduzenja";
@@ -19,7 +20,7 @@ import IzvjestajiSjednica from "../pages/IzvjestajiSjednica";
 import PregledOpremeAtesti from "../pages/PregledOpremeAtesti";
 
 import useActiveOrg from "../hooks/useActiveOrg";
-import {MODULES,mayView,mayEdit} from "../pages/permissionsUtils";
+import {MODULES,mayView,mayEdit,mayViewYouth} from "../pages/permissionsUtils";
 import {PermissionPage,LimitedHome} from "./PermissionViews";
 import Korisnici from "../pages/Korisnici";
 
@@ -33,6 +34,7 @@ export default function AppOrgRoutes(props) {
   return <Routes>
     <Route path="/" element={role==="admin"?<Pocetna {...props}/>:<LimitedHome/>}/>
     {MODULES.map(([key,,path])=><Route key={key} path={path} element={<PermissionPage module={key}>{elements[key]}</PermissionPage>}/>)}
+    <Route path="/podmladak" element={mayViewYouth(session)?<Podmladak/>:<Navigate to={`/app/${orgId}`} replace/>}/>
     <Route path="/masovno-zaduzivanje" element={mayEdit(session,"zaduzenja")?<PermissionPage module="zaduzenja"><MasovnoZaduzenje {...props}/></PermissionPage>:<Navigate to={`/app/${orgId}/knjiga-zaduzenja`} replace/>}/>
     <Route path="/korisnici" element={role==="admin"?<Korisnici/>:<Navigate to={`/app/${orgId}`} replace/>}/>
     <Route path="*" element={<Navigate to={`/app/${orgId}`} replace/>}/>

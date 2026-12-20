@@ -2,6 +2,21 @@
 export const foldText = (value) => String(value ?? "").toLocaleLowerCase("hr")
   .normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/đ/g, "d").trim();
 
+export const EVENT_GROUPS=[["intervention","Intervencija"],["activity","Ostala aktivnost"],["youth","Podmladak / mladež"]];
+export const eventGroupLabel=key=>EVENT_GROUPS.find(([id])=>id===key)?.[1]||"Aktivnost";
+export function categoryGroup(category={}){
+  if(EVENT_GROUPS.some(([id])=>id===category.vrstaDogadaja))return category.vrstaDogadaja;
+  const text=foldText(category.naziv);
+  return /\bintervenc/.test(text)?"intervention":/\b(podmla|mladez|djece|djeca|djecj|djecu)/.test(text)?"youth":"activity";
+}
+export function eventGroup(event={},categories=[],activities=[]){
+  if(EVENT_GROUPS.some(([id])=>id===event.vrstaDogadaja))return event.vrstaDogadaja;
+  const cat=categories.find(c=>c.id===event.aktivnostKategorijaId);
+  if(cat?.vrstaDogadaja)return categoryGroup(cat);
+  const a=activities.find(r=>r.id===event.aktivnostId);
+  return categoryGroup({naziv:[cat?.naziv||event.aktivnostKategorijaNaziv,a?.naziv||event.aktivnostNaziv,event.tip,event.vrsta,event.category].filter(Boolean).join(" ")});
+}
+
 export const eventDate = (value) => {
   if (!value) return null;
   const d = value?.toDate ? value.toDate() : new Date(value);
@@ -45,14 +60,16 @@ export function categoryOptions(events, categories) {
   return [...options].map(([value,label]) => ({value,label})).sort((a,b) => a.label.localeCompare(b.label,"hr"));
 }
 
-export function filterEvents(events, {query="", year="", month="", category="", sort="newest", vehicleId=""}, lookups = {}) {
+export function filterEvents(events, {query="", year="", month="", category="", sort="newest", vehicleId="", group=""}, lookups = {}) {
   const term = foldText(query);
   const names = lookups.members || new Map();
   const cars = lookups.vehicles || new Map();
   const equipment = lookups.equipment || new Map();
   const cats = lookups.categories || [];
+  const activities=lookups.activities||[];
   const result = events.filter(event => {
     const date = eventDate(event.pocetak);
+    if(group&&eventGroup(event,cats,activities)!==group)return false;
     if (year && (!date || String(date.getFullYear()) !== year)) return false;
     if (month && (!date || String(date.getMonth()+1) !== month)) return false;
     if (category && categoryKey(event) !== category) return false;
@@ -96,7 +113,9 @@ export function parseMemberTime(value) {
 
 export function activityTone(event) {
   const key = foldText([event.aktivnostKategorijaNaziv,event.aktivnostNaziv,event.tip].filter(Boolean).join(" "));
-  if (key.includes("intervenc") || key.includes("pozar")) return "red";
+  const group=eventGroup(event);
+  if(group==="intervention")return "red";
+  if(group==="youth")return "green";
   if (key.includes("vjezb") || key.includes("osposob") || key.includes("obuk")) return "blue";
   if (key.includes("prevent")) return "green";
   return "neutral";

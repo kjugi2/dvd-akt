@@ -43,7 +43,7 @@ function Dashboard({orgId}){
         <small>{progress.total} sudionika{progress.total?" · "+progress.recorded+"/"+progress.total+" s vremenom":""}</small>
       </div>
       <div className="fi-row-side">
-        <Tone code={e._kind==="intervention"?"red":e._kind==="training"?"blue":"neutral"}>{e._kind==="intervention"?"Intervencija":e._kind==="training"?"Vježba / obuka":"Aktivnost"}</Tone>
+        <Tone code={e._kind==="intervention"?"red":e._kind==="training"?"blue":e._kind==="youth"?"green":"neutral"}>{e._kind==="intervention"?"Intervencija":e._kind==="training"?"Vježba / obuka":e._kind==="youth"?"Podmladak":"Aktivnost"}</Tone>
         <small>{e._start.toLocaleTimeString("hr-HR",{hour:"2-digit",minute:"2-digit"})}</small>
         {activityTab!=="upcoming"&&progress.missing>0&&<Tone code="soon">{progress.missing} bez vremena</Tone>}
       </div>
@@ -52,12 +52,12 @@ function Dashboard({orgId}){
   return <div className="ft-insights ft-home">
     <header className="home-heading">
       <div><p>{now.toLocaleDateString("hr-HR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</p><h2>{name}</h2><span>Operativni pregled društva</span></div>
-      <ActionLink org={orgId} path="dogadaji" params={{novi:1}} primary>+ Dodaj aktivnost</ActionLink>
+      <div className="fi-actions"><ActionLink org={orgId} path="dogadaji" params={{novi:1,novaVrsta:"intervention"}}>+ Intervencija</ActionLink><ActionLink org={orgId} path="dogadaji" params={{novi:1}} primary>+ Dodaj aktivnost</ActionLink></div>
     </header>
     {error?<Notice error>{error}. Dio podataka trenutno nije dostupan.</Notice>:!NAMES.every(key=>readyBy[key])?<Notice>Učitavanje evidencija društva…</Notice>:null}
     <div className="home-metrics">
       <Metric label="Intervencije" value={val(activityReady,stats.intervention)} detail={year+". godina"} tone="red" to={statsLink("intervention")}/>
-      <Metric label="Ostale aktivnosti" value={val(activityReady,stats.training+stats.other)} detail={activityReady?stats.training+" vježbi i osposobljavanja":"Ova godina"} tone="blue" to={statsLink("")}/>
+      <Metric label="Ostale aktivnosti" value={val(activityReady,stats.training+stats.other+stats.youth)} detail={activityReady?stats.training+" vježbi / obuka · "+stats.youth+" podmladak":"Ova godina"} tone="blue" to={statsLink("")}/>
       <Metric label="Sati članova" value={val(activityReady,durationLabel(stats.memberMinutes))} detail={activityReady?stats.participations+" sudjelovanja · "+stats.withoutTime+" bez vremena":"Ova godina"} to={statsLink("")}/>
       <Metric label="Raspoloživa vozila" value={val(readyBy.vozila,data.vozila.filter(vehicleAvailable).length+" / "+data.vozila.length)} detail="Operativna i nisu na terenu" tone="green" to={go("vozila")}/>
     </div>
@@ -96,6 +96,7 @@ function Dashboard({orgId}){
 
     <div className="home-directory">
       <Link to={go("clanovi")}><span>Članovi u evidenciji</span><strong>{val(readyBy.clanovi,data.clanovi.length)}</strong><small>Otvori članove →</small></Link>
+      <Link to={go("podmladak")}><span>Djeca / podmladak</span><strong>{val(activityReady,stats.youth)}</strong><small>Aktivnosti ove godine →</small></Link>
       <Link to={go("inventura")}><span>Stavke inventara</span><strong>{val(readyBy.inventar,data.inventar.filter(a=>a.status!=="Rashodovano").length)}</strong><small>Otvori inventuru →</small></Link>
       <Link to={go("posudbe")}><span>Posudbe opreme</span><strong>{val(readyBy.posudbe,data.posudbe.filter(r=>!r.razduzenoDatum).length)}</strong><small>Aktivne posudbe i povrati →</small></Link>
       <Link to={go("knjiga-zaduzenja")}><span>Knjiga zaduženja</span><strong>Oprema</strong><small>Pregled i razduženja →</small></Link>

@@ -1,3 +1,4 @@
+import FilterDisclosure from "../components/FilterDisclosure";
 import useActiveOrg from "../hooks/useActiveOrg";
 import {mayDelete} from "./permissionsUtils";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
@@ -253,13 +254,14 @@ function VehicleWorkspace({ orgId }) {
     <OperationalSection orgId={orgId} scope="vehicles" linkedId={linkedVehicle}/>
     <section className="vc-panel">
       <header className="vc-panel-header"><h3>Vozni park</h3><span>{loaded?`${filtered.length} od ${vehicles.length} vozila`:"Učitavanje…"}</span></header>
+<FilterDisclosure active={[...Object.values(filters),linkedVehicle].filter(Boolean).length} onClear={clear}>
       <div className="vc-filters">
         <label className="vc-search"><span>Pretraži</span><input type="search" value={filters.search} onChange={e=>filter("search",e.target.value)} placeholder="Model, registracija, oznaka…"/></label>
         <label><span>Tip vozila</span><select value={filters.type} onChange={e=>filter("type",e.target.value)}><option value="">Svi tipovi</option>{types.map(type=><option key={type}>{type}</option>)}</select></label>
         <label><span>Status</span><select value={filters.health?"@"+filters.health:filters.status} onChange={e=>setFilters(prev=>({...prev,status:e.target.value.startsWith("@")?"":e.target.value,health:e.target.value.startsWith("@")?e.target.value.slice(1):""}))}><option value="">Svi statusi</option><option value="@unavailable">Nije operativno</option><option value="@available">Raspoloživo</option><option value="@terrain">Na terenu</option>{statuses.map(status=><option key={status}>{status}</option>)}</select></label>
         <label><span>Rokovi</span><select value={filters.deadline} onChange={e=>filter("deadline",e.target.value)}><option value="">Svi rokovi</option><option value="attention">Za provjeru</option><option value="soon">Istječe uskoro</option><option value="expired">Rok prošao</option><option value="missing">Nije upisan</option><option value="valid">Važeći rok</option></select></label>
-        {(linkedVehicle||Object.values(filters).some(Boolean))&&<button className="vc-quiet" onClick={clear}>Očisti filtre</button>}
       </div>
+</FilterDisclosure>
       {!loaded?<div className="vc-empty">Učitavanje vozila…</div>:!filtered.length?<div className="vc-empty"><strong>{vehicles.length?"Nema rezultata":"Još nema vozila"}</strong><p>{vehicles.length?"Promijeni kriterije ili očisti filtre.":"Dodaj prvo vozilo u evidenciju društva."}</p><button className="vc-quiet" onClick={vehicles.length?clear:()=>setEditor({vehicle:null})}>{vehicles.length?"Očisti filtre":"Dodaj vozilo"}</button></div>:<div className="vc-grid">{filtered.map(vehicle=><VehicleCard key={vehicle.id} vehicle={vehicle} orgId={orgId} refs={references.get(vehicle.id)||emptyRefs} eventsReady={eventsReady} assetsReady={assetsReady} onEdit={vehicle=>setEditor({vehicle})} onDelete={remove} deleting={deleting} today={today}/>)}</div>}
     </section>
     {editor&&<VehicleEditor vehicle={editor.vehicle} vehicles={vehicles} close={close} save={save}/>}

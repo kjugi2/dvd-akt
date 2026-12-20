@@ -69,13 +69,20 @@ export function memberOptions(members, field) {
   return [...new Set(members.flatMap(member=>field==="duznosti"?normalizeSpecialties(member.duznosti):[string(member[field])]).filter(Boolean))].sort(collator.compare);
 }
 
-export function filterMembers(members, { search = "", role = "", rank = "", medical = "" } = {}, today = new Date()) {
+export function filterMembers(members, { search = "", role = "", rank = "", medical = "", group = "" } = {}, today = new Date()) {
   const terms = searchable(search).split(/\s+/).filter(Boolean);
   return members.filter((member) => {
+    if(group==="youth"&&!isYouthMember(member)||group==="other"&&isYouthMember(member))return false;
     if (role && string(member.uloga) !== role && !normalizeSpecialties(member.duznosti).includes(role)) return false;
     if (rank && string(member.cin) !== rank) return false;
     if (medical && medicalStatus(member.lijecnicki, today).code !== medical) return false;
     const haystack = searchable([...textFields.map((key) => member[key]), ...normalizeSpecialties(member.specijalnosti), ...normalizeSpecialties(member.duznosti), ...dateFields.map((key) => formatMemberDate(member[key]))].join(" "));
     return terms.every((term) => haystack.includes(term));
   }).sort((a, b) => collator.compare(string(a.prezime), string(b.prezime)) || collator.compare(string(a.ime), string(b.ime)));
+}
+
+// Članstvo se određuje prema evidentiranoj ulozi, ne proizvoljno prema dobi.
+export const YOUTH_ROLES=["Podmladak","Mladež"];
+export function isYouthMember(member={}){
+  return /\b(podmla|mladez|djecj|djeca|dijete)/.test(searchable(member.uloga));
 }

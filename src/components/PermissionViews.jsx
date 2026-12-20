@@ -2,7 +2,7 @@ import {useState} from "react";
 import {Link} from "react-router-dom";
 import useActiveOrg from "../hooks/useActiveOrg";
 import useBookData from "../hooks/useBookData";
-import {MODULES,LABELS,LEVELS,mayView,mayEdit,level,fullPage,DEPENDENCIES} from "../pages/permissionsUtils";
+import {MODULES,LABELS,LEVELS,mayView,mayEdit,level,fullPage,DEPENDENCIES,mayViewYouth} from "../pages/permissionsUtils";
 import {formatCalendarDate} from "../pages/calendarDates";
 import {vehicleLabel} from "../pages/vozilaUtils";
 import {Table,Notice,Panel} from "./InsightUI";
@@ -14,7 +14,7 @@ export function LimitedHome(){
   const names=entries.map(([key])=>key).filter(key=>!["statistika","izvjestajiSjednica"].includes(key));
   const {data,readyBy}=useBookData(session.orgId,names);
   return <div className="perm-page"><header className="perm-header"><div><h2>Početna</h2><p>Dobro došao/la{session.fullName?", "+session.fullName:""}. Tvoje dostupne evidencije.</p></div>{mayEdit(session,"dogadaji")&&fullPage(session,"dogadaji")&&<Link className="fi-btn fi-primary" to={"/app/"+session.orgId+"/dogadaji?novi=1"}>+ Dodaj događaj</Link>}</header>
-    {!entries.length?<div className="perm-notice">Administrator još nije dodijelio pristup evidencijama. Obrati se administratoru svojeg DVD-a.</div>:<div className="perm-home-grid">{entries.map(([key,label,path])=><Link key={key} to={"/app/"+session.orgId+path}>{label}<small>{LEVELS[level(session,key)]}{readyBy[key]?" · "+(key==="posudbe"?(data[key]||[]).filter(r=>!r.razduzenoDatum).length+" aktivnih posudbi":(data[key]?.length||0)+" zapisa"):""}</small></Link>)}</div>}
+    {!entries.length?<div className="perm-notice">Administrator još nije dodijelio pristup evidencijama. Obrati se administratoru svojeg DVD-a.</div>:<div className="perm-home-grid">{entries.map(([key,label,path])=><Link key={key} to={"/app/"+session.orgId+path}>{label}<small>{LEVELS[level(session,key)]}{readyBy[key]?" · "+(key==="posudbe"?(data[key]||[]).filter(r=>!r.razduzenoDatum).length+" aktivnih posudbi":(data[key]?.length||0)+" zapisa"):""}</small></Link>)}{mayViewYouth(session)&&<Link to={"/app/"+session.orgId+"/podmladak"}>Djeca / podmladak<small>Članstvo i aktivnosti</small></Link>}</div>}
   </div>;
 }
 

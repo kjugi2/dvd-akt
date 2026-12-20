@@ -29,7 +29,7 @@ function Workspace({orgId}){
     {error?<Notice error>{error}</Notice>:!ready?<Notice>Učitavanje evidencija…</Notice>:!valid?<Notice error>Ispravi odabrano razdoblje.</Notice>:null}
     <div className="fi-metrics">
       <Metric label="Ukupno aktivnosti" value={val(totals.events)} tone="blue"/>
-      <Metric label="Intervencije" value={val(totals.intervention)} tone="red" detail={available?totals.training+" vježbi / osposobljavanja":undefined}/>
+      <Metric label="Intervencije" value={val(totals.intervention)} tone="red" detail={available?totals.training+" vježbi / obuka · "+totals.youth+" podmladak":undefined}/>
       <Metric label="Sati članova" value={val(durationLabel(totals.memberMinutes))} detail="Samo evidentirano vrijeme"/>
       <Metric label="Sudjelovanja članova" value={val(totals.participations)} detail={available?totals.withoutTime+" bez upisanog vremena":undefined}/>
     </div>

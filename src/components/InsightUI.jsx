@@ -53,11 +53,11 @@ export function MonthChart({rows}){
   const max=Math.max(1,...rows.map(r=>r.total));
   const chartMax=Math.max(4,Math.ceil(max/4)*4);
   return <div className="fi-chart">
-    <div className="fi-chart-legend"><span><i className="fi-chart-intervention"/>Intervencije</span><span><i className="fi-chart-training"/>Vježbe i osposobljavanja</span><span><i className="fi-chart-other"/>Ostale aktivnosti</span></div>
+    <div className="fi-chart-legend"><span><i className="fi-chart-intervention"/>Intervencije</span><span><i className="fi-chart-training"/>Vježbe i osposobljavanja</span><span><i className="fi-chart-other"/>Ostale aktivnosti</span><span><i className="fi-chart-youth"/>Podmladak</span></div>
     <div className="fi-chart-scroll"><div className="fi-chart-plot" style={{minWidth:rows.length>15?rows.length*39:undefined}}>
       <div className="fi-axis">{[4,3,2,1,0].map(n=><span key={n}>{Math.round(chartMax*n/4)}</span>)}</div>
       <div className="fi-chart-main"><div className="fi-gridlines">{[4,3,2,1,0].map(n=><i key={n} style={{bottom:n*25+"%"}}/>)}</div><div className="fi-bars" style={{gridTemplateColumns:`repeat(${rows.length},minmax(24px,1fr))`}}>
-        {rows.map(r=><div className="fi-bar-cell" key={r.key} title={`${r.label}: ${r.total} događaja (${r.intervention} intervencija, ${r.training} vježbi/osposobljavanja, ${r.other} ostalo)`}><div className="fi-bar-track"><div className="fi-bar-stack" style={{height:Math.max(0,r.total/chartMax*100)+"%"}}>{r.total>0&&<span className="fi-bar-total">{r.total}</span>}{r.other>0&&<i className="fi-chart-other" style={{flex:r.other}}/>}{r.training>0&&<i className="fi-chart-training" style={{flex:r.training}}/>}{r.intervention>0&&<i className="fi-chart-intervention" style={{flex:r.intervention}}/>}</div></div><span className="fi-bar-label">{r.label}</span></div>)}
+        {rows.map(r=><div className="fi-bar-cell" key={r.key} title={`${r.label}: ${r.total} događaja (${r.intervention} intervencija, ${r.training} vježbi/osposobljavanja, ${r.other} ostalo, ${r.youth||0} podmladak)`}><div className="fi-bar-track"><div className="fi-bar-stack" style={{height:Math.max(0,r.total/chartMax*100)+"%"}}>{r.total>0&&<span className="fi-bar-total">{r.total}</span>}{r.youth>0&&<i className="fi-chart-youth" style={{flex:r.youth}}/>}{r.other>0&&<i className="fi-chart-other" style={{flex:r.other}}/>}{r.training>0&&<i className="fi-chart-training" style={{flex:r.training}}/>}{r.intervention>0&&<i className="fi-chart-intervention" style={{flex:r.intervention}}/>}</div></div><span className="fi-bar-label">{r.label}</span></div>)}
       </div></div>
     </div></div>
   </div>;

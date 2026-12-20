@@ -125,6 +125,7 @@ function AppLayout({
             <Route path="/dogadaji-aktivnosti" element={<OrgRedirect to="/dogadaji-aktivnosti" />} />
             <Route path="/statistika" element={<OrgRedirect to="/statistika" />} />
             <Route path="/clanovi" element={<OrgRedirect to="/clanovi" />} />
+            <Route path="/podmladak" element={<OrgRedirect to="/podmladak" />} />
             <Route path="/vozila" element={<OrgRedirect to="/vozila" />} />
             <Route path="/posudbe" element={<OrgRedirect to="/posudbe" />} />
             <Route path="/knjiga-zaduzenja" element={<OrgRedirect to="/knjiga-zaduzenja" />} />

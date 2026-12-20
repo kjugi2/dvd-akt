@@ -7,7 +7,7 @@ import {IzvjestajiSjednicaAPI} from "../services/db";
 import {InsightHeader,Notice,Empty,Panel,Table,PeriodControls,PrintHeader,Metric,printReport,useOrgName,number} from "../components/InsightUI";
 import {BookModal,Field,Section} from "../components/BookUI";
 import {yearRange,rangeLabel,rangeValid,selectEvents,activityStats,controlRows,controlSummary,currentLoans,deadlineRows,deadlineCounts,DEADLINE_GROUPS,meetingPayload,meetingName,eventVehicleIds} from "./insightsUtils";
-import {durationLabel,eventDuration,memberIds,foldText} from "./dogadajiUtils";
+import {durationLabel,eventDuration,memberIds,foldText,eventGroupLabel} from "./dogadajiUtils";
 import {normalizeCalendarDate,formatCalendarDate} from "./calendarDates";
 import {memberName,qtyLabel,csvDownload} from "./evidencijaUtils";
 import "./Evidencije.css";
@@ -23,7 +23,7 @@ function makeReport(type,data,period,kind,now,onlyAttention){
   const time=key=>r=>durationLabel(r[key]);
   const date=key=>r=>formatCalendarDate(r[key]);
   const result={title:TYPES.find(([k])=>k===type)[1],period:rangeLabel(period),rows:[],columns:[],metrics:[],note:""};
-  if(type==="activities")Object.assign(result,{rows:selected,columns:[col("_day","Datum",date("_day")),col("naziv","Događaj",r=>r.naziv||r.naslov||"Aktivnost"),col("_category","Kategorija"),col("_activity","Vrsta"),col("lokacija","Lokacija"),col("clanovi","Članovi",r=>memberIds(r).length),col("vozila","Vozila",r=>eventVehicleIds(r).length),col("trajanje","Trajanje",r=>durationLabel(eventDuration(r)))],metrics:[m("Aktivnosti",totals.events),m("Intervencije",totals.intervention),m("Vježbe / obuka",totals.training),m("Sati članova",durationLabel(totals.memberMinutes))],note:future.length+" budućih događaja izostavljeno; "+undated+" zapisa u evidenciji nema valjan datum. "+totals.withoutDuration+" događaja nema valjano trajanje."});
+  if(type==="activities")Object.assign(result,{rows:selected,columns:[col("_day","Datum",date("_day")),col("naziv","Događaj",r=>r.naziv||r.naslov||"Aktivnost"),col("vrstaDogadaja","Skupina",r=>eventGroupLabel(r._kind==="intervention"?"intervention":r._kind==="youth"?"youth":"activity")),col("_category","Kategorija"),col("_activity","Vrsta"),col("lokacija","Lokacija"),col("clanovi","Članovi",r=>memberIds(r).length),col("vozila","Vozila",r=>eventVehicleIds(r).length),col("trajanje","Trajanje",r=>durationLabel(eventDuration(r)))],metrics:[m("Aktivnosti",totals.events),m("Intervencije",totals.intervention),m("Vježbe / obuka",totals.training),m("Podmladak",totals.youth),m("Sati članova",durationLabel(totals.memberMinutes))],note:future.length+" budućih događaja izostavljeno; "+undated+" zapisa u evidenciji nema valjan datum. "+totals.withoutDuration+" događaja nema valjano trajanje."});
   if(type==="members")Object.assign(result,{rows:people,columns:[col("name","Član"),col("role","Uloga"),col("events","Sudjelovanja"),col("interventions","Intervencije"),col("minutes","Vrijeme",time("minutes")),col("withoutTime","Bez upisanog vremena")],metrics:[m("Članovi",people.length),m("Sudjelovanja",totals.participations),m("Evidentirani sati",durationLabel(totals.memberMinutes)),m("Bez vremena",totals.withoutTime)],note:"Sati se računaju samo iz individualno evidentiranog vremena, bez procjena."});
   if(type==="vehicles")Object.assign(result,{rows:vehicles,columns:[col("name","Vozilo"),col("type","Tip"),col("events","Angažmani"),col("interventions","Intervencije"),col("eventMinutes","Trajanje događaja",time("eventMinutes"))],metrics:[m("Vozila",vehicles.length),m("Angažmani",vehicles.reduce((s,v)=>s+v.events,0)),m("Intervencije",vehicles.reduce((s,v)=>s+v.interventions,0))],note:"Trajanje povezanih događaja nije vrijeme vožnje ili rada motora."});
   if(type==="equipment"){
@@ -42,7 +42,7 @@ function makeReport(type,data,period,kind,now,onlyAttention){
     const all=deadlineRows(data.clanovi,data.atesti,data.vozila,now),counts=deadlineCounts(all),rows=onlyAttention?all.filter(r=>r.code!=="valid"):all;
     Object.assign(result,{period:"Trenutno stanje na "+formatCalendarDate(now)+(onlyAttention?" · Rokovi za provjeru":""),rows:rows.map(r=>({...r,id:r.group+":"+r.id})),columns:[col("group","Evidencija",r=>DEADLINE_GROUPS.find(([g])=>g===r.group)?.[1]),col("name","Naziv"),col("detail","Rok"),col("date","Vrijedi do",date("date")),col("label","Status")],metrics:[m("Isteklo",counts.expired),m("Istječe u 30 dana",counts.soon),m("Bez datuma",counts.missing),m("Važeće",counts.valid)]});
   }
-  if(["activities","members","vehicles"].includes(type)&&kind)result.period+=" · "+({intervention:"Intervencije",training:"Vježbe i osposobljavanja",other:"Ostale aktivnosti"}[kind]);
+  if(["activities","members","vehicles"].includes(type)&&kind)result.period+=" · "+({intervention:"Intervencije",training:"Vježbe i osposobljavanja",other:"Ostale aktivnosti",youth:"Podmladak / mladež"}[kind]);
   return result;
 }
 function ReportPreview({orgName,report}){

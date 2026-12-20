@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {initializeTestEnvironment} from "@firebase/rules-unit-testing";
 import {doc,getDocFromServer,setDoc,serverTimestamp} from "firebase/firestore";
-import {saveEventAttendanceInDb} from "../src/services/attendanceCore.js";
+import {saveEventAttendanceInDb,saveEventDetailsInDb} from "../src/services/attendanceCore.js";
 import {attendanceDrafts,attendanceRange} from "../src/pages/attendanceUtils.js";
 import {activityStats} from "../src/pages/insightsUtils.js";
 
@@ -49,5 +49,9 @@ try{
   assert.deepEqual(saved.clanSudjelovanje.map(r=>[r.id,r.minutes]),[["a",60],["b",92],["c",45]]);
   assert.equal(activityStats([saved]).totals.memberMinutes,197);
   await assert.rejects(()=>saveEventAttendanceInDb(outsider,org,saved,updated));
+  await assert.rejects(()=>saveEventDetailsInDb(a,org,event,{naziv:"Stari obrazac",clanSudjelovanje:[]}),/u međuvremenu/);
+  await saveEventDetailsInDb(a,org,saved,{naziv:"Uređen naziv",vrstaDogadaja:"youth",clanoviPodmlatka:["a","b"]});
+  saved=await read();assert.equal(saved.vrstaDogadaja,"youth");assert.deepEqual(saved.clanoviPodmlatka,["a","b"]);assert.equal(activityStats([saved]).totals.memberMinutes,197);
+  await assert.rejects(()=>saveEventDetailsInDb(outsider,org,saved,{naziv:"Nedopušteno"}));
   console.log("PROLAZ: individualna vremena, zaštita od istodobnog prepisivanja i dozvole društva.");
 }finally{await env.cleanup();}

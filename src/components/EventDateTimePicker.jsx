@@ -4,10 +4,26 @@ import { format } from "date-fns";
 import hr from "date-fns/locale/hr";
 import "react-datepicker/dist/react-datepicker.css";
 import "./EventDateTimePicker.css";
-import { clockText, onCalendarDay, padTime, setClock, timeAnchor, validClockPart } from "../pages/eventTimeUtils";
+import { clockText, onCalendarDay, padTime, setClock, timeAnchor, validClockPart, stepClockPart } from "../pages/eventTimeUtils";
 
-const hours = Array.from({ length: 24 }, (_, i) => padTime(i));
-const minutes = Array.from({ length: 12 }, (_, i) => padTime(i * 5));
+function ClockPart({id,label,value,setValue,max,autoFocus=false}){
+  const valid=validClockPart(value,max);
+  const step=delta=>setValue(prev=>stepClockPart(prev,max,delta));
+  return <div className="etp-clock-part">
+    <label htmlFor={id}>{label}</label>
+    <div className="etp-stepper">
+      <input id={id} autoFocus={autoFocus} type="text" inputMode="numeric" autoComplete="off" maxLength={2}
+        role="spinbutton" aria-valuemin={0} aria-valuemax={max} aria-valuenow={valid?Number(value):undefined} aria-invalid={!valid}
+        value={value} onChange={e=>{if(/^\d{0,2}$/.test(e.target.value))setValue(e.target.value);}}
+        onFocus={e=>e.target.select()} onBlur={()=>{if(valid)setValue(padTime(Number(value)));}}
+        onKeyDown={e=>{if(e.key==="ArrowUp"||e.key==="ArrowDown"){e.preventDefault();step(e.key==="ArrowUp"?1:-1);}}}/>
+      <div className="etp-step-buttons">
+        <button type="button" className="etp-step" aria-label={"Povećaj "+label.toLowerCase()} onClick={()=>step(1)}>▲</button>
+        <button type="button" className="etp-step" aria-label={"Smanji "+label.toLowerCase()} onClick={()=>step(-1)}>▼</button>
+      </div>
+    </div>
+  </div>;
+}
 
 function ClockPanel({ id, label, value, fallback, onApply, onClose, timeOnly = false }) {
   // Keep the selected day fixed while editing a draft time.
@@ -22,10 +38,6 @@ function ClockPanel({ id, label, value, fallback, onApply, onClose, timeOnly = f
   const hourOk = validClockPart(hour, 23);
   const minuteOk = validClockPart(minute, 59);
   const result = setClock(anchor, hour, minute);
-  const updatePart = setter => e => {
-    const next = e.target.value;
-    if (/^\d{0,2}$/.test(next)) setter(next);
-  };
   const useCurrentTime = () => {
     const now = new Date();
     setHour(padTime(now.getHours()));
@@ -39,23 +51,9 @@ function ClockPanel({ id, label, value, fallback, onApply, onClose, timeOnly = f
         <button type="button" className="etp-now" onClick={useCurrentTime}>Sada</button>
       </div>
       <div className="etp-clock-inputs">
-        <label htmlFor={id + "-hour"}>Sat
-          <input id={id + "-hour"} autoFocus type="text" inputMode="numeric" autoComplete="off" maxLength={2}
-            aria-invalid={!hourOk} value={hour} onChange={updatePart(setHour)} onFocus={e => e.target.select()} />
-        </label>
+        <ClockPart id={id+"-hour"} label="Sat" value={hour} setValue={setHour} max={23} autoFocus/>
         <span aria-hidden="true">:</span>
-        <label htmlFor={id + "-minute"}>Minuta
-          <input id={id + "-minute"} type="text" inputMode="numeric" autoComplete="off" maxLength={2}
-            aria-invalid={!minuteOk} value={minute} onChange={updatePart(setMinute)} onFocus={e => e.target.select()} />
-        </label>
-      </div>
-      <small className="etp-caption">Sati</small>
-      <div className="etp-grid" role="group" aria-label="Sati">
-        {hours.map(h => <button key={h} type="button" className="etp-chip" aria-pressed={hourOk && Number(h) === Number(hour)} onClick={() => setHour(h)}>{h}</button>)}
-      </div>
-      <small className="etp-caption">Minute</small>
-      <div className="etp-grid" role="group" aria-label="Minute">
-        {minutes.map(m => <button key={m} type="button" className="etp-chip" aria-pressed={minuteOk && Number(m) === Number(minute)} onClick={() => setMinute(m)}>{m}</button>)}
+        <ClockPart id={id+"-minute"} label="Minuta" value={minute} setValue={setMinute} max={59}/>
       </div>
       {!result && <p className="etp-error" role="alert">{!hourOk || !minuteOk ? "Unesi sat 00–23 i minutu 00–59." : "To vrijeme ne postoji na odabranom datumu."}</p>}
       <div className="etp-panel-actions">

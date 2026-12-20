@@ -1,17 +1,18 @@
+import FilterDisclosure from "../components/FilterDisclosure";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ClanoviAPI } from "../services/db";
 import {
   filterMembers, memberForm, memberPayload, memberRequiredOk, memberOptions,
   memberSummary, medicalStatus, formatMemberDate, normalizeSpecialties,
-  MEDICAL_FILTERS, MEDICAL_WARNING_DAYS,
+  MEDICAL_FILTERS, MEDICAL_WARNING_DAYS, YOUTH_ROLES, isYouthMember,
 } from "./clanoviUtils";
 import MemberImport from "../components/MemberImport";
 import "./Clanovi.css";
 import useActiveOrg from "../hooks/useActiveOrg";
-import {mayEdit,mayDelete,mayView} from "./permissionsUtils";
+import {mayEdit,mayDelete,mayView,mayViewYouth} from "./permissionsUtils";
 
-const emptyFilters = { search: "", role: "", rank: "", medical: "" };
+const emptyFilters = { search: "", role: "", rank: "", medical: "", group:"" };
 const PAGE_SIZE = 25;
 const valueOrDash = (value) => value || "—";
 
@@ -26,8 +27,8 @@ function MemberField({ label, name, form, setForm, required = false, ...props })
   );
 }
 
-function MemberEditor({ member, members, onClose, onSave, medicalEditable }) {
-  const [form, setForm] = useState(() => memberForm(member || {}));
+function MemberEditor({ member, members, onClose, onSave, medicalEditable,initialRole="" }) {
+  const [form, setForm] = useState(() => memberForm(member || {uloga:initialRole}));
   const [specialty, setSpecialty] = useState("");
   const [dutiesText,setDutiesText]=useState(()=>normalizeSpecialties(member?.duznosti).join(", "));
   const [saving, setSaving] = useState(false);
@@ -35,7 +36,7 @@ function MemberEditor({ member, members, onClose, onSave, medicalEditable }) {
   const dialogRef = useRef(null);
   const savingRef = useRef(false);
   const options = useMemo(() => ({
-    roles: memberOptions(members, "uloga"),
+    roles: [...new Set([...YOUTH_ROLES,...memberOptions(members, "uloga")])],
     ranks: memberOptions(members, "cin"),
     specialties: normalizeSpecialties(members.flatMap((item) => normalizeSpecialties(item.specijalnosti))),
   }), [members]);
@@ -281,6 +282,11 @@ function MemberList({ orgId }) {
     return () => { active = false; unsubscribe?.(); };
   }, [orgId]);
 
+  useEffect(()=>{
+    if(params.get("novi")!=="podmladak"||!canEdit||loading)return;
+    setEditor({member:null,initialRole:"Podmladak"});
+    const next=new URLSearchParams(params);next.delete("novi");setParams(next,{replace:true});
+  },[params,canEdit,loading]);
   const today = new Date();
   const summary = memberSummary(members, today);
   const roles = useMemo(() => [...new Set([...memberOptions(members, "uloga"),...memberOptions(members,"duznosti")])].sort((a,b)=>a.localeCompare(b,"hr")), [members]);
@@ -308,7 +314,7 @@ function MemberList({ orgId }) {
   };
 
   const stats = [
-    { label: "Ukupno članova", value: summary.total, code: "", hint: "Evidencija društva" },
+    { label: "Ukupno članova", value: summary.total, code: "", hint: members.filter(isYouthMember).length+" podmladak / mladež" },
     { label: "Istječe uskoro", value: summary.soon, code: "soon", hint: `Unutar ${MEDICAL_WARNING_DAYS} dana` },
     { label: "Istekao liječnički", value: summary.expired, code: "expired", hint: "Potreban novi pregled" },
     { label: "Bez datuma", value: summary.missing, code: "missing", hint: "Nije upisan istek" },
@@ -321,7 +327,7 @@ function MemberList({ orgId }) {
           <h2>Članovi</h2>
           <p>Evidencija članstva, činova, specijalnosti i liječničkih pregleda.</p>
         </div>
-        <div className="cm-header-actions">{canEdit&&canMedical&&<button className="cm-quiet" disabled={loading||!orgId} onClick={()=>{setImportNotice("");setShowImport(true);}}>Masovni unos</button>}{canEdit&&<button className="cm-primary" disabled={loading || !orgId} onClick={() => setEditor({ member: null })}>+ Dodaj člana</button>}</div>
+        <div className="cm-header-actions">{mayViewYouth(session)&&<Link className="cm-book-link" to={`/app/${orgId}/podmladak`}>Djeca / podmladak ›</Link>}{canEdit&&canMedical&&<button className="cm-quiet" disabled={loading||!orgId} onClick={()=>{setImportNotice("");setShowImport(true);}}>Masovni unos</button>}{canEdit&&<button className="cm-primary" disabled={loading || !orgId} onClick={() => setEditor({ member: null })}>+ Dodaj člana</button>}</div>
       </header>
 
       <div className="cm-stats">
@@ -341,13 +347,15 @@ function MemberList({ orgId }) {
         <div className="cm-panel-header">
           <div className="cm-panel-heading"><h3>Popis članova</h3><span>{loading ? "Učitavanje…" : `${filtered.length} od ${members.length}`}</span></div><button type="button" className="cm-quiet cm-details-toggle" aria-pressed={showDetails} onClick={()=>setShowDetails(v=>!v)}>{showDetails?"Sakrij dodatne podatke":"Prikaži dodatne podatke"}</button>
         </div>
+<FilterDisclosure active={[...Object.values(filters),linkedMember].filter(Boolean).length} onClear={clearFilters}>
         <div className="cm-filters">
           <label className="cm-search"><span>Pretraži</span><input type="search" value={filters.search} placeholder="Ime, prezime, telefon, specijalnost…" onChange={(event) => setFilter("search", event.target.value)} /></label>
+          <label><span>Skupina</span><select value={filters.group} onChange={e=>setFilter("group",e.target.value)}><option value="">Svi članovi</option><option value="other">Ostali članovi</option><option value="youth">Podmladak / mladež</option></select></label>
           <label><span>Članstvo / dužnost</span><select value={filters.role} onChange={(event) => setFilter("role", event.target.value)}><option value="">Sve uloge</option>{roles.map((role) => <option key={role}>{role}</option>)}</select></label>
           <label><span>Čin</span><select value={filters.rank} onChange={(event) => setFilter("rank", event.target.value)}><option value="">Svi činovi</option>{ranks.map((rank) => <option key={rank}>{rank}</option>)}</select></label>
           <label><span>Liječnički</span><select value={filters.medical} onChange={(event) => setFilter("medical", event.target.value)}><option value="">Svi statusi</option>{MEDICAL_FILTERS.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></label>
-          {(linkedMember||Object.values(filters).some(Boolean)) && <button className="cm-quiet cm-clear" onClick={clearFilters}>Očisti filtre</button>}
         </div>
+</FilterDisclosure>
         {loading ? <div className="cm-empty" role="status">Učitavanje članova…</div>
           : !visible.length ? <div className="cm-empty">
             <strong>{members.length ? "Nema rezultata pretrage" : "Još nema članova"}</strong>
@@ -399,7 +407,7 @@ function MemberList({ orgId }) {
       </section>
       {showImport&&<MemberImport orgId={orgId} members={members} onClose={closeImport} onSuccess={(added,skipped,medical)=>{setShowImport(false);clearFilters();setImportNotice((medical?"Ažurirano liječničkih pregleda: ":"Dodano članova: ")+added+". Preskočeno: "+skipped+".");}}/>}
       {profile&&<MemberProfile key={profile.id} member={profile} orgId={orgId} today={today} close={()=>setProfileId("")}/>}
-      {medicalMember&&canMedical&&<MedicalEditor member={medicalMember} orgId={orgId} close={()=>setMedicalMember(null)}/>}{editor&&canEdit&&<MemberEditor member={editor.member} members={members} onClose={closeEditor} onSave={save} medicalEditable={canMedical}/>}
+      {medicalMember&&canMedical&&<MedicalEditor member={medicalMember} orgId={orgId} close={()=>setMedicalMember(null)}/>}{editor&&canEdit&&<MemberEditor member={editor.member} members={members} onClose={closeEditor} onSave={save} medicalEditable={canMedical} initialRole={editor.initialRole}/>}
     </div>
   );
 }

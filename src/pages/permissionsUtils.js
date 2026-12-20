@@ -27,6 +27,7 @@ export function level(session,key) {
   return session.role==="member" ? cleanPermissions(session.permissions)[DATA_MODULE[key]||key]||0 : 0;
 }
 export function mayView(session,key){return level(session,key)>=1;}
+export function mayViewYouth(session){return mayView(session,"clanovi")&&mayView(session,"dogadaji");}
 export function mayEdit(session,key){return level(session,key)>=2;}
 export function mayDelete(session,key){return level(session,key)>=3;}
 // Potrebni PREGLEDI za cijelu postojeću radnu stranicu / siguran rad transakcija.

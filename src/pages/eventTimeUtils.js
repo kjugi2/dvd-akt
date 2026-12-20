@@ -37,3 +37,9 @@ export function parseLocalDateTime(value) {
   const date=new Date(y,m-1,d,h,mi);
   return date.getFullYear()===y&&date.getMonth()===m-1&&date.getDate()===d&&date.getHours()===h&&date.getMinutes()===mi?date:null;
 }
+
+// Wrap each clock part without changing the selected calendar day.
+export function stepClockPart(value,max,delta){
+  const n=validClockPart(value,max)?Number(value):0;
+  return padTime(((n+delta)%(max+1)+(max+1))%(max+1));
+}
