@@ -17,5 +17,5 @@ export default function useBookData(orgId,names){
     }));
     return()=>{active=false;unsubs.forEach(stop=>stop());};
   },[orgId,key]);
-  return {data:Object.fromEntries(names.map(name=>[name,state[name]?.rows||[]])),ready:names.every(name=>state[name]?.ready),error:names.map(name=>state[name]?.error).filter(Boolean).join(" • ")};
+  return {data:Object.fromEntries(names.map(name=>[name,state[name]?.rows||[]])),readyBy:Object.fromEntries(names.map(name=>[name,!!state[name]?.ready])),ready:names.every(name=>state[name]?.ready),error:names.map(name=>state[name]?.error).filter(Boolean).join(" • ")};
 }

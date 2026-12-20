@@ -78,7 +78,7 @@ export default function Sidebar() {
         <Nav to={toOrg("/atesti")}>Pregled opreme – atesti</Nav>
 
         <Nav to={toOrg("/izvjestaji-sjednica")}>
-          Izvještaji sjednica
+          Izvještaji
         </Nav>
       </nav>
     </aside>

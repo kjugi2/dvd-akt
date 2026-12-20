@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { collection, getDocsFromServer, query, where, limit } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import { VozilaAPI, DogadajiAPI } from "../services/db";
@@ -139,6 +139,8 @@ function VehicleCard({ vehicle, orgId, refs, eventsReady, assetsReady, onEdit, o
 }
 
 function VehicleWorkspace({ orgId }) {
+  const [params,setParams]=useSearchParams();
+  const linkedVehicle=params.get("vozilo")||"";
   const [vehicles,setVehicles]=useState([]);
   const [events,setEvents]=useState([]);
   const [assets,setAssets]=useState([]);
@@ -177,11 +179,11 @@ function VehicleWorkspace({ orgId }) {
   const today=new Date();
   const references=useMemo(()=>vehicleReferences(events,assets),[events,assets]);
   const summary=vehicleSummary(vehicles,today);
-  const filtered=filterVehicles(vehicles,filters,today);
+  const filtered=filterVehicles(vehicles,filters,today).filter(v=>!linkedVehicle||v.id===linkedVehicle);
   const statuses=uniqueOptions(VEHICLE_STATUSES,vehicles,"status");
   const types=uniqueOptions([],vehicles,"tip").sort((a,b)=>a.localeCompare(b,"hr"));
   const filter=(key,value)=>setFilters(prev=>({...prev,[key]:value}));
-  const clear=()=>setFilters(emptyFilters);
+  const clear=()=>{setFilters(emptyFilters);const next=new URLSearchParams(params);next.delete("vozilo");setParams(next,{replace:true});};
 
   const save=async(payload)=>{
     if(editor?.vehicle?.id)await VozilaAPI.update(orgId,editor.vehicle.id,payload);
@@ -224,7 +226,7 @@ function VehicleWorkspace({ orgId }) {
         <label><span>Tip vozila</span><select value={filters.type} onChange={e=>filter("type",e.target.value)}><option value="">Svi tipovi</option>{types.map(type=><option key={type}>{type}</option>)}</select></label>
         <label><span>Status</span><select value={filters.health==="unavailable"?"@unavailable":filters.status} onChange={e=>setFilters(prev=>({...prev,status:e.target.value==="@unavailable"?"":e.target.value,health:e.target.value==="@unavailable"?"unavailable":""}))}><option value="">Svi statusi</option><option value="@unavailable">Nije operativno</option>{statuses.map(status=><option key={status}>{status}</option>)}</select></label>
         <label><span>Rokovi</span><select value={filters.deadline} onChange={e=>filter("deadline",e.target.value)}><option value="">Svi rokovi</option><option value="attention">Za provjeru</option><option value="soon">Istječe uskoro</option><option value="expired">Rok prošao</option><option value="missing">Nije upisan</option><option value="valid">Važeći rok</option></select></label>
-        {Object.values(filters).some(Boolean)&&<button className="vc-quiet" onClick={clear}>Očisti filtre</button>}
+        {(linkedVehicle||Object.values(filters).some(Boolean))&&<button className="vc-quiet" onClick={clear}>Očisti filtre</button>}
       </div>
       {!loaded?<div className="vc-empty">Učitavanje vozila…</div>:!filtered.length?<div className="vc-empty"><strong>{vehicles.length?"Nema rezultata":"Još nema vozila"}</strong><p>{vehicles.length?"Promijeni kriterije ili očisti filtre.":"Dodaj prvo vozilo u evidenciju društva."}</p><button className="vc-quiet" onClick={vehicles.length?clear:()=>setEditor({vehicle:null})}>{vehicles.length?"Očisti filtre":"Dodaj vozilo"}</button></div>:<div className="vc-grid">{filtered.map(vehicle=><VehicleCard key={vehicle.id} vehicle={vehicle} orgId={orgId} refs={references.get(vehicle.id)||emptyRefs} eventsReady={eventsReady} assetsReady={assetsReady} onEdit={vehicle=>setEditor({vehicle})} onDelete={remove} deleting={deleting} today={today}/>)}</div>}
     </section>

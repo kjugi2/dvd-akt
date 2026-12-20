@@ -1,11 +1,13 @@
 // src/pages/PregledOpremeAtesti.jsx
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import DatePicker, { registerLocale } from "react-datepicker";
 import hr from "date-fns/locale/hr";
 import "react-datepicker/dist/react-datepicker.css";
 
 import useActiveOrg from "../hooks/useActiveOrg";
 import { AtestiAPI } from "../services/db";
+import { deadlineStatus } from "./calendarDates";
 
 registerLocale("hr", hr);
 
@@ -23,21 +25,9 @@ function fromYMD(str) {
   if (!y || !m || !d) return null;
   return new Date(y, m - 1, d);
 }
-function daysBetween(a, b) {
-  const ms = 24 * 60 * 60 * 1000;
-  const d1 = new Date(a.getFullYear(), a.getMonth(), a.getDate());
-  const d2 = new Date(b.getFullYear(), b.getMonth(), b.getDate());
-  return Math.round((d2 - d1) / ms);
-}
 function statusForValidTo(validToYMD) {
-  if (!validToYMD) return { key: "none", label: "Bez datuma", tone: "muted" };
-  const d = fromYMD(validToYMD);
-  if (!d) return { key: "none", label: "Bez datuma", tone: "muted" };
-  const today = new Date();
-  const diff = daysBetween(today, d);
-  if (diff < 0) return { key: "expired", label: "Istekao", tone: "danger" };
-  if (diff <= 30) return { key: "soon", label: `Ističe za ${diff} d`, tone: "warn" };
-  return { key: "ok", label: `OK (${diff} d)`, tone: "ok" };
+  const d=deadlineStatus(validToYMD);
+  return {...d,key:({missing:"none",valid:"ok"})[d.code]||d.code,tone:({missing:"muted",valid:"ok",soon:"warn",expired:"danger"})[d.code]};
 }
 
 function fmtDec(val) {
@@ -172,6 +162,8 @@ export default function PregledOpremeAtesti() {
   const [fBocaVol, setFBocaVol] = useState(""); // 6.8
 
   // filteri
+  const [params,setParams]=useSearchParams();
+  const linkedAtest=params.get("atest")||"";
   const [q, setQ] = useState("");
   const [fStatus, setFStatus] = useState("Svi");
   const [fVrstaFilter, setFVrstaFilter] = useState("Sve");
@@ -358,6 +350,7 @@ export default function PregledOpremeAtesti() {
         return { ...it, vrsta, kategorija: cat, _status: statusForValidTo(it.vrijediDoYMD) };
       })
       .filter((it) => {
+        if(linkedAtest&&it.id!==linkedAtest)return false;
         if (fVrstaFilter !== "Sve" && it.vrsta !== fVrstaFilter) return false;
 
         if (fStatus !== "Svi") {
@@ -393,7 +386,7 @@ export default function PregledOpremeAtesti() {
         // četvrto: naziv
         return String(a.naziv || "").localeCompare(String(b.naziv || ""), "hr");
       });
-  }, [items, q, fStatus, fVrstaFilter]);
+  }, [items, q, fStatus, fVrstaFilter,linkedAtest]);
 
   const grouped = useMemo(() => {
     const map = {};
@@ -472,6 +465,7 @@ export default function PregledOpremeAtesti() {
           <option>Bez datuma</option>
         </select>
 
+        {linkedAtest&&<button type="button" onClick={()=>{const next=new URLSearchParams(params);next.delete("atest");setParams(next,{replace:true});setQ("");setFStatus("Svi");setFVrstaFilter("Sve");}}>Prikaži sve ateste</button>}
         <div style={{ marginLeft: "auto", color: "#444", fontSize: 14 }}>
           Ukupno: <b>{stats.total}</b> • Istekli: <b>{stats.expired}</b> • Uskoro: <b>{stats.soon}</b> • OK:{" "}
           <b>{stats.ok}</b> • Bez datuma: <b>{stats.none}</b>

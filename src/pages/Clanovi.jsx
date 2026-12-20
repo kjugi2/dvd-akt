@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ClanoviAPI } from "../services/db";
 import {
   filterMembers, memberForm, memberPayload, memberRequiredOk, memberOptions,
@@ -156,6 +156,8 @@ function MedicalBadge({ value, today }) {
 }
 
 function MemberList({ orgId }) {
+  const [params,setParams]=useSearchParams();
+  const linkedMember=params.get("clan")||"";
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -189,12 +191,12 @@ function MemberList({ orgId }) {
   const summary = memberSummary(members, today);
   const roles = useMemo(() => memberOptions(members, "uloga"), [members]);
   const ranks = useMemo(() => memberOptions(members, "cin"), [members]);
-  const filtered = filterMembers(members, filters, today);
+  const filtered = filterMembers(members, filters, today).filter(c=>!linkedMember||c.id===linkedMember);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const activePage = Math.min(page, pages);
   const visible = filtered.slice((activePage - 1) * PAGE_SIZE, activePage * PAGE_SIZE);
   const setFilter = (key, value) => { setFilters((previous) => ({ ...previous, [key]: value })); setPage(1); };
-  const clearFilters = () => { setFilters(emptyFilters); setPage(1); };
+  const clearFilters = () => { setFilters(emptyFilters); setPage(1); const next=new URLSearchParams(params);next.delete("clan");setParams(next,{replace:true}); };
 
   const save = async (payload) => {
     if (editor?.member?.id) await ClanoviAPI.update(orgId, editor.member.id, payload);
@@ -249,7 +251,7 @@ function MemberList({ orgId }) {
           <label><span>Uloga</span><select value={filters.role} onChange={(event) => setFilter("role", event.target.value)}><option value="">Sve uloge</option>{roles.map((role) => <option key={role}>{role}</option>)}</select></label>
           <label><span>Čin</span><select value={filters.rank} onChange={(event) => setFilter("rank", event.target.value)}><option value="">Svi činovi</option>{ranks.map((rank) => <option key={rank}>{rank}</option>)}</select></label>
           <label><span>Liječnički</span><select value={filters.medical} onChange={(event) => setFilter("medical", event.target.value)}><option value="">Svi statusi</option>{MEDICAL_FILTERS.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></label>
-          {Object.values(filters).some(Boolean) && <button className="cm-quiet cm-clear" onClick={clearFilters}>Očisti filtre</button>}
+          {(linkedMember||Object.values(filters).some(Boolean)) && <button className="cm-quiet cm-clear" onClick={clearFilters}>Očisti filtre</button>}
         </div>
         {loading ? <div className="cm-empty" role="status">Učitavanje članova…</div>
           : !visible.length ? <div className="cm-empty">

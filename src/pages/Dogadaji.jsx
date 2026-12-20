@@ -23,6 +23,8 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   const { orgId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const vehicleFilter = searchParams.get("vozilo") || "";
+  const linkedEvent = searchParams.get("dogadaj") || "";
+  const startNew = searchParams.get("novi") === "1";
 
   // UI
   const [showForm, setShowForm] = useState(false);
@@ -300,7 +302,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     equipment: new Map(opremaList.map(o => [o.id,o.naziv])),
     categories: katList,
   }), [clanovi,vozila,opremaList,katList]);
-  const filtered = useMemo(() => filterEvents(allEvents, {...filters,vehicleId:vehicleFilter}, filterLookups),[allEvents,filters,filterLookups,vehicleFilter]);
+  const filtered = useMemo(() => filterEvents(allEvents, {...filters,vehicleId:vehicleFilter}, filterLookups).filter(e=>!linkedEvent||e.id===linkedEvent),[allEvents,filters,filterLookups,vehicleFilter,linkedEvent]);
   const summary = useMemo(() => eventSummary(filtered),[filtered]);
   const years = useMemo(() => [...new Set(allEvents.map(e => eventDate(e.pocetak)?.getFullYear()).filter(Boolean))]
     .sort((a,b) => b-a),[allEvents]);
@@ -308,7 +310,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   const totalPages = Math.max(1,Math.ceil(filtered.length/pageSize));
   const currentPage = Math.min(page,totalPages);
   const visible = filtered.slice((currentPage-1)*pageSize,currentPage*pageSize);
-  const hasFilters = !!(filters.query || filters.year || filters.month || filters.category || vehicleFilter);
+  const hasFilters = !!(filters.query || filters.year || filters.month || filters.category || vehicleFilter || linkedEvent);
   const setVehicleFilter = value => {
     const next = new URLSearchParams(searchParams);
     if(value)next.set("vozilo",value);else next.delete("vozilo");
@@ -321,10 +323,18 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   };
   const clearFilters = () => {
     setFilters({query:"",year:"",month:"",category:"",sort:"newest"});
-    if(vehicleFilter)setVehicleFilter("");
+    const next=new URLSearchParams(searchParams);next.delete("vozilo");next.delete("dogadaj");setSearchParams(next,{replace:true});
     setPage(1); setExpandedId(null);
   };
   const newEvent = () => { resetForm(); setShowForm(true); };
+  useEffect(()=>{
+    if(linkedEvent){setExpandedId(linkedEvent);setPage(1);}
+  },[linkedEvent]);
+  useEffect(()=>{
+    if(!startNew)return;
+    newEvent();
+    const next=new URLSearchParams(searchParams);next.delete("novi");next.delete("dogadaj");next.delete("vozilo");setSearchParams(next,{replace:true});
+  },[startNew]);
 
   /* === TIME EDITOR === */
   const openTimeEditor = (eventId) => {
