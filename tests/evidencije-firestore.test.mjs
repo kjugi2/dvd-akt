@@ -70,9 +70,20 @@ try{
   assert.equal(equipmentCatalog(await rows(a,"inventar"),await rows(a,"skladiste"),loans).find(c=>c.id==="MP001").available,2);
   check("Mješovito zaduženje, povrat dijela količine i očuvana povijest");
 
-  const results=await Promise.allSettled([sa.saveLoans(org,request("MP002")),sb.saveLoans(org,request("MP002"))]);
+  const temporary={...request("MP002"),target:"external",primateljNaziv:"DVD Test",planiraniPovrat:"2026-12-24"};
+  const results=await Promise.allSettled([sa.saveLoans(org,request("MP002")),sb.saveTemporaryLoan(org,temporary)]);
   assert.equal(results.filter(r=>r.status==="fulfilled").length,1);
-  assert.equal((await rows(a,"zaduzenja")).filter(z=>z.inv==="MP002"&&activeLoan(z)).length,1);
+  assert.equal([...(await rows(a,"zaduzenja")),...(await rows(a,"posudbe"))].filter(z=>z.inv==="MP002"&&activeLoan(z)).length,1);
+  await sa.saveTemporaryLoan(org,{...request("MP001",2),target:"external",primateljNaziv:"DVD Test",planiraniPovrat:"2026-12-24"});
+  const temporaryRow=(await rows(a,"posudbe")).find(z=>z.inv==="MP001");
+  assert.equal(temporaryRow.primateljNaziv,"DVD Test");
+  assert.equal(temporaryRow.planiraniPovrat,"2026-12-24");
+  await assert.rejects(()=>sb.saveLoans(org,request("MP001")),/Nema dovoljno/);
+  await sa.returnTemporaryLoan(org,temporaryRow.id,"2026-12-22",1);
+  assert.equal((await rows(a,"posudbe")).filter(z=>z.inv==="MP001"&&activeLoan(z)).reduce((n,z)=>n+loanQuantity(z),0),1);
+  assert.equal((await rows(a,"zaduzenja")).filter(z=>z.inv==="MP001"&&activeLoan(z)).reduce((n,z)=>n+loanQuantity(z),0),1);
+  await sb.saveLoans(org,request("MP001"));
+  check("Posudba i zaduženje koriste istu zalihu; djelomični povrat iz posudbi ne mijenja knjigu zaduženja");
   assert.equal((await getDocFromServer(doc(col(a,"inventar"),"MP001"))).data().kolicina,3);
   assert.equal((await rows(a,"inventar")).length,2);
   await assert.rejects(()=>createBookService(outsider).saveLoans(org,request("MP001")));

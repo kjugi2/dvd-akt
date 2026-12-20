@@ -76,7 +76,7 @@ service cloud.firestore {
     function validPermissions(p) {
       return p is map && p.keys().hasOnly([
         'dogadaji','oprema','aktivnosti','statistika','clanovi','lijecnicki','vozila',
-        'zaduzenja','kontrolnaKnjiga','inventar','atesti','izvjestajiSjednica'
+        'zaduzenja','posudbe','kontrolnaKnjiga','inventar','atesti','izvjestajiSjednica'
       ]) && p.values().hasOnly([0,1,2,3]);
     }
 
@@ -128,6 +128,10 @@ service cloud.firestore {
       allow get: if canAccess(orgId);
       allow list, create, update, delete: if isSuperAdmin();
 
+      function validLinkedClan(data) {
+        return data.clanId is string && data.clanId.size() > 0 &&
+          exists(/databases/$(database)/documents/orgs/$(orgId)/clanovi/$(data.clanId));
+      }
       match /members/{accountEmail} {
         allow get: if canAdmin(orgId) ||
           (verifiedEmail() && accountEmail == emailId() && indexData().orgId == orgId);
@@ -137,7 +141,8 @@ service cloud.firestore {
           managedAccount(orgId,accountEmail) &&
           accountValid(request.resource.data,accountEmail) &&
           validPermissions(request.resource.data.permissions) &&
-          request.resource.data.keys().hasOnly(['email','fullName','role','active','permissions','createdAt','updatedAt']) &&
+          validLinkedClan(request.resource.data) &&
+          request.resource.data.keys().hasOnly(['email','fullName','role','active','permissions','clanId','createdAt','updatedAt']) &&
           request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
           !exists(indexPath(accountEmail)) &&
           mirrorMatches(orgId,accountEmail,request.resource.data));
@@ -145,20 +150,21 @@ service cloud.firestore {
           managedAccount(orgId,accountEmail) &&
           accountValid(request.resource.data,accountEmail) &&
           validPermissions(request.resource.data.permissions) &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName','role','active','permissions','updatedAt']) &&
+          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['clanId']) || validLinkedClan(request.resource.data)) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName','role','active','permissions','clanId','updatedAt']) &&
           request.resource.data.updatedAt == request.time &&
           mirrorMatches(orgId,accountEmail,request.resource.data));
       }
 
       function knownModule(module) {
         return module in ['vozila','dogadaji','oprema','aktivnostiKategorije','aktivnosti',
-          'skladiste','zaduzenja','kontrolnaKnjiga','atesti','izvjestajiSjednica'];
+          'skladiste','zaduzenja','posudbe','kontrolnaKnjiga','atesti','izvjestajiSjednica'];
       }
       function isBookLock(module,documentId) {
         return module == 'skladiste' && documentId == '__firetrack_book_revision';
       }
       function bookEditor() {
-        return permitted(orgId,'zaduzenja',2) || permitted(orgId,'kontrolnaKnjiga',2) ||
+        return permitted(orgId,'zaduzenja',2) || permitted(orgId,'posudbe',2) || permitted(orgId,'kontrolnaKnjiga',2) ||
           permitted(orgId,'inventar',2) || permitted(orgId,'vozila',2) || permitted(orgId,'dogadaji',3);
       }
       function bookLockValid() {

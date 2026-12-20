@@ -83,8 +83,3 @@
   .ft-home .home-alert-controls label { flex-basis:130px; }
   .ft-home .op-row .fi-row-main { flex:1 1 100%; }
 }
-@media(max-width:730px) {
-  /* Do not let the desktop sidebar's 100vh height consume the mobile dashboard. */
-  .app-container:has(.ft-home)>.sidebar { height:auto; max-height:none; }
-  .app-container:has(.ft-home) .sidebar nav { flex:0 0 auto; overflow-x:auto; overflow-y:hidden; }
-}

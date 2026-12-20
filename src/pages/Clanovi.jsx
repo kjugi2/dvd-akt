@@ -169,6 +169,7 @@ function ProfileField({label,children,wide=false}){
 }
 
 function MemberProfile({member,close,today,orgId}){
+  const session=useActiveOrg();
   const dialog=useRef(null);
   const title=[member.ime,member.prezime].filter(Boolean).join(" ")||"Član";
   const duties=normalizeSpecialties(member.duznosti),specialties=normalizeSpecialties(member.specijalnosti);
@@ -216,7 +217,8 @@ function MemberProfile({member,close,today,orgId}){
           </dl>
         </section>
         <section className="cm-form-section"><h4>Povezane evidencije</h4><div className="cm-profile-links">
-          <Link className="cm-book-link" to={`/app/${orgId}/knjiga-zaduzenja?clan=${encodeURIComponent(member.id)}`}>Zadužena oprema</Link>
+          {mayView(session,"zaduzenja")&&<Link className="cm-book-link" to={`/app/${orgId}/knjiga-zaduzenja?clan=${encodeURIComponent(member.id)}`}>Zadužena oprema</Link>}
+          {mayView(session,"posudbe")&&<Link className="cm-book-link" to={`/app/${orgId}/posudbe?clan=${encodeURIComponent(member.id)}`}>Posuđena oprema</Link>}
           <Link className="cm-book-link" to={`/app/${orgId}/kontrolna-knjiga?clan=${encodeURIComponent(member.id)}`}>Zapisi rada opreme</Link>
           <Link className="cm-book-link" to={`/app/${orgId}/vozila?clan=${encodeURIComponent(member.id)}&operativa=history`}>Izlasci i kvarovi vozila</Link>
           <Link className="cm-book-link" to={`/app/${orgId}/inventura?clan=${encodeURIComponent(member.id)}&operativa=history`}>Prijave kvarova i popravci</Link>
@@ -379,6 +381,7 @@ function MemberList({ orgId }) {
                       </>}
                       <td data-label="Akcije" className="cm-actions-cell"><div className="cm-actions">
                         {mayView(session,"zaduzenja")&&<Link className="cm-book-link" to={`/app/${orgId}/knjiga-zaduzenja?clan=${encodeURIComponent(member.id)}`}>Zaduženja</Link>}
+                        {mayView(session,"posudbe")&&<Link className="cm-book-link" to={`/app/${orgId}/posudbe?clan=${encodeURIComponent(member.id)}`}>Posudbe</Link>}
                         {canEdit&&<button className="cm-quiet" onClick={() => setEditor({ member })} disabled={!!deleting}>Uredi</button>}{canMedical&&!canEdit&&<button className="cm-quiet" onClick={()=>setMedicalMember(member)}>Liječnički</button>}
                         {canDelete&&<button className="cm-danger" onClick={() => remove(member)} disabled={!!deleting}>{deleting === member.id ? "Brisanje…" : "Obriši"}</button>}
                       </div></td>

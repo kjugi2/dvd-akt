@@ -101,5 +101,6 @@ export function operationalPeriodStats(data,period={}){
   const returned=trips.filter(t=>inside(t.povratak));
   const measured=returned.filter(t=>t.kmOd!==""&&t.kmOd!=null&&t.kmDo!==""&&t.kmDo!=null&&Number.isFinite(Number(t.kmOd))&&Number.isFinite(Number(t.kmDo))&&Number(t.kmDo)>=Number(t.kmOd));
   const loanIds=new Set((data.zaduzenja||[]).filter(z=>inside(z.datumYMD)).map(z=>z.izvornoZaduzenjeId||z.id));
-  return {loans:loanIds.size,trips:trips.filter(t=>inside(t.izlazak)).length,returned:returned.length,kilometers:measured.reduce((sum,t)=>sum+Number(t.kmDo)-Number(t.kmOd),0),withoutKm:returned.length-measured.length,faults:faults.filter(f=>inside(f.datum)).length,repairs:faults.filter(f=>inside(f.zatvorenDatum)).length};
+  const temporaryIds=new Set((data.posudbe||[]).filter(z=>inside(z.datumYMD)).map(z=>z.izvornoZaduzenjeId||z.id));
+  return {loans:loanIds.size,temporaryLoans:temporaryIds.size,trips:trips.filter(t=>inside(t.izlazak)).length,returned:returned.length,kilometers:measured.reduce((sum,t)=>sum+Number(t.kmDo)-Number(t.kmOd),0),withoutKm:returned.length-measured.length,faults:faults.filter(f=>inside(f.datum)).length,repairs:faults.filter(f=>inside(f.zatvorenDatum)).length};
 }

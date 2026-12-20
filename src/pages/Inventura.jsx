@@ -4,6 +4,9 @@ import { Link, useSearchParams } from "react-router-dom";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import useActiveOrg from "../hooks/useActiveOrg";
+import useBookData from "../hooks/useBookData";
+import {mayView,mayEdit} from "./permissionsUtils";
+import {stockRows,loanItemKey,activeLoan,loanQuantity,roundQty,qtyLabel} from "./evidencijaUtils";
 import InventuraIzvjestaji, { printAssetList } from "./InventuraIzvjestaji";
 import "./InventuraUI.css";
 import {OperationalSection} from "../components/OperationalUI";
@@ -94,6 +97,8 @@ export default function Inventura(props) {
   return <InventuraWorkspace key={orgId + ":" + user?.uid} {...props} orgId={orgId} uid={user?.uid} canAdmin={role === "admin" || role === "superadmin"}/>;
 }
 function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] }) {
+  const session=useActiveOrg();
+  const {data:reservations,readyBy:reservationReady}=useBookData(orgId,["posudbe","skladiste","zaduzenja"]);
   const [orgInfo, setOrgInfo] = useState(null);
   const [tab, setTab] = useState("assets");
   useEffect(() => {
@@ -121,6 +126,8 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
     return () => { stopItems(); stopCounters(); };
   }, [orgId]);
   const ready = itemsReady && countersReady && !loadError;
+  const posudeno=useMemo(()=>{const map=new Map();if(!reservationReady.posudbe||!itemsReady)return map;for(const row of reservations.posudbe.filter(activeLoan)){const key=loanItemKey(row,stockRows(reservations.skladiste),items);map.set(key,roundQty((map.get(key)||0)+loanQuantity(row)));}return map;},[reservations.posudbe,reservations.skladiste,items,reservationReady.posudbe,itemsReady]);
+  const borrowed=item=>posudeno.get(loanItemKey({inventarId:item.id},stockRows(reservations.skladiste),items))||0;
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [searchParams, setSearchParams] = useSearchParams();
@@ -327,7 +334,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
                   <td>{locationName(item)}{item.podlokacija && <small>{item.podlokacija}</small>}</td>
                   <td className="inv-qty">{item.kolicina.toLocaleString("hr-HR")} <span>{item.jedinica}</span></td>
                   <td><StatusBadge value={item.stanje}/></td>
-                  <td><span className="inv-status">{item.status}</span></td>
+                  <td><span className="inv-status">{item.status}</span>{reservationReady.posudbe&&borrowed(item)>0&&<small className="inv-borrowed">Posuđeno {qtyLabel(borrowed(item))} {item.jedinica}</small>}</td>
                   <td><div className="inv-actions"><button type="button" className="btn-secondary inv-small" onClick={() => setDetailId(item.id)}>Detalji</button><button type="button" className="btn-secondary inv-small" onClick={() => openForm(item)}>Uredi</button></div></td>
                 </tr>
               ))}
@@ -344,6 +351,8 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
           <div style={{display:"flex",flexWrap:"wrap",gap:10,marginBottom:14}}>
             <Link className="btn-secondary" to={`/app/${orgId}/kontrolna-knjiga?oprema=${encodeURIComponent(detail.id)}`}>Kontrolna knjiga opreme</Link>
             <Link className="btn-secondary" to={`/app/${orgId}/knjiga-zaduzenja?oprema=${encodeURIComponent(detail.id)}`}>Knjiga zaduženja</Link>
+            {mayView(session,"posudbe")&&<Link className="btn-secondary" to={`/app/${orgId}/posudbe?oprema=${encodeURIComponent(detail.id)}`}>Posudbe{borrowed(detail)>0?" · "+qtyLabel(borrowed(detail))+" "+detail.jedinica:""}</Link>}
+            {mayEdit(session,"posudbe")&&<Link className="btn-secondary" to={`/app/${orgId}/posudbe?novi=1&oprema=${encodeURIComponent(detail.id)}`}>Posudi opremu</Link>}
             {detail.status!=="Rashodovano"&&<Link className="btn-secondary" onClick={()=>setDetailId(null)} to={`/app/${orgId}/inventura?oprema=${encodeURIComponent(detail.id)}&operativa=${currentFault(detail)?"faultEnd":"faultStart"}&izvor=inventar&stavka=${encodeURIComponent(detail.id)}`}>{currentFault(detail)?"Evidentiraj popravak":"Prijavi kvar"}</Link>}
             <Link className="btn-secondary" onClick={()=>setDetailId(null)} to={`/app/${orgId}/inventura?oprema=${encodeURIComponent(detail.id)}&operativa=history`}>Povijest kvarova</Link>
           </div>

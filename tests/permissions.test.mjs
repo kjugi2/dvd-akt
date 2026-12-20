@@ -22,7 +22,9 @@ test("Tajnik uređuje liječničke, bez ostalih prava za uređivanje",()=>{
 });
 test("Povezani pregledi se prikazuju prije odobrenja, ne daju dodatna prava za uređivanje",()=>{
  const p={zaduzenja:2};
- assert.deepEqual(requiredViews(p).sort(),["inventar","clanovi","vozila","kontrolnaKnjiga"].sort());
+ assert.deepEqual(requiredViews(p).sort(),["inventar","clanovi","vozila","kontrolnaKnjiga","posudbe"].sort());
  const full=member(withRequiredViews(p));assert.ok(fullPage(full,"zaduzenja"));assert.ok(!mayEdit(full,"inventar"));assert.ok(!mayView(full,"atesti"));
  assert.deepEqual(requiredViews({zaduzenja:1}),[]);
 });
+
+test("Posudbe imaju vlastite dozvole i zajednički uvid u zalihe",()=>{const p=member(withRequiredViews({posudbe:2}));assert.ok(mayEdit(p,"posudbe"));assert.ok(mayView(p,"zaduzenja"));assert.ok(!mayEdit(p,"zaduzenja"));assert.ok(fullPage(p,"posudbe"));assert.ok(!mayView(member({zaduzenja:3}),"posudbe"));});

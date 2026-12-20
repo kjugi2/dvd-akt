@@ -1,6 +1,6 @@
 // src/App.jsx
-import { useEffect, useState } from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 
 import Sidebar from "./components/Sidebar";
 import Footer from "./components/Footer";
@@ -17,6 +17,7 @@ import AppOrgRoutes from "./components/AppOrgRoutes";
 
 import "react-datepicker/dist/react-datepicker.css";
 import "./App.css";
+import "./Mobile.css";
 
 import { useActiveOrg, ActiveOrgProvider } from "./hooks/useActiveOrg";
 
@@ -44,6 +45,21 @@ function AppLayout({
   zaduzenja,
   setZaduzenja,
 }) {
+  const [menuOpen,setMenuOpen]=useState(false);
+  const menuButton=useRef(null);
+  const {pathname}=useLocation();
+  const closeMenu=()=>{setMenuOpen(false);if(window.matchMedia("(max-width: 800px)").matches)menuButton.current?.focus();};
+  useEffect(()=>{setMenuOpen(false);},[pathname]);
+  useEffect(()=>{
+    if(!menuOpen)return;
+    document.getElementById("ft-mobile-close")?.focus();
+    const key=e=>{if(e.key==="Escape"){e.preventDefault();closeMenu();}};
+    const media=window.matchMedia("(max-width: 800px)");
+    const resize=()=>{if(!media.matches)setMenuOpen(false);};
+    document.addEventListener("keydown",key);
+    media.addEventListener("change",resize);
+    return()=>{document.removeEventListener("keydown",key);media.removeEventListener("change",resize);};
+  },[menuOpen]);
   const session = useActiveOrg();
   const { loading, orgId, role, user, permissions } = session;
   const grantKey=JSON.stringify(permissions);
@@ -61,14 +77,16 @@ function AppLayout({
   },[loading,orgId,role,user?.uid,grantKey]);
 
   return (
-    <div className="app-container">
-      <Sidebar />
+    <div className={"app-container"+(menuOpen?" ft-menu-open":"")}>
+      <Sidebar onClose={closeMenu} />
+      {menuOpen&&<button type="button" className="ft-menu-backdrop" aria-label="Zatvori izbornik" tabIndex={-1} onClick={closeMenu}/>}
 
       <div className="main-content">
         {/* ✅ TOP BAR (crna linija gore) */}
         <div className="ft-topbar">
           <div className="ft-topbar-left">
-            <span className="ft-topbar-title"></span>
+            <button type="button" ref={menuButton} className="ft-menu-toggle" aria-label="Otvori izbornik" aria-controls="ft-sidebar" aria-expanded={menuOpen} onClick={()=>setMenuOpen(true)}><span aria-hidden="true">☰</span></button>
+            <span className="ft-topbar-title ft-mobile-brand">FireTrack</span>
           </div>
           <div className="ft-topbar-right">
             <UserBadge />
@@ -108,6 +126,7 @@ function AppLayout({
             <Route path="/statistika" element={<OrgRedirect to="/statistika" />} />
             <Route path="/clanovi" element={<OrgRedirect to="/clanovi" />} />
             <Route path="/vozila" element={<OrgRedirect to="/vozila" />} />
+            <Route path="/posudbe" element={<OrgRedirect to="/posudbe" />} />
             <Route path="/knjiga-zaduzenja" element={<OrgRedirect to="/knjiga-zaduzenja" />} />
             <Route path="/masovno-zaduzivanje" element={<OrgRedirect to="/masovno-zaduzivanje" />} />
             <Route path="/kontrolna-knjiga" element={<OrgRedirect to="/kontrolna-knjiga" />} />

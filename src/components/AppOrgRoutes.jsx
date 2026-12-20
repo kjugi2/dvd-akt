@@ -6,6 +6,7 @@ import Dogadaji from "../pages/Dogadaji";
 import Statistika from "../pages/Statistika";
 import Clanovi from "../pages/Clanovi";
 import Vozila from "../pages/Vozila";
+import Posudbe from "../pages/Posudbe";
 import KnjigaZaduzenja from "../pages/KnjigaZaduzenja";
 import KontrolnaKnjiga from "../pages/KontrolnaKnjiga";
 import Inventura from "../pages/Inventura";
@@ -26,7 +27,7 @@ export default function AppOrgRoutes(props) {
   const session=useActiveOrg(),{orgId,role}=session;
   const elements={
     dogadaji:<Dogadaji {...props}/>,oprema:<DogadajiOprema/>,aktivnosti:<DogadajiPopisAktivnosti {...props}/>,
-    statistika:<Statistika/>,clanovi:<Clanovi/>,vozila:<Vozila/>,zaduzenja:<KnjigaZaduzenja {...props}/>,
+    statistika:<Statistika/>,clanovi:<Clanovi/>,vozila:<Vozila/>,zaduzenja:<KnjigaZaduzenja {...props}/>,posudbe:<Posudbe/>,
     kontrolnaKnjiga:<KontrolnaKnjiga {...props}/>,inventar:<Inventura {...props}/>,atesti:<PregledOpremeAtesti/>,izvjestajiSjednica:<IzvjestajiSjednica/>,
   };
   return <Routes>

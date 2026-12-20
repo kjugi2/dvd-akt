@@ -67,7 +67,7 @@ test("Povratak ne briše izlazak niti zatvara zasebnu prijavu kvara",()=>{
 test("Statistika operativnih zapisa ne zbraja podijeljene povrate i ne računa nepotpunu kilometražu",async()=>{
  const {operationalPeriodStats}=await import("../src/pages/operativaUtils.js");
  const stats=operationalPeriodStats({vozila:[{operativniIzlasci:[{izlazak:"2026-12-20T11:00",povratak:"2026-12-20T12:00",kmOd:100,kmDo:110},{izlazak:"2026-12-20T13:00",povratak:"2026-12-20T14:00",kmOd:"",kmDo:110}]}],zaduzenja:[{id:"a",datumYMD:"2026-12-20"},{id:"b",izvornoZaduzenjeId:"a",datumYMD:"2026-12-20"}],inventar:[{...asset,operativniKvarovi:[{id:"f",datum:"2026-11-20",zatvorenDatum:"2026-12-20"}]}]}, {from:"2026-12-01",to:"2026-12-31"});
- assert.deepEqual(stats,{loans:1,trips:2,returned:2,kilometers:10,withoutKm:1,faults:0,repairs:1});
+ assert.deepEqual(stats,{loans:1,temporaryLoans:0,trips:2,returned:2,kilometers:10,withoutKm:1,faults:0,repairs:1});
 });
 test("Prijava kvara ne uklanja stari status vanjskog zaduženja",()=>{
  const row={...asset,status:"Zaduženo"};

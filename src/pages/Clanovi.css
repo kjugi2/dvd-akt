@@ -99,15 +99,6 @@
   .ft-members .cm-actions { justify-content:flex-start; }
 }
 @media (max-width:730px) {
-  .app-container:has(.ft-members) { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
-  .app-container:has(.ft-members) > .sidebar { min-width:0; overflow:hidden; padding:8px 12px; }
-  .app-container:has(.ft-members) .sidebar img { display:none; }
-  .app-container:has(.ft-members) .sidebar h2 { text-align:left; font-size:16px; margin:0 0 4px; }
-  .app-container:has(.ft-members) .sidebar nav { display:flex; overflow-x:auto; gap:5px; margin:0; padding-bottom:3px; scrollbar-width:thin; }
-  .app-container:has(.ft-members) .sidebar .navlink { flex:0 0 auto; white-space:nowrap; margin:0; padding:7px 10px; font-size:12px; }
-  .app-container:has(.ft-members) .main-content { height:100%; min-height:0; padding-top:0!important; }
-  .app-container:has(.ft-members) .ft-topbar { position:static; flex:0 0 39px; padding:0 12px; }
-  .app-container:has(.ft-members) .content { padding:12px; min-height:0; }
   .ft-members { gap:14px; }
   .ft-members .cm-page-header { flex-direction:column; align-items:stretch; gap:12px; }
   .ft-members .cm-page-header h2 { font-size:25px; }

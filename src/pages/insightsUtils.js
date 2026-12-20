@@ -132,7 +132,7 @@ export function deadlineCounts(rows){
 export function currentLoans(loans,stock,assets,members,vehicles){
   return arr(loans).filter(activeLoan).map(z=>{
     const row=loanDisplay(z,stockRows(stock),assets);
-    return {...row,target:loanTarget(row,members,vehicles),targetType:row.voziloId&&!row.clanId?"Vozilo":"Član",linkId:row.inventarId||row.artikalId||row.inv};
+    return {...row,target:loanTarget(row,members,vehicles),targetType:row.primateljVrsta==="external"?"Vanjski primatelj":row.voziloId&&!row.clanId?"Vozilo":"Član",linkId:row.inventarId||row.artikalId||row.inv};
   }).sort((a,b)=>String(b.datumYMD||"").localeCompare(String(a.datumYMD||""))||collator.compare(a.naziv,b.naziv));
 }
 export function controlRows(books,assets,members,vehicles,period={}){

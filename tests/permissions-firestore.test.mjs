@@ -12,11 +12,11 @@ const auth=id=>env.authenticatedContext(id,{email:email(id),email_verified:true}
 let count=0;
 const ok=async(label,action)=>{await assertSucceeds(action);console.log("OK:",label);count++;};
 const no=async(label,action)=>{await assertFails(action);console.log("OK (odbijeno):",label);count++;};
-function saveAccount(db,org,id,permissions,role="member",active=true,create=false){
+function saveAccount(db,org,id,permissions,role="member",active=true,create=false,clanId=id){
  const batch=writeBatch(db),common={email:email(id),fullName:id,role,active};
  if(create){
   batch.set(account(db,id),{...common,orgId:org,updatedAt:serverTimestamp()});
-  batch.set(membership(db,org,id),{...common,permissions,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+  batch.set(membership(db,org,id),{...common,permissions,...(clanId?{clanId}:{}),createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
  }else{
   batch.update(account(db,id),{...common,updatedAt:serverTimestamp()});
   batch.update(membership(db,org,id),{...common,permissions,updatedAt:serverTimestamp()});
@@ -33,6 +33,9 @@ try{
    await setDoc(account(db,id),{...common,orgId:org});
    await setDoc(membership(db,org,id),{...common,permissions});
   }
+  for(const id of ["new","delegate","bad","partial","otherAdmin"])await setDoc(rec(db,"a","clanovi",id),{ime:id});
+  await setDoc(rec(db,"b","clanovi","otherOnly"),{ime:"Drugo društvo"});
+  await setDoc(rec(db,"a","posudbe","test"),{naziv:"Pila"});
   await setDoc(rec(db,"a","dogadaji","event"),{naziv:"Test"});
   await setDoc(rec(db,"a","clanovi","person"),{ime:"Test",lijecnicki:"2028-01-01",lijecnickiDatum:"2026-01-01"});
   await setDoc(rec(db,"a","atesti","test"),{naziv:"Atest"});
@@ -61,13 +64,20 @@ try{
  await no("Admin ne preuzima postojeći drugi račun",saveAccount(admin,"a","otherAdmin",{},"admin",true,true));
  await no("Admin ne dodaje korisnika bez zrcalnog indeksa",setDoc(membership(admin,"a","partial"),{email:email("partial"),fullName:"partial",active:true,role:"member",permissions:{dogadaji:1},createdAt:serverTimestamp(),updatedAt:serverTimestamp()}));
  await no("Nevaljana vrijednost dozvole odbijena",saveAccount(admin,"a","bad",{dogadaji:4},"member",true,true));
+ await no("Novi račun bez povezanog člana odbijen",saveAccount(admin,"a","unlinked",{},"member",true,true,""));
+ await no("Račun se ne može povezati s članom iz drugog DVD-a",saveAccount(admin,"a","cross",{},"member",true,true,"otherOnly"));
  await ok("Admin poziva novog korisnika atomarno",saveAccount(admin,"a","new",{atesti:1},"member",true,true));
  const newcomer=auth("new");
+ assert.equal((await getDoc(membership(admin,"a","new"))).data().clanId,"new");
+ await no("Sam uvid u drugi modul nije uvid u posudbe",getDoc(rec(newcomer,"a","posudbe","test")));
  await ok("Novi korisnik vidi samo ateste",getDoc(rec(newcomer,"a","atesti","test")));
  await no("Novi korisnik ne čita događaje",getDoc(rec(newcomer,"a","dogadaji","event")));
  await ok("Admin dodjeljuje nova prava",saveAccount(admin,"a","new",{dogadaji:2},"member"));
  await no("Stara dozvola odmah prestaje",getDoc(rec(newcomer,"a","atesti","test")));
  await ok("Nova dozvola aktivna",updateDoc(rec(newcomer,"a","dogadaji","event"),{naziv:"Novi naziv"}));
+ await ok("Admin može dodijeliti samo posudbe",saveAccount(admin,"a","new",{posudbe:2},"member"));
+ await ok("Ovlašteni korisnik može uređivati posudbe",updateDoc(rec(newcomer,"a","posudbe","test"),{naziv:"Pila 2"}));
+ await no("Pravo na posudbe ne omogućuje pisanje u knjigu zaduženja",setDoc(rec(newcomer,"a","zaduzenja","forbidden"),{naziv:"Test"}));
  await ok("Admin isključuje pristup bez brisanja korisnika",saveAccount(admin,"a","new",{dogadaji:2},"member",false));
  await no("Isključen korisnik ne čita podatke",getDoc(rec(newcomer,"a","dogadaji","event")));
  await ok("Admin promiče drugog korisnika u administratora",saveAccount(admin,"a","new",{},"admin",true));

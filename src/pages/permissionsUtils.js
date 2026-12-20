@@ -7,6 +7,7 @@ export const MODULES = [
   ["clanovi","Članovi","/clanovi"],
   ["vozila","Vozila","/vozila"],
   ["zaduzenja","Knjiga zaduženja","/knjiga-zaduzenja"],
+  ["posudbe","Posudba opreme","/posudbe"],
   ["kontrolnaKnjiga","Kontrolna knjiga opreme","/kontrolna-knjiga"],
   ["inventar","Inventura","/inventura"],
   ["atesti","Pregled opreme – atesti","/atesti"],
@@ -34,11 +35,12 @@ export const DEPENDENCIES = {
   dogadaji:["clanovi","vozila","oprema","aktivnosti"],
   oprema:["dogadaji"], aktivnosti:["dogadaji"],
   vozila:["dogadaji","inventar","clanovi","kontrolnaKnjiga","zaduzenja"],
-  zaduzenja:["inventar","clanovi","vozila","kontrolnaKnjiga"],
+  zaduzenja:["inventar","clanovi","vozila","kontrolnaKnjiga","posudbe"],
+  posudbe:["inventar","clanovi","vozila","kontrolnaKnjiga","zaduzenja"],
   kontrolnaKnjiga:["inventar","clanovi","vozila","zaduzenja"],
   inventar:["vozila","clanovi","zaduzenja","kontrolnaKnjiga"],
-  statistika:["dogadaji","clanovi","vozila","aktivnosti","kontrolnaKnjiga","inventar","zaduzenja"],
-  izvjestajiSjednica:["dogadaji","clanovi","vozila","aktivnosti","kontrolnaKnjiga","inventar","zaduzenja","atesti"],
+  statistika:["dogadaji","clanovi","vozila","aktivnosti","kontrolnaKnjiga","inventar","zaduzenja","posudbe"],
+  izvjestajiSjednica:["dogadaji","clanovi","vozila","aktivnosti","kontrolnaKnjiga","inventar","zaduzenja","posudbe","atesti"],
   lijecnicki:["clanovi"],
 };
 export function requiredViews(permissions) {
@@ -61,6 +63,6 @@ export function fullPage(session,key){
 export function preset(name) {
   if(name==="viewer")return cleanPermissions(Object.fromEntries(MODULES.map(([key])=>[key,1])));
   if(name==="secretary")return cleanPermissions({clanovi:1,lijecnicki:2});
-  if(name==="operator")return cleanPermissions({dogadaji:2,vozila:2,zaduzenja:2,kontrolnaKnjiga:2});
+  if(name==="operator")return cleanPermissions({dogadaji:2,vozila:2,zaduzenja:2,posudbe:2,kontrolnaKnjiga:2});
   return cleanPermissions({});
 }

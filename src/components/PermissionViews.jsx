@@ -14,7 +14,7 @@ export function LimitedHome(){
   const names=entries.map(([key])=>key).filter(key=>!["statistika","izvjestajiSjednica"].includes(key));
   const {data,readyBy}=useBookData(session.orgId,names);
   return <div className="perm-page"><header className="perm-header"><div><h2>Početna</h2><p>Dobro došao/la{session.fullName?", "+session.fullName:""}. Tvoje dostupne evidencije.</p></div>{mayEdit(session,"dogadaji")&&fullPage(session,"dogadaji")&&<Link className="fi-btn fi-primary" to={"/app/"+session.orgId+"/dogadaji?novi=1"}>+ Dodaj događaj</Link>}</header>
-    {!entries.length?<div className="perm-notice">Administrator još nije dodijelio pristup evidencijama. Obrati se administratoru svojeg DVD-a.</div>:<div className="perm-home-grid">{entries.map(([key,label,path])=><Link key={key} to={"/app/"+session.orgId+path}>{label}<small>{LEVELS[level(session,key)]}{readyBy[key]?" · "+(data[key]?.length||0)+" zapisa":""}</small></Link>)}</div>}
+    {!entries.length?<div className="perm-notice">Administrator još nije dodijelio pristup evidencijama. Obrati se administratoru svojeg DVD-a.</div>:<div className="perm-home-grid">{entries.map(([key,label,path])=><Link key={key} to={"/app/"+session.orgId+path}>{label}<small>{LEVELS[level(session,key)]}{readyBy[key]?" · "+(key==="posudbe"?(data[key]||[]).filter(r=>!r.razduzenoDatum).length+" aktivnih posudbi":(data[key]?.length||0)+" zapisa"):""}</small></Link>)}</div>}
   </div>;
 }
 
@@ -82,6 +82,6 @@ export function PermissionPage({module,children}){
   if(session.role==="admin")return children;
   const dependencies=fullPage(session,module);
   if(["statistika","izvjestajiSjednica"].includes(module)&&!dependencies)return <div className="perm-page"><Notice>Za izračun izvještaja administrator mora dodijeliti povezane preglede: {(DEPENDENCIES[module]||[]).filter(k=>!mayView(session,k)).map(k=>LABELS[k]).join(", ")}.</Notice></div>;
-  if(module==="clanovi"||module==="statistika"||module==="atesti"||module==="izvjestajiSjednica"||(["dogadaji","oprema","aktivnosti"].includes(module)||mayEdit(session,module))&&dependencies)return <>{!mayEdit(session,module)&&<div className="perm-notice">Način pregleda – promjene su dopuštene samo prema dodijeljenim ovlastima.</div>}{children}</>;
+  if(module==="posudbe"||module==="clanovi"||module==="statistika"||module==="atesti"||module==="izvjestajiSjednica"||(["dogadaji","oprema","aktivnosti"].includes(module)||mayEdit(session,module))&&dependencies)return <>{!mayEdit(session,module)&&<div className="perm-notice">Način pregleda – promjene su dopuštene samo prema dodijeljenim ovlastima.</div>}{children}</>;
   return <ReadonlyModule module={module}/>;
 }

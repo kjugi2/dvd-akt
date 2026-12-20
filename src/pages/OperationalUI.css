@@ -1,7 +1,7 @@
 .op-overview,.op-section {min-width:0;width:100%}
 .op-section {margin-bottom:18px}
 .op-quick {display:flex;flex-wrap:wrap;gap:8px;padding:14px 18px}
-.op-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:0 18px 14px}
+.op-metrics {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;padding:0 18px 14px}
 .ft-insights.ft-insights.ft-insights button.op-metric-button {display:block;text-align:left;background:transparent!important;color:inherit!important;border:0!important;padding:0;min-width:0;border-radius:11px}
 .op-metric-button .fi-metric {height:100%;padding:12px}
 .op-metric-selected>.fi-metric {border-color:#b3261e!important;box-shadow:0 0 0 1px #b3261e}

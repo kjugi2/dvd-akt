@@ -92,7 +92,7 @@ export default function UserBadge() {
   };
 
   return (
-    <div
+    <div className="ft-user-badge"
       style={{
         display: "flex",
         alignItems: "center",
@@ -101,10 +101,10 @@ export default function UserBadge() {
         minWidth: 0,
       }}
     >
-      <span style={dotStyle} aria-hidden="true" />
+      <span className="ft-user-dot" style={dotStyle} aria-hidden="true" />
 
-      <div style={{ display: "grid", gap: 4, minWidth: 0 }}>
-        <div
+      <div className="ft-user-info" style={{ display: "grid", gap: 4, minWidth: 0 }}>
+        <div className="ft-user-name"
           style={{
             fontWeight: 900,
             fontSize: 13,
@@ -120,15 +120,15 @@ export default function UserBadge() {
           {nameLabel}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span style={chipStyle} title={dvdLabel}>
+        <div className="ft-user-chips" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <span className="ft-user-dvd" style={chipStyle} title={dvdLabel}>
             {dvdLabel}
           </span>
-          <span style={roleChipStyle}>{role}</span>
+          <span className="ft-user-role" style={roleChipStyle}>{role}</span>
         </div>
       </div>
 
-      <div style={{ marginLeft: 6 }}>
+      <div className="ft-user-logout" style={{ marginLeft: 6 }}>
         <LogoutButton />
       </div>
     </div>

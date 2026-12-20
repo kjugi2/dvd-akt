@@ -1,0 +1,2 @@
+.ft-loans .bk-header>div:first-child{min-width:0}.ft-loans .bk-table td{overflow-wrap:anywhere}.ft-loans .bk-table td small{white-space:normal}.ft-loans .bk-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:600px){.ft-loans .bk-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.ft-loans .bk-header>.bk-actions{width:100%;display:flex}.ft-loans .bk-header>.bk-actions>button{flex:1}.ft-loans .bk-table tbody td[data-label="Akcije"] .bk-actions{justify-content:flex-end;flex-wrap:wrap}}

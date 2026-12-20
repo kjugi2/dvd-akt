@@ -11,7 +11,7 @@ import {OperationalOverview} from "../components/OperationalUI";
 import {vehicleAvailable} from "./operativaUtils";
 import "./Pocetna.css";
 
-const NAMES=["clanovi","vozila","dogadaji","aktivnostiKategorije","aktivnosti","atesti","inventar","skladiste","zaduzenja","kontrolnaKnjiga"];
+const NAMES=["clanovi","vozila","dogadaji","aktivnostiKategorije","aktivnosti","atesti","inventar","skladiste","zaduzenja","posudbe","kontrolnaKnjiga"];
 
 function Dashboard({orgId}){
   const {data,readyBy,error}=useBookData(orgId,NAMES);
@@ -21,7 +21,7 @@ function Dashboard({orgId}){
   const allReady=(...keys)=>keys.every(key=>readyBy[key]);
   const activityReady=allReady("dogadaji","aktivnostiKategorije","aktivnosti");
   const deadlineReady=allReady("clanovi","atesti","vozila");
-  const operationsReady=allReady("vozila","inventar","skladiste","zaduzenja","kontrolnaKnjiga","clanovi");
+  const operationsReady=allReady("vozila","inventar","skladiste","zaduzenja","posudbe","kontrolnaKnjiga","clanovi");
   const {selected,future}=selectEvents(data.dogadaji,period,data.aktivnostiKategorije,data.aktivnosti,now);
   const stats=activityStats(selected,data.clanovi,data.vozila).totals;
   const deadlines=deadlineRows(data.clanovi,data.atesti,data.vozila,now),counts=deadlineCounts(deadlines);
@@ -63,7 +63,7 @@ function Dashboard({orgId}){
     </div>
 
     <nav className="home-shortcuts" aria-label="Brze radnje">
-      <Link to={go("knjiga-zaduzenja",{novi:1})}><span className="home-action-icon" aria-hidden="true">↗</span><span><strong>Posudi opremu</strong><small>Knjiženje zaduženja</small></span><i aria-hidden="true">›</i></Link>
+      <Link to={go("posudbe",{novi:1})}><span className="home-action-icon" aria-hidden="true">↗</span><span><strong>Posudi opremu</strong><small>Privremena posudba</small></span><i aria-hidden="true">›</i></Link>
       <Link to={go("vozila",{operativa:"tripStart"})}><span className="home-action-icon" aria-hidden="true">↗</span><span><strong>Izlazak vozila</strong><small>Evidentiraj odlazak</small></span><i aria-hidden="true">›</i></Link>
       <Link to={go("inventura",{operativa:"faultStart"})}><span className="home-action-icon home-action-red" aria-hidden="true">!</span><span><strong>Kvar opreme</strong><small>Prijavi neispravnost</small></span><i aria-hidden="true">›</i></Link>
       <Link to={go("vozila",{operativa:"faultStart"})}><span className="home-action-icon home-action-red" aria-hidden="true">!</span><span><strong>Kvar vozila</strong><small>Izvan službe / servis</small></span><i aria-hidden="true">›</i></Link>
@@ -97,6 +97,7 @@ function Dashboard({orgId}){
     <div className="home-directory">
       <Link to={go("clanovi")}><span>Članovi u evidenciji</span><strong>{val(readyBy.clanovi,data.clanovi.length)}</strong><small>Otvori članove →</small></Link>
       <Link to={go("inventura")}><span>Stavke inventara</span><strong>{val(readyBy.inventar,data.inventar.filter(a=>a.status!=="Rashodovano").length)}</strong><small>Otvori inventuru →</small></Link>
+      <Link to={go("posudbe")}><span>Posudbe opreme</span><strong>{val(readyBy.posudbe,data.posudbe.filter(r=>!r.razduzenoDatum).length)}</strong><small>Aktivne posudbe i povrati →</small></Link>
       <Link to={go("knjiga-zaduzenja")}><span>Knjiga zaduženja</span><strong>Oprema</strong><small>Pregled i razduženja →</small></Link>
       <Link to={go("kontrolna-knjiga")}><span>Kontrolna knjiga</span><strong>Zapisi rada</strong><small>Otvori evidenciju →</small></Link>
       <Link to={go("izvjestaji-sjednica")}><span>Izvještaji</span><strong>Izradi izvještaj</strong><small>Statistika i zapisnici →</small></Link>

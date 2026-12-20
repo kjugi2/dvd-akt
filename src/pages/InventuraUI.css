@@ -47,3 +47,5 @@
 .inv-page.inv-page.inv-page .inv-list>.inv-notice {margin:0 18px 12px}
 .inv-page.inv-page.inv-page .inv-status {background:#edf0f4;color:#657284}
 @media(max-width:680px){.inv-page.inv-page.inv-page .inv-heading h2{font-size:25px}.inv-page.inv-page.inv-page .inv-filters{padding:12px}.inv-page.inv-page.inv-page .inv-report-panel{padding:12px}.inv-page.inv-page.inv-page .inv-dialog{max-height:92vh}.inv-page.inv-page.inv-page .inv-stat{padding:12px}}
+
+.inv-page .inv-borrowed{display:block;color:#9a4e0c;font-weight:650;margin-top:5px;}

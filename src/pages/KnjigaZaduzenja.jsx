@@ -8,12 +8,12 @@ import {saveManualStock,removeManualStock,saveLoans,returnLoan,removeLoan} from 
 import {BookModal,Field,Section,Stats,Badge,Empty,MemberSelect,VehicleSelect,EquipmentSelect} from "../components/BookUI";
 import {
   UNITS,stockRows,inventoryNumber,normalizeInv,matchInventory,matchByNumber,memberName,vehicleName,
-  equipmentCatalog,loanDisplay,loanTarget,activeLoan,loanQuantity,qtyLabel,rowSearch,assetLocation,csvDownload,
+  equipmentCatalog,allReservations,loanDisplay,loanTarget,activeLoan,loanQuantity,qtyLabel,rowSearch,assetLocation,csvDownload,
 } from "./evidencijaUtils";
 import "./Evidencije.css";
 import {OperationalSection} from "../components/OperationalUI";
 
-const NAMES=["skladiste","zaduzenja","inventar","clanovi","vozila","kontrolnaKnjiga"];
+const NAMES=["skladiste","zaduzenja","posudbe","inventar","clanovi","vozila","kontrolnaKnjiga"];
 const today=()=>normalizeCalendarDate(new Date());
 const rowId=()=>Math.random().toString(36).slice(2);
 const blankRow=(source="inventory",itemId="")=>({key:rowId(),source,itemId,kolicina:1,oznaka:"",napomena:""});
@@ -94,7 +94,7 @@ function Workspace({orgId}){
   const [stockQ,setStockQ]=useState(""),[stockSource,setStockSource]=useState("");
   const [modal,setModal]=useState(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   const busyRef=useRef(false);
-  const catalog=useMemo(()=>equipmentCatalog(assets,stock,loans,"",data.kontrolnaKnjiga),[assets,stock,loans,data.kontrolnaKnjiga]);
+  const catalog=useMemo(()=>equipmentCatalog(assets,stock,allReservations(loans,data.posudbe),"",data.kontrolnaKnjiga),[assets,stock,loans,data.posudbe,data.kontrolnaKnjiga]);
   const displays=loans.map(z=>loanDisplay(z,stock,assets));
   const active=displays.filter(activeLoan),returned=displays.length-active.length;
   const filtered=displays.filter(z=>(status==="all"||(status==="active")===activeLoan(z))&&(!source||(source==="inventory")===Boolean(z.inventarId))&&
@@ -125,7 +125,7 @@ function Workspace({orgId}){
   }
   const exportRows=()=>csvDownload("knjiga-zaduzenja.csv",filtered.map(z=>({Inventarni_broj:z.inv,Artikl:z.naziv,Izvor:sourceName(z.inventarId?"inventory":"manual"),Zaduženik:loanTarget(z,members,vehicles),Količina:z.kolicina,Jedinica:z.jedinica,Oznaka:z.oznaka,Datum_zaduženja:z.datumYMD,Datum_razduženja:z.razduzenoDatum||"",Napomena:z.napomena})));
   return <div className="ft-books">
-    <header className="bk-header"><div><h2>Knjiga zaduženja</h2><p>Oprema zadužena članovima i vozilima, raspoloživa količina i povijest povrata.</p></div><div className="bk-actions"><button className="bk-quiet" disabled={!ready||busy} onClick={()=>open({type:"stock"})}>+ Ručna oprema</button><button className="bk-primary" disabled={!ready||busy} onClick={()=>open(manualPrefill?{type:"stock",prefill:manualPrefill}:{type:"loan",initial})}>+ Zaduži opremu</button></div></header>
+    <header className="bk-header"><div><h2>Knjiga zaduženja</h2><p>Trajna zaduženja članova i vozila. Privremene posudbe vodi u zasebnoj kartici Posudba opreme.</p></div><div className="bk-actions"><button className="bk-quiet" disabled={!ready||busy} onClick={()=>open({type:"stock"})}>+ Ručna oprema</button><button className="bk-primary" disabled={!ready||busy} onClick={()=>open(manualPrefill?{type:"stock",prefill:manualPrefill}:{type:"loan",initial})}>+ Zaduži opremu</button></div></header>
     <Stats stats={[{label:"Aktivna zaduženja",value:active.length,tone:"blue"},{label:"Zaduženi članovi",value:new Set(active.map(z=>z.clanId).filter(Boolean)).size},{label:"Zadužena vozila",value:new Set(active.map(z=>z.voziloId).filter(Boolean)).size},{label:"Razduženi zapisi",value:returned,tone:"good"}]}/>
     {loadError&&<div className="bk-error" role="alert">{loadError}</div>}{error&&!modal&&<div className="bk-error" role="alert">{error}</div>}
     <div className="bk-tabs">{[["loans","Zaduženja i povijest"],["stock","Oprema i dostupnost"]].map(([k,label])=><button className={tab===k?"bk-selected":"bk-quiet"} key={k} onClick={()=>setTab(k)}>{label}</button>)}</div>
@@ -161,12 +161,12 @@ function Workspace({orgId}){
           <td data-label="Izvor / lokacija"><Badge tone={c.source==="inventory"?"blue":"neutral"}>{sourceName(c.source)}</Badge><small>{assetLocation(c.row,vehicles)}</small></td>
           <td data-label="Ukupno">{qtyLabel(c.total)} {c.unit}</td><td data-label="Dostupno"><Badge tone={c.selectable&&c.available>0?"good":"warning"}>{c.linked?"Koristi inventuru":!c.selectable?"Nedostupno":qtyLabel(Math.max(0,c.available))+" "+c.unit}</Badge>{c.available<0&&<small>Zaduženo više od evidentirane količine.</small>}</td>
           <td data-label="Akcije"><div className="bk-actions">{c.linked?<button className="bk-quiet" disabled={busy||!ready} onClick={()=>open({type:"loan",initial:{source:"inventory",id:c.linked.id}})}>Koristi inventuru</button>:<button className="bk-primary" disabled={busy||!ready||!c.selectable||c.available<=0} onClick={()=>open({type:"loan",initial:c})}>Zaduži</button>}
-          {c.source==="manual"?<><Link className="bk-link" to={`/app/${orgId}/kontrolna-knjiga?oprema=${encodeURIComponent(c.inv||c.id)}`}>Kontrolna knjiga ›</Link><button className="bk-quiet" disabled={busy||!ready} onClick={()=>open({type:"stock",row:c.row})}>Uredi</button><button className="bk-danger" disabled={!canDelete||busy||!ready||!!c.row.operativniKvarovi?.length||loans.some(z=>z.artikalId===c.id)} onClick={()=>{if(window.confirm("Ukloniti ručnu zalihu bez povijesti zaduženja?"))perform(()=>removeManualStock(orgId,c.id),false);}}>Obriši</button></>:<Link className="bk-link" to={`/app/${orgId}/kontrolna-knjiga?oprema=${encodeURIComponent(c.id)}`}>Kontrolna knjiga ›</Link>}</div></td>
+          {c.source==="manual"?<><Link className="bk-link" to={`/app/${orgId}/kontrolna-knjiga?oprema=${encodeURIComponent(c.inv||c.id)}`}>Kontrolna knjiga ›</Link><button className="bk-quiet" disabled={busy||!ready} onClick={()=>open({type:"stock",row:c.row})}>Uredi</button><button className="bk-danger" disabled={!canDelete||busy||!ready||!!c.row.operativniKvarovi?.length||allReservations(loans,data.posudbe).some(z=>z.artikalId===c.id)} onClick={()=>{if(window.confirm("Ukloniti ručnu zalihu bez povijesti zaduženja?"))perform(()=>removeManualStock(orgId,c.id),false);}}>Obriši</button></>:<Link className="bk-link" to={`/app/${orgId}/kontrolna-knjiga?oprema=${encodeURIComponent(c.id)}`}>Kontrolna knjiga ›</Link>}</div></td>
         </tr>)}
       </tbody></table></div>}
     </section>}
     {modal?.type==="stock"&&<StockEditor row={modal.row} prefill={modal.prefill} assets={assets} stock={stock} controls={data.kontrolnaKnjiga} close={close} busy={busy} error={error} save={form=>perform(()=>saveManualStock(orgId,form,modal.row?.id))} openInventory={a=>open({type:"loan",initial:{source:"inventory",id:a.id}})}/>}
-    {modal?.type==="loan"&&<LoanEditor record={modal.record} catalog={modal.record?equipmentCatalog(assets,stock,loans,modal.record.id,data.kontrolnaKnjiga):catalog} members={members} vehicles={vehicles} initial={modal.initial} initialMember={linkedMember} initialVehicle={linkedVehicle} close={close} busy={busy} error={error} save={form=>perform(()=>saveLoans(orgId,form,modal.record?.id))}/>}
+    {modal?.type==="loan"&&<LoanEditor record={modal.record} catalog={modal.record?equipmentCatalog(assets,stock,allReservations(loans,data.posudbe,"zaduzenja",modal.record.id),"",data.kontrolnaKnjiga):catalog} members={members} vehicles={vehicles} initial={modal.initial} initialMember={linkedMember} initialVehicle={linkedVehicle} close={close} busy={busy} error={error} save={form=>perform(()=>saveLoans(orgId,form,modal.record?.id))}/>}
     {modal?.type==="return"&&<ReturnEditor record={modal.record} close={close} busy={busy} error={error} save={(date,amount)=>perform(()=>returnLoan(orgId,modal.record.id,date,amount))}/>}
   </div>;
 }

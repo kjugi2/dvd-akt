@@ -12,8 +12,8 @@ import {normalizeCalendarDate,formatCalendarDate} from "./calendarDates";
 import {memberName,qtyLabel,csvDownload} from "./evidencijaUtils";
 import "./Evidencije.css";
 
-const NAMES=["clanovi","vozila","dogadaji","aktivnosti","aktivnostiKategorije","kontrolnaKnjiga","inventar","skladiste","zaduzenja","atesti","izvjestajiSjednica"];
-const TYPES=[["activities","Aktivnosti i intervencije"],["members","Rad i sudjelovanje članova"],["vehicles","Angažman vozila"],["equipment","Kontrolna knjiga opreme"],["loans","Trenutno zadužena oprema"],["deadlines","Rokovi i atesti"]];
+const NAMES=["clanovi","vozila","dogadaji","aktivnosti","aktivnostiKategorije","kontrolnaKnjiga","inventar","skladiste","zaduzenja","posudbe","atesti","izvjestajiSjednica"];
+const TYPES=[["activities","Aktivnosti i intervencije"],["members","Rad i sudjelovanje članova"],["vehicles","Angažman vozila"],["equipment","Kontrolna knjiga opreme"],["loans","Trenutno zadužena oprema"],["temporary","Trenutno posuđena oprema"],["deadlines","Rokovi i atesti"]];
 const col=(key,label,raw)=>({key,label,raw,render:raw});
 const dash=v=>v||"—";
 function makeReport(type,data,period,kind,now,onlyAttention){
@@ -33,6 +33,10 @@ function makeReport(type,data,period,kind,now,onlyAttention){
   if(type==="loans"){
     const rows=currentLoans(data.zaduzenja,data.skladiste,data.inventar,data.clanovi,data.vozila);
     Object.assign(result,{period:"Trenutno stanje na "+formatCalendarDate(now),rows,columns:[col("inv","Inv. broj"),col("naziv","Oprema"),col("target","Zaduženik"),col("kolicina","Količina",r=>qtyLabel(r.kolicina)+" "+(r.jedinica||"")),col("datumYMD","Zaduženo",date("datumYMD"))],metrics:[m("Aktivna zaduženja",rows.length)],note:"Prikaz opreme koja u evidenciji nije razdužena."});
+  }
+  if(type==="temporary"){
+    const rows=currentLoans(data.posudbe,data.skladiste,data.inventar,data.clanovi,data.vozila);
+    Object.assign(result,{period:"Trenutno stanje na "+formatCalendarDate(now),rows,columns:[col("inv","Inv. broj"),col("naziv","Oprema"),col("target","Primatelj"),col("kolicina","Količina",r=>qtyLabel(r.kolicina)+" "+(r.jedinica||"")),col("datumYMD","Posuđeno",date("datumYMD")),col("planiraniPovrat","Predviđeni povrat",date("planiraniPovrat"))],metrics:[m("Aktivne posudbe",rows.length)],note:"Prikaz privremeno posuđene opreme koja još nije vraćena."});
   }
   if(type==="deadlines"){
     const all=deadlineRows(data.clanovi,data.atesti,data.vozila,now),counts=deadlineCounts(all),rows=onlyAttention?all.filter(r=>r.code!=="valid"):all;
@@ -70,9 +74,9 @@ function Workspace({orgId}){
   const [q,setQ]=useState(""),[selectedId,setSelectedId]=useState(""),[editor,setEditor]=useState(null),[busy,setBusy]=useState(false),[writeError,setWriteError]=useState("");
   const gate=useRef(false);
   const meetingsReady=readyBy.izvjestajiSjednica&&readyBy.clanovi;
-  const reportCollections=({activities:["dogadaji","aktivnosti","aktivnostiKategorije","clanovi","vozila"],members:["dogadaji","aktivnosti","aktivnostiKategorije","clanovi","vozila"],vehicles:["dogadaji","aktivnosti","aktivnostiKategorije","clanovi","vozila"],equipment:["kontrolnaKnjiga","inventar","clanovi","vozila"],loans:["zaduzenja","inventar","skladiste","clanovi","vozila"],deadlines:["atesti","clanovi","vozila"]})[type];
+  const reportCollections=({activities:["dogadaji","aktivnosti","aktivnostiKategorije","clanovi","vozila"],members:["dogadaji","aktivnosti","aktivnostiKategorije","clanovi","vozila"],vehicles:["dogadaji","aktivnosti","aktivnostiKategorije","clanovi","vozila"],equipment:["kontrolnaKnjiga","inventar","clanovi","vozila"],loans:["zaduzenja","inventar","skladiste","clanovi","vozila"],temporary:["posudbe","inventar","skladiste","clanovi","vozila"],deadlines:["atesti","clanovi","vozila"]})[type];
   const reportDataReady=reportCollections.every(n=>readyBy[n]);
-  const reportReady=reportDataReady&&(["loans","deadlines"].includes(type)||rangeValid(period));
+  const reportReady=reportDataReady&&(["loans","temporary","deadlines"].includes(type)||rangeValid(period));
   const report=reportReady?makeReport(type,data,period,kind,now,attention):null;
   const meetings=data.izvjestajiSjednica.filter(r=>foldText([r.naslov,r.mjesto,r.datumYMD,r.predsjedava,r.zapisnicar].join(" ")).includes(foldText(q))).sort((a,b)=>String(b.datumYMD||"").localeCompare(String(a.datumYMD||"")));
   const selected=data.izvjestajiSjednica.find(r=>r.id===selectedId);
@@ -92,7 +96,7 @@ function Workspace({orgId}){
     {error&&<Notice error>{error}</Notice>}{writeError&&!editor&&<Notice error>{writeError}</Notice>}
     {tab==="reports"?<>
       <Panel title="Izradi izvještaj"><div className="fi-toolrow"><label><span>Vrsta izvještaja</span><select value={type} onChange={e=>setType(e.target.value)}>{TYPES.map(([k,label])=><option key={k} value={k}>{label}</option>)}</select></label><div className="fi-actions"><button className="fi-quiet" disabled={!report?.rows.length} onClick={exportReport}>Izvoz CSV</button><button className="fi-primary" disabled={!report} onClick={printReport}>Ispis / spremi PDF</button></div></div>
-      {["loans","deadlines"].includes(type)?<div className="fi-toolrow">{type==="deadlines"?<label className="fi-inline-check"><input type="checkbox" checked={attention} onChange={e=>setAttention(e.target.checked)}/> Samo istekli, uskoro istječu i nedostajući rokovi</label>:<span>Prikazuje se trenutno stanje, ne povijesni datum.</span>}</div>:<PeriodControls period={period} onChange={setPeriod} kind={kind} onKind={type==="equipment"?undefined:setKind} now={now}/>}</Panel>
+      {["loans","temporary","deadlines"].includes(type)?<div className="fi-toolrow">{type==="deadlines"?<label className="fi-inline-check"><input type="checkbox" checked={attention} onChange={e=>setAttention(e.target.checked)}/> Samo istekli, uskoro istječu i nedostajući rokovi</label>:<span>Prikazuje se trenutno stanje, ne povijesni datum.</span>}</div>:<PeriodControls period={period} onChange={setPeriod} kind={kind} onKind={type==="equipment"?undefined:setKind} now={now}/>}</Panel>
       {report?<ReportPreview orgName={name} report={report}/>:<Notice>{!reportDataReady?"Evidencije se učitavaju ili nisu dostupne.":"Ispravi datume odabranog razdoblja."}</Notice>}
     </>:<>
       <Panel title="Zapisnici sjednica" subtitle={meetingsReady?meetings.length+" zapisa":"Učitavanje…"} action={<button className="fi-primary" disabled={!canEdit||!meetingsReady||busy} onClick={()=>{setWriteError("");setEditor({record:null});}}>+ Novi zapisnik</button>}>

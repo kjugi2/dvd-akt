@@ -27,7 +27,7 @@ export const quantity = (raw,unit) => {
 };
 export const roundQty = n=>Math.round(n*1e8)/1e8;
 export const qtyLabel = n => Number(n||0).toLocaleString("hr-HR",{maximumFractionDigits:8});
-export const loanTarget = (record,members,vehicles) => record.voziloId && !record.clanId
+export const loanTarget = (record,members,vehicles) => record.primateljVrsta==="external" ? (record.primateljNaziv||"Vanjski primatelj") : record.voziloId && !record.clanId
   ? idLabel(vehicles,record.voziloId,vehicleName,record.voziloNaziv||"Vozilo nije u evidenciji")
   : idLabel(members,record.clanId,memberName,record.clanNaziv||"Član nije u evidenciji");
 
@@ -123,12 +123,14 @@ export function prepareManualStock(form,assets,stock,loans,original=null){
   return {inv,naziv,jedinica:unit,ukupno:total};
 }
 
-export function prepareLoans(form,catalog,members,vehicles,original=null){
-  if(!["member","vehicle"].includes(form.target))throw Error("Odaberi vrstu zaduženika.");
+export function prepareLoans(form,catalog,members,vehicles,original=null,temporary=false){
+  if(!(temporary?["member","external"]:["member","vehicle"]).includes(form.target))throw Error("Odaberi vrstu primatelja.");
   const person=members.find(c=>c.id===form.clanId),vehicle=vehicles.find(v=>v.id===form.voziloId);
-  if(form.target==="vehicle"?!vehicle:!person)throw Error("Odaberi člana ili vozilo.");
+  if(form.target==="external"?!clean(form.primateljNaziv):form.target==="vehicle"?!vehicle:!person)throw Error("Odaberi ili upiši primatelja.");
   const date=normalizeCalendarDate(form.datumYMD);
-  if(!date)throw Error("Odaberi datum zaduženja.");
+  if(!date)throw Error(temporary?"Odaberi datum posudbe.":"Odaberi datum zaduženja.");
+  const due=normalizeCalendarDate(form.planiraniPovrat);
+  if(temporary&&(!due||due<date))throw Error("Predviđeni povrat mora biti na dan posudbe ili poslije njega.");
   if(!Array.isArray(form.rows)||!form.rows.length)throw Error("Dodaj barem jednu stavku.");
   const requested=new Map();
   return form.rows.map(row=>{
@@ -139,7 +141,7 @@ export function prepareLoans(form,catalog,members,vehicles,original=null){
     const sum=roundQty((requested.get(item.key)||0)+q);
     requested.set(item.key,sum);
     if(sum>item.available+1e-8)throw Error(`Nema dovoljno dostupne opreme: ${item.inv} – ${item.naziv} (dostupno ${qtyLabel(item.available)} ${item.unit}).`);
-    return {inventarId:item.source==="inventory"?item.id:"",artikalId:item.source==="manual"?item.id:"",izvor:item.source==="inventory"?"inventura":"rucno",inv:item.inv,naziv:item.naziv,jedinica:item.unit,kolicina:q,clanId:form.target==="member"?person.id:"",clanNaziv:form.target==="member"?memberName(person):"",voziloId:form.target==="vehicle"?vehicle.id:"",voziloNaziv:form.target==="vehicle"?vehicleName(vehicle):"",datumYMD:date,oznaka:clean(row.oznaka),napomena:clean(row.napomena),razduzenoDatum:original?.razduzenoDatum||""};
+    return {inventarId:item.source==="inventory"?item.id:"",artikalId:item.source==="manual"?item.id:"",izvor:item.source==="inventory"?"inventura":"rucno",inv:item.inv,naziv:item.naziv,jedinica:item.unit,kolicina:q,clanId:form.target==="member"?person.id:"",clanNaziv:form.target==="member"?memberName(person):"",voziloId:form.target==="vehicle"?vehicle.id:"",voziloNaziv:form.target==="vehicle"?vehicleName(vehicle):"",datumYMD:date,oznaka:clean(row.oznaka),napomena:clean(row.napomena),razduzenoDatum:original?.razduzenoDatum||"",...(temporary?{primateljVrsta:form.target,primateljNaziv:form.target==="external"?clean(form.primateljNaziv):memberName(person),kontakt:clean(form.kontakt),planiraniPovrat:due}:{})};
   });
 }
 export function loanDisplay(z,stock,assets){
@@ -153,4 +155,13 @@ export function csvDownload(filename,rows){
   const csv=[keys.map(cell).join(";"),...rows.map(r=>keys.map(k=>cell(r[k])).join(";"))].join("\r\n");
   const url=URL.createObjectURL(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8;"}));
   const a=document.createElement("a");a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+// Obje evidencije koriste istu fizičku zalihu. Pri uređivanju izuzmi samo zapis iz odgovarajuće knjige.
+export function allReservations(assignments=[],loans=[],excludeBook="",excludeId=""){
+  return [...assignments.filter(r=>!(excludeBook==="zaduzenja"&&r.id===excludeId)),...loans.filter(r=>!(excludeBook==="posudbe"&&r.id===excludeId))];
+}
+export function temporaryLoanStatus(record,today=normalizeCalendarDate(new Date())){
+  if(!activeLoan(record))return "returned";
+  return record.planiraniPovrat&&record.planiraniPovrat<today?"overdue":"active";
 }

@@ -11,7 +11,7 @@ import {BookModal,Field,Section,MemberSelect} from "./BookUI";
 import {normalizeCalendarDate,formatCalendarDate} from "../pages/calendarDates";
 import {currentFault,currentTrip,equipmentGroups,equipmentBySource,vehicleFaultStatus,vehicleAvailable,localDateTime,formatLocalDateTime,defaultRepairStatus,operationNumber,operationFaultLabel} from "../pages/operativaUtils";
 import {orgRoute,currentLoans} from "../pages/insightsUtils";
-import {vehicleName,qtyLabel,rowSearch,inventoryNumber,normalizeInv} from "../pages/evidencijaUtils";
+import {vehicleName,qtyLabel,rowSearch,inventoryNumber,normalizeInv,temporaryLoanStatus} from "../pages/evidencijaUtils";
 import "../pages/Evidencije.css";
 import "../pages/OperationalUI.css";
 
@@ -35,25 +35,27 @@ const faultRows=(groups,vehicles)=>{
 export function OperationalOverview({orgId,data,ready}){
   const [filter,setFilter]=useState(""),[all,setAll]=useState(false);
   const loans=currentLoans(data.zaduzenja,data.skladiste,data.inventar,data.clanovi,data.vozila);
+  const temporary=currentLoans(data.posudbe,data.skladiste,data.inventar,data.clanovi,data.vozila);
   const groups=equipmentGroups(data.inventar,data.skladiste,data.kontrolnaKnjiga);
   const equipmentFaults=groups.filter(g=>g.open.length||g.legacy).length;
   const trips=data.vozila.filter(currentTrip),badVehicles=data.vozila.filter(v=>currentFault(v)||vehicleFaultStatus(v));
   const unlinked=data.inventar.filter(a=>a.status==="Zaduženo"&&!loans.some(l=>l.inventarId===a.id||(normalizeInv(inventoryNumber(a))&&normalizeInv(l.inv)===normalizeInv(inventoryNumber(a)))));
   const go=(path,params)=>orgRoute(orgId,path,params);
   const rows=[
-    ...loans.map(z=>({id:"loan:"+z.id,kind:"loan",name:[z.inv,z.naziv].filter(Boolean).join(" · "),detail:z.target+" · "+qtyLabel(z.kolicina)+" "+z.jedinica+" · "+formatCalendarDate(z.datumYMD),code:"soon",status:z.targetType==="Vozilo"?"Zaduženo vozilu":"Posuđeno članu",to:go("knjiga-zaduzenja",{oprema:z.linkId}),action:go("knjiga-zaduzenja",{povrat:z.id}),actionLabel:"Razduži"})),
+    ...loans.map(z=>({id:"loan:"+z.id,kind:"loan",name:[z.inv,z.naziv].filter(Boolean).join(" · "),detail:z.target+" · "+qtyLabel(z.kolicina)+" "+z.jedinica+" · "+formatCalendarDate(z.datumYMD),code:"soon",status:z.targetType==="Vozilo"?"Zaduženo vozilu":"Zaduženo članu",to:go("knjiga-zaduzenja",{oprema:z.linkId}),action:go("knjiga-zaduzenja",{povrat:z.id}),actionLabel:"Razduži"})),
+    ...temporary.map(z=>({id:"temporary:"+z.id,kind:"temporary",name:[z.inv,z.naziv].filter(Boolean).join(" · "),detail:z.target+" · "+qtyLabel(z.kolicina)+" "+z.jedinica+" · povrat "+formatCalendarDate(z.planiraniPovrat),code:temporaryLoanStatus(z)==="overdue"?"expired":"blue",status:temporaryLoanStatus(z)==="overdue"?"Rok povrata prošao":"Posuđeno",to:go("posudbe",{oprema:z.linkId}),action:go("posudbe",{povrat:z.id}),actionLabel:"Vrati"})),
     ...unlinked.map(a=>({id:"unlinked:"+a.id,kind:"loan",name:[a.inv,a.naziv].filter(Boolean).join(" · "),detail:"Označeno zaduženo u inventuri; nema aktivnog zapisa u knjizi.",status:"Provjeri zaduženje",code:"soon",to:go("inventura",{oprema:a.id})})),
     ...trips.map(v=>{const t=currentTrip(v);return {id:"trip:"+v.id,kind:"trip",name:vehicleName(v),detail:t.clanNaziv+" · "+t.svrha+" · "+formatLocalDateTime(t.izlazak),code:"blue",status:"Na terenu",to:routeTarget(orgId,{module:"vozila",row:v},"history"),action:routeTarget(orgId,{module:"vozila",row:v},"tripEnd"),actionLabel:"Povratak"};}),
     ...faultRows(groups,data.vozila).map(t=>({id:"fault:"+t.key,kind:t.module==="vozila"?"vehicle":"equipment",name:t.label,detail:t.fault?.opis||"Zatečeno stanje: "+(operationFaultLabel(t.row,t.module)),code:"expired",status:t.fault?.stanje||operationFaultLabel(t.row,t.module),to:routeTarget(orgId,t,"history"),action:routeTarget(orgId,t,"faultEnd"),actionLabel:"Popravak"}))
   ];
-  const metrics=[["loan","Aktivna zaduženja",loans.length+unlinked.length,"warning"],["trip","Vozila na terenu",trips.length,"blue"],["equipment","Neispravna oprema",equipmentFaults,"red"],["vehicle","Vozila izvan službe",badVehicles.length,"red"]];
-  const priority={vehicle:0,equipment:1,trip:2,loan:3};
+  const metrics=[["temporary","Aktivne posudbe",temporary.length,"blue"],["loan","Aktivna zaduženja",loans.length+unlinked.length,"warning"],["trip","Vozila na terenu",trips.length,"blue"],["equipment","Neispravna oprema",equipmentFaults,"red"],["vehicle","Vozila izvan službe",badVehicles.length,"red"]];
+  const priority={vehicle:0,equipment:1,temporary:2,trip:3,loan:4};
   const visible=rows.filter(r=>!filter||r.kind===filter).sort((a,b)=>priority[a.kind]-priority[b.kind]);
   return <section className="op-overview">
-    <Panel title="Operativno stanje društva" subtitle="Aktivna zaduženja, izlasci i kvarovi">
+    <Panel title="Operativno stanje društva" subtitle="Posudbe, zaduženja, izlasci i kvarovi">
       <div className="op-metrics">{metrics.map(([key,title,value,tone])=><button type="button" aria-pressed={filter===key} className={"op-metric-button"+(filter===key?" op-metric-selected":"")} key={key} onClick={()=>{setFilter(v=>v===key?"":key);setAll(false);}}><Metric label={title} value={ready?value:"—"} tone={tone}/></button>)}</div>
       <div className="op-filter-heading"><strong>{filter?metrics.find(m=>m[0]===filter)?.[1]:"Svi aktivni zapisi"}{ready?" ("+visible.length+")":""}</strong>{filter&&<button type="button" className="fi-quiet" onClick={()=>{setFilter("");setAll(false);}}>Prikaži sve</button>}</div>
-      {!ready?<Empty>Operativni podaci još nisu dostupni.</Empty>:!visible.length?<Empty>{filter?"Nema aktivnih zapisa u odabranoj kategoriji.":"Nema aktivnih zaduženja, izlazaka ni evidentiranih kvarova."}</Empty>:<div className="fi-list">{(all?visible:visible.slice(0,5)).map(r=><div className="fi-list-row op-row" key={r.id}><Link to={r.to} className="fi-row-main op-row-link"><strong>{r.name}</strong><small>{r.detail}</small></Link><Tone code={r.code}>{r.status}</Tone>{r.action&&<Link className="fi-btn fi-quiet" to={r.action}>{r.actionLabel}</Link>}</div>)}</div>}
+      {!ready?<Empty>Operativni podaci još nisu dostupni.</Empty>:!visible.length?<Empty>{filter?"Nema aktivnih zapisa u odabranoj kategoriji.":"Nema aktivnih posudbi, zaduženja, izlazaka ni evidentiranih kvarova."}</Empty>:<div className="fi-list">{(all?visible:visible.slice(0,5)).map(r=><div className="fi-list-row op-row" key={r.id}><Link to={r.to} className="fi-row-main op-row-link"><strong>{r.name}</strong><small>{r.detail}</small></Link><Tone code={r.code}>{r.status}</Tone>{r.action&&<Link className="fi-btn fi-quiet" to={r.action}>{r.actionLabel}</Link>}</div>)}</div>}
       {ready&&visible.length>5&&<div className="fi-list-footer"><button className="fi-quiet" onClick={()=>setAll(x=>!x)}>{all?"Prikaži manje":"Prikaži sve ("+visible.length+")"}</button></div>}
     </Panel>
   </section>;
