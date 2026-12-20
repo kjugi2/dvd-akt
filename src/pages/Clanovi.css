@@ -187,3 +187,6 @@
 .ft-members .cm-profile-wide { grid-column:1/-1; }
 .ft-members .cm-profile-section-title { display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap; }
 @media(max-width:440px){.ft-members .cm-profile-grid { grid-template-columns:1fr;gap:11px; }.ft-members .cm-profile-identity { gap:8px; }.ft-members .cm-avatar{width:42px;height:42px;flex-basis:42px;font-size:17px;} }
+
+.cm-profile-links {display:flex;flex-wrap:wrap;gap:8px}
+.cm-profile-links .cm-book-link {display:inline-flex;align-items:center;padding:8px 11px;border:1px solid #dce2e9;border-radius:8px;color:#355a83;text-decoration:none;font-size:12px;font-weight:650}

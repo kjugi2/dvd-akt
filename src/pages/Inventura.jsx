@@ -6,6 +6,8 @@ import { db } from "../lib/firebase";
 import useActiveOrg from "../hooks/useActiveOrg";
 import InventuraIzvjestaji, { printAssetList } from "./InventuraIzvjestaji";
 import "./InventuraUI.css";
+import {OperationalSection} from "../components/OperationalUI";
+import {currentFault} from "./operativaUtils";
 import { INV_PREFIX, observeAssets, observeCounters, saveAsset } from "../services/inventar";
 
 const KATEGORIJE = [
@@ -124,6 +126,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedVehicleId = searchParams.get("vozilo") || "";
   const linkedAssetId = searchParams.get("oprema") || "";
+  useEffect(()=>{if(searchParams.get("operativa"))setTab("assets");},[searchParams]);
   const [localLocation, setLocalLocation] = useState("");
   const location = linkedVehicleId ? "vehicle:" + linkedVehicleId : localLocation;
   function setLocation(value) {
@@ -281,6 +284,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
       <nav className="inv-tabs" aria-label="Inventura">
         {[["assets", "Popis imovine"], ["count", "Provođenje inventure"], ["archive", "Arhiva inventura"]].map(([key, label]) => <button key={key} type="button" className={"inv-tab" + (tab === key ? " inv-active" : "")} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
       </nav>
+      {tab === "assets" && <OperationalSection orgId={orgId} scope="equipment" linkedId={linkedAssetId}/>}
       {tab === "assets" && ready && <>
       <div className="inv-stats">
         {stats.map((s) => <div key={s.label} className={`inv-stat inv-${s.tone}`}><span>{s.label}</span><strong>{s.count}</strong></div>)}
@@ -340,13 +344,15 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
           <div style={{display:"flex",flexWrap:"wrap",gap:10,marginBottom:14}}>
             <Link className="btn-secondary" to={`/app/${orgId}/kontrolna-knjiga?oprema=${encodeURIComponent(detail.id)}`}>Kontrolna knjiga opreme</Link>
             <Link className="btn-secondary" to={`/app/${orgId}/knjiga-zaduzenja?oprema=${encodeURIComponent(detail.id)}`}>Knjiga zaduženja</Link>
+            {detail.status!=="Rashodovano"&&<Link className="btn-secondary" onClick={()=>setDetailId(null)} to={`/app/${orgId}/inventura?oprema=${encodeURIComponent(detail.id)}&operativa=${currentFault(detail)?"faultEnd":"faultStart"}&izvor=inventar&stavka=${encodeURIComponent(detail.id)}`}>{currentFault(detail)?"Evidentiraj popravak":"Prijavi kvar"}</Link>}
+            <Link className="btn-secondary" onClick={()=>setDetailId(null)} to={`/app/${orgId}/inventura?oprema=${encodeURIComponent(detail.id)}&operativa=history`}>Povijest kvarova</Link>
           </div>
           <div className="inv-details">
             {FIELDS.filter(([key]) => !["naziv", "inv", "stanje", "status"].includes(key) && (key !== "voziloId" || detail.lokacija === "Vozila")).map(([key, title]) => <div key={key} className={key === "napomena" ? "inv-wide" : ""}><span>{title}</span><strong>{key === "voziloId" ? vehicleName(detail.voziloId) : key === "cijena" ? novac(detail[key]) : ["datumNabave", "zadnjaInventura"].includes(key) ? datum(detail[key]) : fmt(detail[key])}</strong></div>)}
           </div>
         </div>
         {error && <div className="inv-error" role="alert">{error}</div>}
-        <div className="inv-dialog-footer"><button type="button" className="btn-danger inv-delete" disabled={busy || detail.status === "Rashodovano"} onClick={() => remove(detail)}>Rashoduj stavku</button><button type="button" className="btn-secondary" disabled={busy} onClick={() => {setDetailId(null);setError("");}}>Zatvori</button><button type="button" onClick={() => openForm(detail)}>Uredi</button></div>
+        <div className="inv-dialog-footer"><button type="button" className="btn-danger inv-delete" disabled={busy || detail.status === "Rashodovano" || !!currentFault(detail)} onClick={() => remove(detail)}>Rashoduj stavku</button><button type="button" className="btn-secondary" disabled={busy} onClick={() => {setDetailId(null);setError("");}}>Zatvori</button><button type="button" onClick={() => openForm(detail)}>Uredi</button></div>
       </InventoryModal>}
       {draft && <InventoryModal title={draft.id ? "Uredi inventarsku stavku" : "Dodaj inventarsku stavku"} onClose={closeForm}>
         <form className="inv-form" onSubmit={submit}>

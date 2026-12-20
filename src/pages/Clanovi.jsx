@@ -164,7 +164,7 @@ function ProfileField({label,children,wide=false}){
   return <div className={"cm-profile-field"+(wide?" cm-profile-wide":"")}><dt>{label}</dt><dd>{children||"—"}</dd></div>;
 }
 
-function MemberProfile({member,close,today}){
+function MemberProfile({member,close,today,orgId}){
   const dialog=useRef(null);
   const title=[member.ime,member.prezime].filter(Boolean).join(" ")||"Član";
   const duties=normalizeSpecialties(member.duznosti),specialties=normalizeSpecialties(member.specijalnosti);
@@ -211,6 +211,12 @@ function MemberProfile({member,close,today}){
             <ProfileField label="Vrijedi do">{formatMemberDate(member.lijecnicki)}</ProfileField>
           </dl>
         </section>
+        <section className="cm-form-section"><h4>Povezane evidencije</h4><div className="cm-profile-links">
+          <Link className="cm-book-link" to={`/app/${orgId}/knjiga-zaduzenja?clan=${encodeURIComponent(member.id)}`}>Zadužena oprema</Link>
+          <Link className="cm-book-link" to={`/app/${orgId}/kontrolna-knjiga?clan=${encodeURIComponent(member.id)}`}>Zapisi rada opreme</Link>
+          <Link className="cm-book-link" to={`/app/${orgId}/vozila?clan=${encodeURIComponent(member.id)}&operativa=history`}>Izlasci i kvarovi vozila</Link>
+          <Link className="cm-book-link" to={`/app/${orgId}/inventura?clan=${encodeURIComponent(member.id)}&operativa=history`}>Prijave kvarova i popravci</Link>
+        </div></section>
       </div>
       <footer className="cm-modal-footer"><button type="button" className="cm-quiet" onClick={close}>Zatvori</button></footer>
     </div>
@@ -371,7 +377,7 @@ function MemberList({ orgId }) {
           </>}
       </section>
       {showImport&&<MemberImport orgId={orgId} members={members} onClose={closeImport} onSuccess={(added,skipped,medical)=>{setShowImport(false);clearFilters();setImportNotice((medical?"Ažurirano liječničkih pregleda: ":"Dodano članova: ")+added+". Preskočeno: "+skipped+".");}}/>}
-      {profile&&<MemberProfile key={profile.id} member={profile} today={today} close={()=>setProfileId("")}/>}
+      {profile&&<MemberProfile key={profile.id} member={profile} orgId={orgId} today={today} close={()=>setProfileId("")}/>}
       {editor && <MemberEditor member={editor.member} members={members} onClose={closeEditor} onSave={save} />}
     </div>
   );

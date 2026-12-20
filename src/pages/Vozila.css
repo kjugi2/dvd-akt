@@ -117,3 +117,10 @@
   .ft-vehicles .vc-modal-footer { padding:10px 14px; }
 }
 @media(max-width:470px) { .ft-vehicles .vc-field-grid { grid-template-columns:1fr; } }
+
+.ft-vehicles .vc-operation-badges {display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.ft-vehicles .vc-operation-links {display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px;border-top:1px solid #e2e7ed}
+.ft-vehicles .vc-operation-links a {color:#355a83;text-decoration:none;font-weight:650;font-size:12px;padding:4px 0}
+.ft-vehicles .vc-operation-links a:hover {text-decoration:underline}
+
+@media (min-width:1200px){.ft-vehicles .vc-stats{grid-template-columns:repeat(5,minmax(0,1fr))}}

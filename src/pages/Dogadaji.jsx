@@ -1,11 +1,13 @@
 // src/pages/Dogadaji.jsx
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { Link,useParams, useSearchParams } from "react-router-dom";
 import DatePicker from "react-datepicker";
 import { format, parseISO, isValid, differenceInMinutes } from "date-fns";
 import hr from "date-fns/locale/hr";
 import "react-datepicker/dist/react-datepicker.css";
 import "./Dogadaji.css";
+import {removeOperationalEvent} from "../services/evidencije";
+import {formatLocalDateTime} from "./operativaUtils";
 import {
   foldText, eventDate, eventDuration, memberIds, memberMinutes, durationLabel,
   categoryName, categoryOptions, filterEvents, eventSummary, parseMemberTime, activityTone,
@@ -274,11 +276,11 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     if (!window.confirm("Sigurno obrisati događaj?")) return;
 
     try {
-      await DogadajiAPI.remove(orgId, id);
+      await removeOperationalEvent(orgId,id);
       if (expandedId === id) setExpandedId(null);
     } catch (e) {
       console.error(e);
-      alert("Brisanje nije uspjelo.");
+      alert(e?.message||"Brisanje nije uspjelo.");
     }
   };
 
@@ -768,6 +770,8 @@ function EventRow({
   d, fmt, expandedId, setExpandedId, uredi, obrisi, openTimeEditor, onPrintPDF,
   clanovi, vozila, oprema, categories
 }) {
+  const {orgId}=useParams();
+  const connectedTrips=(vozila||[]).flatMap(v=>(Array.isArray(v.operativniIzlasci)?v.operativniIzlasci:[]).filter(t=>t.eventId===d.id).map(t=>({v,t})));
   const expanded = expandedId === d.id;
   const activity = d.aktivnostNaziv || d.tip || "Bez vrste";
   const category = categoryName(d,categories);
@@ -804,6 +808,7 @@ function EventRow({
           <section className="ev-detail-card"><h4>Vremenski raspon</h4><dl><div><dt>Početak</dt><dd>{fmt(d.pocetak)}</dd></div><div><dt>Kraj</dt><dd>{fmt(d.kraj)}</dd></div><div><dt>Voditelj / izvjestitelj</dt><dd>{d.voditelj || "—"}</dd></div></dl></section>
           <section className="ev-detail-card ev-detail-members"><h4>Sudionici <span>{members.length}</span></h4>{members.length ? <div className="ev-member-tags">{members.map(id => <span className="ev-person-tag" key={id}><span>{clanName(id)}</span>{timeMap.has(id) && <b>{durationLabel(timeMap.get(id))}</b>}</span>)}</div> : <p>Nema odabranih članova.</p>}</section>
           <section className="ev-detail-card"><h4>Vozila <span>{vehicleNames.length}</span></h4>{vehicleNames.length ? <div className="ev-tags">{vehicleNames.map((name,i) => <span key={i}>{name}</span>)}</div> : <p>Nema odabranih vozila.</p>}</section>
+          {connectedTrips.length>0&&<section className="ev-detail-card"><h4>Povezani izlasci vozila <span>{connectedTrips.length}</span></h4><div className="ev-tags">{connectedTrips.map(({v,t})=><Link key={v.id+":"+t.id} to={`/app/${encodeURIComponent(orgId)}/vozila?vozilo=${encodeURIComponent(v.id)}&dogadaj=${encodeURIComponent(d.id)}&operativa=history`}>{v.oznaka||v.model} · {formatLocalDateTime(t.izlazak)} · {t.povratak?"Vraćeno":"Na terenu"}</Link>)}</div></section>}
           <section className="ev-detail-card"><h4>Oprema <span>{equipmentNames.length}</span></h4>{equipmentNames.length ? <div className="ev-tags">{equipmentNames.map((name,i) => <span key={i}>{name}</span>)}</div> : <p>Nema odabrane opreme.</p>}</section>
         </div>
         <div className="ev-detail-footer">

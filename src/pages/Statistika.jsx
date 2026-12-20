@@ -6,7 +6,8 @@ import {InsightHeader,ActionLink,Notice,Metric,Panel,MonthChart,CategoryBars,Per
 import {yearRange,rangeValid,selectEvents,activityStats,monthSeries,controlRows,controlSummary,orgRoute,KINDS} from "./insightsUtils";
 import {durationLabel} from "./dogadajiUtils";
 import {csvDownload} from "./evidencijaUtils";
-const NAMES=["dogadaji","clanovi","vozila","aktivnostiKategorije","aktivnosti","kontrolnaKnjiga","inventar"];
+import {operationalPeriodStats} from "./operativaUtils";
+const NAMES=["dogadaji","clanovi","vozila","aktivnostiKategorije","aktivnosti","kontrolnaKnjiga","inventar","skladiste","zaduzenja"];
 
 function Workspace({orgId}){
   const [params]=useSearchParams(),now=new Date();
@@ -17,6 +18,7 @@ function Workspace({orgId}){
   const {selected,future,undated}=selectEvents(data.dogadaji,period,data.aktivnostiKategorije,data.aktivnosti,now,kind);
   const {totals,people,vehicles,categories}=activityStats(selected,data.clanovi,data.vozila);
   const controls=controlSummary(controlRows(data.kontrolnaKnjiga,data.inventar,data.clanovi,data.vozila,period));
+  const operational=operationalPeriodStats(data,period);
   const val=v=>available?v:"—";
   const exportRows=(filename,rows,columns)=>csvDownload(filename,rows.map(r=>Object.fromEntries(columns.map(c=>[c.label,c.raw?c.raw(r):r[c.key]??""]))));
   const personColumns=[{key:"name",label:"Član",render:r=>data.clanovi.some(c=>c.id===r.id)?<Link className="fi-link" to={orgRoute(orgId,"clanovi",{clan:r.id})}>{r.name}</Link>:r.name},{key:"role",label:"Uloga"},{key:"events",label:"Sudjelovanja"},{key:"interventions",label:"Intervencije"},{key:"minutes",label:"Evidentirano vrijeme",render:r=>durationLabel(r.minutes),raw:r=>durationLabel(r.minutes)},{key:"withoutTime",label:"Bez upisanog vremena"}];
@@ -36,6 +38,7 @@ function Workspace({orgId}){
       {(totals.withoutTime>0||totals.withoutDuration>0||future.length>0||undated>0)&&<Notice>{totals.withoutTime} sudjelovanja bez upisanih sati · {totals.withoutDuration} događaja bez valjanog trajanja · {future.length} budućih događaja izvan realiziranog rada · {undated} zapisa bez valjanog datuma u evidenciji.</Notice>}
       <Panel title="Sudjelovanje članova" subtitle="Broj aktivnosti i individualno evidentirano vrijeme" action={<button className="fi-quiet" disabled={!people.length} onClick={()=>exportRows("statistika-clanovi.csv",people,personColumns)}>Izvoz CSV</button>}><Table columns={personColumns} rows={people}/></Panel>
       <Panel title="Angažman vozila" subtitle="Trajanje povezanih događaja nije vrijeme vožnje ni rada motora." action={<button className="fi-quiet" disabled={!vehicles.length} onClick={()=>exportRows("statistika-vozila.csv",vehicles,vehicleColumns)}>Izvoz CSV</button>}><Table columns={vehicleColumns} rows={vehicles}/></Panel>
+      <Panel title="Operativna evidencija" subtitle="Za odabrano razdoblje, neovisno o vrsti aktivnosti. Ovi zapisi ne povećavaju broj događaja."><div className="fi-summary-line"><div><span>Nova zaduženja</span><strong>{operational.loans}</strong></div><div><span>Izlasci vozila</span><strong>{operational.trips}</strong></div><div><span>Povratci vozila</span><strong>{operational.returned}</strong></div><div><span>Prijavljeni kvarovi</span><strong>{operational.faults}</strong></div><div><span>Popravci</span><strong>{operational.repairs}</strong></div><div><span>Evidentirani kilometri</span><strong>{number(operational.kilometers)} km</strong><small>{operational.withoutKm} povrataka bez potpune kilometraže</small></div></div><div className="fi-list-footer"><ActionLink org={orgId} path="vozila" params={{operativa:"history"}}>Povijest vozila</ActionLink><ActionLink org={orgId} path="inventura" params={{operativa:"history"}}>Povijest kvarova</ActionLink></div></Panel>
       <Panel title="Rad opreme iz kontrolne knjige" subtitle="Za odabrano razdoblje, neovisno o filtru vrste aktivnosti." action={<Link to={orgRoute(orgId,"kontrolna-knjiga")}>Kontrolna knjiga →</Link>}><div className="fi-summary-line"><div><span>Zapisi rada</span><strong>{controls.entries}</strong></div><div><span>Evidentirano trajanje</span><strong>{durationLabel(controls.minutes)}</strong></div><div><span>Dodano gorivo</span><strong>{number(controls.fuel)} l</strong></div></div></Panel>
     </>}
   </div>;

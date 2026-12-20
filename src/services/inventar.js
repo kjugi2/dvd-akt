@@ -5,6 +5,8 @@ import {
   runTransaction, serverTimestamp, setDoc,
 } from "firebase/firestore";
 
+import {currentFault,inventoryFaultStatus} from "../pages/operativaUtils.js";
+
 export const INV_PREFIX = {
   "Armature": "A", "Cijevi": "C", "Agregati": "AG", "Motorne pile": "MP",
   "Pjenilo": "P", "Gorivo i mazivo": "GM", "Osobna zaštitna oprema": "OZO",
@@ -37,6 +39,10 @@ export async function saveAsset(db, orgId, uid, data) {
       if (!current.exists()) throw new Error("Stavka više ne postoji.");
       if (data.updatedAt && !current.data().updatedAt?.isEqual(data.updatedAt))
         throw new Error("Stavku je netko u međuvremenu izmijenio. Ponovno otvori uređivanje.");
+      if(currentFault(current.data()) && (("stanje" in values&&values.stanje!==current.data().stanje)||("status" in values&&values.status!==current.data().status)))
+        throw new Error("Oprema ima otvoren kvar. Evidentiraj popravak u operativnom stanju prije promjene statusa.");
+      if(values.status!=="Rashodovano"&&inventoryFaultStatus(current.data())!==inventoryFaultStatus({...current.data(),...values}))
+        throw new Error("Promjenu neispravnosti evidentiraj kroz prijavu kvara ili popravka.");
       tx.update(ref, { ...values, ...audit(uid) });
     });
     return data.id;

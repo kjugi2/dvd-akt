@@ -1,0 +1,24 @@
+.op-overview,.op-section {min-width:0;width:100%}
+.op-section {margin-bottom:18px}
+.op-quick {display:flex;flex-wrap:wrap;gap:8px;padding:14px 18px}
+.op-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:0 18px 14px}
+.ft-insights.ft-insights.ft-insights button.op-metric-button {display:block;text-align:left;background:transparent!important;color:inherit!important;border:0!important;padding:0;min-width:0;border-radius:11px}
+.op-metric-button .fi-metric {height:100%;padding:12px}
+.op-metric-selected>.fi-metric {border-color:#b3261e!important;box-shadow:0 0 0 1px #b3261e}
+.op-metric-button:hover>.fi-metric {background:#f8fafc}
+.op-row-link {text-decoration:none;color:inherit}
+.op-row-link:hover strong {text-decoration:underline}
+.op-row .fi-tone {flex:none}
+.op-history {border-top:1px solid #e2e7ed}
+.op-history h4 {margin:14px 18px 10px;font-size:14px;font-weight:700;color:#202a38}
+.op-history .fi-table {min-width:850px}
+.op-section .fi-notice,.op-section .fi-error {margin:12px}
+.op-section .fi-panel-head {flex-wrap:wrap;align-items:center}
+.op-section .fi-panel-head .fi-actions {justify-content:flex-end}
+.inv-page.inv-page.inv-page .op-section.op-section button:is(.fi-quiet,.bk-quiet) {background:white!important;color:#394759!important;border:1px solid #dce2e9!important}
+.inv-page.inv-page.inv-page .op-section.op-section button:is(.fi-quiet,.bk-quiet):hover {background:#f0f3f6!important;border-color:#cdd5df!important}
+.inv-page.inv-page.inv-page .op-section.op-section button:is(.fi-primary,.bk-primary) {background:#b3261e!important;color:white!important;border-color:#b3261e!important}
+@media(max-width:1050px){.op-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.op-quick,.op-metrics{padding-left:12px;padding-right:12px}.op-row{flex-wrap:wrap}.op-row .fi-row-main{flex-basis:100%}.op-section .fi-panel-head .fi-actions{justify-content:flex-start}}
+.ft-books .op-check {display:flex;align-items:center;gap:8px;font-size:12px}
+.ft-books .op-check input[type=checkbox] {width:17px;height:17px;flex:0 0 17px;min-width:0;margin:0;accent-color:#b3261e}

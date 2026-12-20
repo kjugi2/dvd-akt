@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { collection, getDocsFromServer, query, where, limit } from "firebase/firestore";
+import { collection, doc, getDocsFromServer, query, where, limit, runTransaction, serverTimestamp } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import { VozilaAPI, DogadajiAPI } from "../services/db";
 import { observeAssets } from "../services/inventar";
@@ -10,6 +10,9 @@ import {
   vehicleStatusTone, vehicleDeadlines, vehicleSummary, filterVehicles, vehicleReferences, vehicleRoute,
 } from "./vozilaUtils";
 import "./Vozila.css";
+import {OperationalSection} from "../components/OperationalUI";
+import {currentFault,currentTrip,vehicleAvailable,vehicleFaultStatus} from "./operativaUtils";
+import {orgRoute} from "./insightsUtils";
 
 const emptyFilters = { search:"", type:"", status:"", health:"", deadline:"" };
 const emptyRefs = { events:0, assets:0, activeAssets:0 };
@@ -60,7 +63,7 @@ function VehicleEditor({ vehicle, vehicles, close, save }) {
       const payload = vehiclePayload(form,vehicle || {});
       await save(payload);
     } catch (e) {
-      setError(e?.message === "Unesi tip, model, registraciju i status." ? e.message : "Spremanje nije uspjelo. Provjeri vezu i pokušaj ponovno.");
+      setError(e?.message || "Spremanje nije uspjelo. Provjeri vezu i pokušaj ponovno.");
       setBusy(false); busyRef.current=false;
     }
   }
@@ -109,11 +112,13 @@ function Deadline({ deadline }) {
 
 function VehicleCard({ vehicle, orgId, refs, eventsReady, assetsReady, onEdit, onDelete, deleting, today }) {
   const deadlines = vehicleDeadlines(vehicle,today);
-  const linked = refs.events > 0 || refs.assets > 0;
+  const linked = refs.events > 0 || refs.assets > 0 || !!vehicle.operativniIzlasci?.length || !!vehicle.operativniKvarovi?.length;
+  const trip=currentTrip(vehicle),fault=currentFault(vehicle);
+  const operation=kind=>orgRoute(orgId,"vozila",{vozilo:vehicle.id,operativa:kind,izvor:"vozila",stavka:vehicle.id});
   return <article className="vc-card">
     <header className="vc-card-header">
       <div className="vc-vehicle-title"><span>{display(vehicle.tip)}</span><h3>{vehicle.oznaka || vehicle.model || "Vozilo"}</h3>{vehicle.oznaka&&<p>{vehicle.model}</p>}<span className="vc-plate">{display(vehicle.registracija)}</span></div>
-      <Badge tone={vehicleStatusTone(vehicle.status)}>{vehicle.status || "Bez statusa"}</Badge>
+      <div className="vc-operation-badges"><Badge tone={vehicleStatusTone(vehicle.status)}>{vehicle.status || "Bez statusa"}</Badge>{trip&&<Badge tone="soon">Na terenu</Badge>}</div>
     </header>
     <div className="vc-information">
       <div><span>Godina</span><strong>{display(vehicle.godina)}</strong></div>
@@ -129,6 +134,12 @@ function VehicleCard({ vehicle, orgId, refs, eventsReady, assetsReady, onEdit, o
       <Link to={vehicleRoute(orgId,"knjiga-zaduzenja",vehicle.id)}><span>Zaduženja vozila</span><strong><span>Prikaži opremu ›</span></strong></Link>
     </div>
     {vehicle.napomena&&<p className="vc-note">{vehicle.napomena}</p>}
+    <div className="vc-operation-links">
+      {trip?<Link to={operation("tripEnd")}>Povratak vozila ›</Link>:vehicleAvailable(vehicle)&&<Link to={operation("tripStart")}>Evidentiraj izlazak ›</Link>}
+      {!fault&&<Link to={operation("faultStart")}>Prijavi kvar ›</Link>}
+      {(fault||["Neispravno","U servisu","Izvan uporabe"].includes(vehicle.status))&&<Link to={operation("faultEnd")}>Evidentiraj popravak ›</Link>}
+      <Link to={operation("history")}>Operativna povijest ›</Link>
+    </div>
     <footer className="vc-card-footer">
       {linked&&<span className="vc-linked-hint">Povezano s evidencijom</span>}
       <button className="vc-quiet" type="button" disabled={!!deleting} onClick={()=>onEdit(vehicle)}>Uredi</button>
@@ -186,12 +197,23 @@ function VehicleWorkspace({ orgId }) {
   const clear=()=>{setFilters(emptyFilters);const next=new URLSearchParams(params);next.delete("vozilo");setParams(next,{replace:true});};
 
   const save=async(payload)=>{
-    if(editor?.vehicle?.id)await VozilaAPI.update(orgId,editor.vehicle.id,payload);
+    if(editor?.vehicle?.id){
+      const ref=doc(db,"orgs",orgId,"vozila",editor.vehicle.id);
+      await runTransaction(db,async tx=>{
+        const snap=await tx.get(ref);if(!snap.exists())throw Error("Vozilo više ne postoji.");
+        const row=snap.data();
+        if(currentFault(row)&&payload.status!==row.status)throw Error("Vozilo ima otvoren kvar. Evidentiraj popravak prije promjene statusa.");
+        if(vehicleFaultStatus(row)!==vehicleFaultStatus({...row,...payload}))throw Error("Promjenu neispravnosti evidentiraj kroz prijavu kvara ili popravka.");
+        if(currentTrip(row)&&String(payload.kilometraza??"")!==String(row.kilometraza??""))throw Error("Kilometražu ažuriraj pri povratku vozila.");
+        if(editor.vehicle.updatedAt&&row.updatedAt&&!row.updatedAt.isEqual(editor.vehicle.updatedAt))throw Error("Vozilo je u međuvremenu izmijenjeno. Ponovno otvori uređivanje.");
+        tx.update(ref,{...payload,updatedAt:serverTimestamp()});
+      });
+    }
     else await VozilaAPI.create(orgId,payload);
     close();
   };
   async function remove(vehicle) {
-    if(deleteRef.current || !eventsReady || !assetsReady || references.get(vehicle.id)?.events || references.get(vehicle.id)?.assets)return;
+    if(deleteRef.current || !eventsReady || !assetsReady || references.get(vehicle.id)?.events || references.get(vehicle.id)?.assets || vehicle.operativniIzlasci?.length || vehicle.operativniKvarovi?.length)return;
     if(!window.confirm(`Trajno obrisati vozilo ${vehicleLabel(vehicle)}? Ako je vozilo izašlo iz uporabe, preporučuje se promjena statusa radi očuvanja evidencije.`))return;
     deleteRef.current=true;setDeleting(vehicle.id);setError("");
     try {
@@ -203,14 +225,20 @@ function VehicleWorkspace({ orgId }) {
         getDocsFromServer(collection(db,"orgs",orgId,"kontrolnaKnjiga")),
       ]);
       if(!eventSnap.empty||!assetSnap.empty||!loanSnap.empty||controlSnap.docs.some(d=>{const r=d.data();return r.voziloId===vehicle.id||(Array.isArray(r.unosi)&&r.unosi.some(e=>e.voziloId===vehicle.id));})){setError("Vozilo je povezano s drugim zapisima. Promijeni status u Izvan uporabe.");return;}
-      await VozilaAPI.remove(orgId,vehicle.id);
+      const ref=doc(db,"orgs",orgId,"vozila",vehicle.id);
+      await runTransaction(db,async tx=>{
+        const snap=await tx.get(ref);if(!snap.exists())throw Error("Vozilo više ne postoji.");
+        if(snap.data().operativniIzlasci?.length||snap.data().operativniKvarovi?.length)throw Error("Vozilo ima operativnu povijest.");
+        tx.delete(ref);
+      });
     }catch{setError("Brisanje nije uspjelo ili veze nisu dostupne. Pokušaj ponovno.");}
     finally{deleteRef.current=false;setDeleting("");}
   }
 
   const statCards=[
     {label:"Ukupno vozila",value:summary.total,tone:"neutral",hint:"Vozila u evidenciji",filter:{}},
-    {label:"Operativno",value:summary.operational,tone:"valid",hint:"Prema upisanom statusu",filter:{status:"Operativno"}},
+    {label:"Raspoloživo",value:vehicles.filter(vehicleAvailable).length,tone:"valid",hint:"Operativno i u postaji",filter:{health:"available"}},
+    {label:"Na terenu",value:vehicles.filter(currentTrip).length,tone:"soon",hint:"Aktivni izlasci",filter:{health:"terrain"}},
     {label:"Nije operativno",value:summary.unavailable,tone:"expired",hint:"Ostali statusi vozila",filter:{health:"unavailable"}},
     {label:"Rokovi za provjeru",value:summary.due,tone:"soon",hint:`Istekli ili unutar ${DEFAULT_WARNING_DAYS} dana`,filter:{deadline:"attention"}},
   ];
@@ -219,12 +247,13 @@ function VehicleWorkspace({ orgId }) {
     <div className="vc-stats">{statCards.map(stat=><button type="button" key={stat.label} className={`vc-stat vc-stat-${stat.tone}`} onClick={()=>setFilters({...emptyFilters,...stat.filter})}><span><i aria-hidden="true"/>{stat.label}</span><strong>{loaded?stat.value:"—"}</strong><small>{stat.hint}</small></button>)}</div>
     {error&&<div className="vc-error" role="alert">{error}</div>}
     {linkError&&<div className="vc-error" role="alert">{linkError} Broj povezanih zapisa nije potpun.</div>}
+    <OperationalSection orgId={orgId} scope="vehicles" linkedId={linkedVehicle}/>
     <section className="vc-panel">
       <header className="vc-panel-header"><h3>Vozni park</h3><span>{loaded?`${filtered.length} od ${vehicles.length} vozila`:"Učitavanje…"}</span></header>
       <div className="vc-filters">
         <label className="vc-search"><span>Pretraži</span><input type="search" value={filters.search} onChange={e=>filter("search",e.target.value)} placeholder="Model, registracija, oznaka…"/></label>
         <label><span>Tip vozila</span><select value={filters.type} onChange={e=>filter("type",e.target.value)}><option value="">Svi tipovi</option>{types.map(type=><option key={type}>{type}</option>)}</select></label>
-        <label><span>Status</span><select value={filters.health==="unavailable"?"@unavailable":filters.status} onChange={e=>setFilters(prev=>({...prev,status:e.target.value==="@unavailable"?"":e.target.value,health:e.target.value==="@unavailable"?"unavailable":""}))}><option value="">Svi statusi</option><option value="@unavailable">Nije operativno</option>{statuses.map(status=><option key={status}>{status}</option>)}</select></label>
+        <label><span>Status</span><select value={filters.health?"@"+filters.health:filters.status} onChange={e=>setFilters(prev=>({...prev,status:e.target.value.startsWith("@")?"":e.target.value,health:e.target.value.startsWith("@")?e.target.value.slice(1):""}))}><option value="">Svi statusi</option><option value="@unavailable">Nije operativno</option><option value="@available">Raspoloživo</option><option value="@terrain">Na terenu</option>{statuses.map(status=><option key={status}>{status}</option>)}</select></label>
         <label><span>Rokovi</span><select value={filters.deadline} onChange={e=>filter("deadline",e.target.value)}><option value="">Svi rokovi</option><option value="attention">Za provjeru</option><option value="soon">Istječe uskoro</option><option value="expired">Rok prošao</option><option value="missing">Nije upisan</option><option value="valid">Važeći rok</option></select></label>
         {(linkedVehicle||Object.values(filters).some(Boolean))&&<button className="vc-quiet" onClick={clear}>Očisti filtre</button>}
       </div>

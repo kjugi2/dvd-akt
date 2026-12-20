@@ -10,13 +10,14 @@ import {
   controlStats,durationLabel,memberName,vehicleName,idLabel,rowSearch,sourceLabel,csvDownload,
 } from "./evidencijaUtils";
 import "./Evidencije.css";
+import {OperationalSection} from "../components/OperationalUI";
 
 const NAMES=["kontrolnaKnjiga","inventar","clanovi","vozila","skladiste"];
 const defaultEntry=(entry,equip)=>({
   naziv:entry?.naziv||"Probni rad",datumYMD:normalizeCalendarDate(entry?.datumYMD)||normalizeCalendarDate(new Date()),
   vrijemeOd:entry?.vrijemeOd||"",vrijemeDo:entry?.vrijemeDo||"",opis:entry?.opis||"",dodanoGorivo:entry?.dodanoGorivo||"",
   clanId:entry?.clanId||"",voziloId:entry?.voziloId||(!entry?equip.voziloId||"":""),
-  stanje:entry?.stanje||"",
+  stanje:entry?.stanje||"",prijaviKvar:false,
 });
 function EquipmentEditor({record,initialAsset,initialManual,assets,vehicles,controls,stock,close,save,busy,error}){
   const [form,setForm]=useState(()=>({
@@ -51,7 +52,7 @@ function EquipmentEditor({record,initialAsset,initialManual,assets,vehicles,cont
 }
 function EntryEditor({equip,entry,members,vehicles,close,save,busy,error}){
   const [form,setForm]=useState(()=>defaultEntry(entry,equip));
-  const change=(key,value)=>setForm(prev=>({...prev,[key]:value}));
+  const change=(key,value)=>setForm(prev=>({...prev,[key]:value,...(key==="stanje"?{prijaviKvar:!entry&&["Neispravno","Za servis"].includes(value)}:{})}));
   return <BookModal title={entry?"Uredi zapis rada":"Novi zapis rada"} description={equip.inv+" · "+equip.naziv} close={close} busy={busy} error={error} submit={e=>{e.preventDefault();save(form);}} saveLabel="Spremi zapis">
     <Section title="Rad opreme"><div className="bk-fields">
       <Field label="Vrsta rada" required><select required value={form.naziv} onChange={e=>change("naziv",e.target.value)} disabled={busy}>{[...new Set([...WORK_TYPES,form.naziv])].map(t=><option key={t}>{t}</option>)}</select></Field>
@@ -62,11 +63,12 @@ function EntryEditor({equip,entry,members,vehicles,close,save,busy,error}){
       <Field label="Vozilo"><VehicleSelect vehicles={vehicles} value={form.voziloId} onChange={v=>change("voziloId",v)} disabled={busy}/></Field>
       <Field label="Dodano gorivo (L)"><input inputMode="decimal" value={form.dodanoGorivo} onChange={e=>change("dodanoGorivo",e.target.value)} placeholder="Npr. 0,5" disabled={busy}/></Field>
       <Field label="Stanje nakon rada"><select value={form.stanje} onChange={e=>change("stanje",e.target.value)} disabled={busy}><option value="">Nije evidentirano</option>{["Ispravno","Za servis","Neispravno",...([form.stanje].filter(t=>t&&!["Ispravno","Za servis","Neispravno"].includes(t)))].map(t=><option key={t}>{t}</option>)}</select></Field>
-      <Field label="Opis / napomena" wide><textarea rows={3} value={form.opis} onChange={e=>change("opis",e.target.value)} disabled={busy}/></Field>
+      <Field label="Opis / napomena" wide><textarea rows={3} value={form.opis} onChange={e=>change("opis",e.target.value)} disabled={busy} required={form.prijaviKvar}/></Field>
+      {!entry&&["Neispravno","Za servis"].includes(form.stanje)&&<label className="bk-field bk-wide op-check"><input type="checkbox" checked={form.prijaviKvar} onChange={e=>change("prijaviKvar",e.target.checked)} disabled={busy}/><span>Prijavi kvar u operativnom stanju i onemogući nova zaduženja.</span></label>}
     </div></Section>
   </BookModal>;
 }
-function Workspace({orgId}){
+function Workspace({orgId,uid}){
   const {data,ready,error:loadError}=useBookData(orgId,NAMES);
   const {kontrolnaKnjiga:controls,inventar:assets,clanovi:members,vozila:vehicles}=data;
   const stock=useMemo(()=>stockRows(data.skladiste),[data.skladiste]);
@@ -95,6 +97,7 @@ function Workspace({orgId}){
   const initialManual=linkedId?stock.find(a=>a.id===linkedId||normalizeInv(inventoryNumber(a))===normalizeInv(linkedId)):null;
   return <div className="ft-books">
     <header className="bk-header"><div><h2>Kontrolna knjiga opreme</h2><p>Evidencija rada, pregleda, održavanja i korištenja opreme.</p></div><button className="bk-primary" disabled={!ready||busy} onClick={()=>open({type:"equipment",initialAsset,initialManual})}>+ Dodaj opremu</button></header>
+    <OperationalSection orgId={orgId} scope="equipment" linkedId={linkedId}/>
     <Stats stats={[{label:"Oprema",value:stats.equipment,hint:"U prikazu"},{label:"Zapisi rada",value:stats.entries,hint:"Evidentirani unosi"},{label:"Trajanje rada",value:durationLabel(stats.minutes),tone:"neutral"},{label:"Dodano gorivo",value:stats.fuel.toLocaleString("hr-HR",{maximumFractionDigits:2})+" L",tone:"neutral"}]}/>
     {loadError&&<div className="bk-error" role="alert">{loadError}</div>}{error&&!modal&&<div className="bk-error" role="alert">{error}</div>}
     <section className="bk-panel"><header className="bk-panel-header"><h3>Oprema u kontrolnoj knjizi</h3><span>{filtered.length} od {rows.length}</span><button className="bk-quiet" disabled={!ready||!stats.entries} onClick={csv}>Izvoz CSV</button></header>
@@ -125,11 +128,11 @@ function Workspace({orgId}){
       </div>}
     </section>
     {modal?.type==="equipment"&&<EquipmentEditor record={modal.record} initialAsset={modal.initialAsset} initialManual={modal.initialManual} controls={controls} stock={stock} assets={assets} vehicles={vehicles} close={close} busy={busy} error={error} save={form=>perform(()=>saveControlEquipment(orgId,form,modal.record?.id))}/>}
-    {modal?.type==="entry"&&<EntryEditor equip={modal.equip} entry={modal.entry} members={members} vehicles={vehicles} close={close} busy={busy} error={error} save={form=>perform(()=>saveControlEntry(orgId,modal.equip.id,form,modal.entry?.id))}/>}
+    {modal?.type==="entry"&&<EntryEditor equip={modal.equip} entry={modal.entry} members={members} vehicles={vehicles} close={close} busy={busy} error={error} save={form=>perform(()=>saveControlEntry(orgId,modal.equip.id,form,modal.entry?.id,uid))}/>}
   </div>;
 }
 export default function KontrolnaKnjiga(){
-  const {orgId,loading}=useActiveOrg();
+  const {orgId,loading,user}=useActiveOrg();
   if(loading||!orgId)return <p>Učitavanje DVD-a…</p>;
-  return <Workspace key={orgId} orgId={orgId}/>;
+  return <Workspace key={orgId} orgId={orgId} uid={user?.uid}/>;
 }

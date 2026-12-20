@@ -1,3 +1,4 @@
+import {vehicleAvailable,currentTrip,currentFault} from "./operativaUtils.js";
 import { normalizeCalendarDate, deadlineStatus } from "./calendarDates.js";
 
 export const VEHICLE_TYPES = [
@@ -57,7 +58,9 @@ export function filterVehicles(vehicles, {search="", type="", status="", health=
   return vehicles.filter(v => {
     if (type && v.tip !== type) return false;
     if (status && v.status !== status) return false;
-    if (health === "unavailable" && v.status === "Operativno") return false;
+    if (health === "unavailable" && v.status === "Operativno"&&!currentFault(v)) return false;
+    if (health === "available" && !vehicleAvailable(v)) return false;
+    if (health === "terrain" && !currentTrip(v)) return false;
     if (deadline && !vehicleDeadlines(v,today).some(d => deadline === "attention" ? ["soon","expired"].includes(d.code) : d.code === deadline)) return false;
     const label = fold([...TEXT_FIELDS.map(key => v[key]), ...DATE_FIELDS.map(key => v[key])].join(" "));
     return terms.every(t => label.includes(t));

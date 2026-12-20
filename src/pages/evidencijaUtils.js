@@ -1,3 +1,4 @@
+import {equipmentGroups,equipmentBySource} from "./operativaUtils.js";
 import { normalizeCalendarDate } from "./calendarDates.js";
 
 export const BOOK_LOCK_ID = "__firetrack_book_revision";
@@ -87,9 +88,10 @@ export function reservedByKey(loans,stock,assets,excludeId=""){
   for(const z of loans){if(!activeLoan(z)||z.id===excludeId)continue;const key=loanItemKey(z,stock,assets);map.set(key,roundQty((map.get(key)||0)+loanQuantity(z)));}
   return map;
 }
-export function equipmentCatalog(assets,stock,loans,excludeId=""){
+export function equipmentCatalog(assets,stock,loans,excludeId="",controls=[]){
   const manual=stockRows(stock);
   const reserved=reservedByKey(loans,manual,assets,excludeId);
+  const groups=equipmentGroups(assets,manual,controls);
   const make=(row,source)=>{
     const inv=inventoryNumber(row);
     const ref=source==="inventory"?{inventarId:row.id}:{artikalId:row.id};
@@ -99,8 +101,9 @@ export function equipmentCatalog(assets,stock,loans,excludeId=""){
     const externalAssignment=source==="inventory"&&row.status==="Zaduženo"&&used===0;
     const linked=source==="manual"?matchInventory(assets,inv):null;
     const unit=row.jedinica||"kom";
-    return {id:row.id,source,key,inv,naziv:row.naziv||"Oprema",unit,total,available:externalAssignment?0:roundQty(total-used),row,linked,externalAssignment,
-      selectable:!!inv&&!linked&&!externalAssignment&&!(source==="inventory"&&["Rashodovano","Izvan uporabe","Na servisu"].includes(row.status))};
+    const faultBlocked=Boolean(equipmentBySource(groups,source==="inventory"?"inventar":"skladiste",row.id)?.blocked);
+    return {id:row.id,source,key,inv,naziv:row.naziv||"Oprema",unit,total,available:externalAssignment||faultBlocked?0:roundQty(total-used),row,linked,externalAssignment,faultBlocked,
+      selectable:!!inv&&!linked&&!externalAssignment&&!faultBlocked&&!(source==="inventory"&&["Rashodovano","Izvan uporabe","Na servisu"].includes(row.status))};
   };
   return [...assets.map(a=>make(a,"inventory")),...manual.map(a=>make(a,"manual"))];
 }
@@ -110,6 +113,7 @@ export function prepareManualStock(form,assets,stock,loans,original=null){
   if(!inv||!naziv||!clean(form.ukupno)||!Number.isFinite(total)||total<0||(["kom","par","komplet"].includes(unit)&&!Number.isInteger(total)))throw Error("Upiši inventarni broj, naziv i valjanu ukupnu količinu.");
   if(matchInventory(assets,inv)&&normalizeInv(inventoryNumber(original))!==inv)throw Error("Inventarni broj već postoji u inventuri. Koristi postojeću stavku iz inventure.");
   if(matchByNumber(stock,inv,original?.id))throw Error("Taj inventarni broj već postoji u ručnoj zalihi.");
+  if(original?.operativniKvarovi?.length&&normalizeInv(inventoryNumber(original))!==inv)throw Error("Inventarni broj nije moguće mijenjati nakon evidentiranog kvara.");
   const existingLoans=original?loans.filter(z=>z.artikalId===original.id):[];
   if(existingLoans.length&&inventoryNumber(original)&&normalizeInv(inventoryNumber(original))!==inv)throw Error("Inventarni broj ne može se mijenjati nakon zaduženja.");
   if(existingLoans.length&&original?.jedinica&&original.jedinica!==unit)throw Error("Jedinica mjere ne može se mijenjati nakon zaduženja.");
