@@ -1,0 +1,7 @@
+/* Keep the existing desktop scroll and mobile drawer; only align navigation items. */
+#ft-sidebar .navlink{display:flex;align-items:center;gap:10px}
+#ft-sidebar .navlink .ft-line-icon{flex:0 0 19px;width:19px;height:19px;color:#b9bec5}
+#ft-sidebar .navlink>span{min-width:0;overflow-wrap:anywhere}
+#ft-sidebar .navlink.active .ft-line-icon{color:#f38278}
+#ft-sidebar .navlink:hover .ft-line-icon{color:#fff}
+@media(max-width:800px){#ft-sidebar .navlink{min-height:44px;gap:12px}#ft-sidebar .navlink .ft-line-icon{width:20px;height:20px;flex-basis:20px}}
