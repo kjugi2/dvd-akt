@@ -16,11 +16,16 @@ export const memberIds = (event) => [...new Set([
   ...(Array.isArray(event.clanSudjelovanje) ? event.clanSudjelovanje.map(c => c?.id) : []),
 ].filter(Boolean))];
 
-export const memberMinutes = (event) => (Array.isArray(event.clanSudjelovanje) ? event.clanSudjelovanje : [])
-  .reduce((sum, item) => {
-    const n = Number(item?.minutes);
-    return sum + (Number.isFinite(n) ? Math.max(0, n) : 0);
-  }, 0);
+export function memberTimeMap(event) {
+  const minutes=new Map();
+  for(const row of Array.isArray(event.clanSudjelovanje)?event.clanSudjelovanje:[]) {
+    if(!row?.id||row.minutes==null||row.minutes==="")continue;
+    const n=Number(row.minutes);
+    if(Number.isFinite(n)&&n>=0)minutes.set(row.id,n);
+  }
+  return minutes;
+}
+export const memberMinutes = event => [...memberTimeMap(event).values()].reduce((sum,n)=>sum+n,0);
 
 export function durationLabel(minutes) {
   const n = Math.round(Math.max(0, Number(minutes) || 0));

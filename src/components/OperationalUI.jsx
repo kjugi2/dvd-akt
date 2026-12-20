@@ -4,6 +4,8 @@ import useBookData from "../hooks/useBookData";
 import {useActiveOrg} from "../hooks/useActiveOrg";
 import {saveOperationalFault,saveVehicleTrip} from "../services/evidencije";
 import {ActionLink,Panel,Metric,Tone,Empty,Notice,Table} from "./InsightUI";
+import EventDateTimePicker from "./EventDateTimePicker";
+import {parseLocalDateTime} from "../pages/eventTimeUtils";
 import {BookModal,Field,Section,MemberSelect} from "./BookUI";
 import {normalizeCalendarDate,formatCalendarDate} from "../pages/calendarDates";
 import {currentFault,currentTrip,equipmentGroups,equipmentBySource,vehicleFaultStatus,vehicleAvailable,localDateTime,formatLocalDateTime,defaultRepairStatus,operationNumber,operationFaultLabel} from "../pages/operativaUtils";
@@ -43,15 +45,15 @@ export function OperationalOverview({orgId,data,ready}){
     ...trips.map(v=>{const t=currentTrip(v);return {id:"trip:"+v.id,kind:"trip",name:vehicleName(v),detail:t.clanNaziv+" · "+t.svrha+" · "+formatLocalDateTime(t.izlazak),code:"blue",status:"Na terenu",to:routeTarget(orgId,{module:"vozila",row:v},"history"),action:routeTarget(orgId,{module:"vozila",row:v},"tripEnd"),actionLabel:"Povratak"};}),
     ...faultRows(groups,data.vozila).map(t=>({id:"fault:"+t.key,kind:t.module==="vozila"?"vehicle":"equipment",name:t.label,detail:t.fault?.opis||"Zatečeno stanje: "+(operationFaultLabel(t.row,t.module)),code:"expired",status:t.fault?.stanje||operationFaultLabel(t.row,t.module),to:routeTarget(orgId,t,"history"),action:routeTarget(orgId,t,"faultEnd"),actionLabel:"Popravak"}))
   ];
-  const metrics=[["loan","Aktivna zaduženja",loans.length+unlinked.length,"warning"],["trip","Vozila na terenu",trips.length,"blue"],["equipment","Oprema za servis / neispravna",equipmentFaults,"red"],["vehicle","Vozila izvan službe",badVehicles.length,"red"]];
-  const visible=rows.filter(r=>!filter||r.kind===filter);
+  const metrics=[["loan","Aktivna zaduženja",loans.length+unlinked.length,"warning"],["trip","Vozila na terenu",trips.length,"blue"],["equipment","Neispravna oprema",equipmentFaults,"red"],["vehicle","Vozila izvan službe",badVehicles.length,"red"]];
+  const priority={vehicle:0,equipment:1,trip:2,loan:3};
+  const visible=rows.filter(r=>!filter||r.kind===filter).sort((a,b)=>priority[a.kind]-priority[b.kind]);
   return <section className="op-overview">
     <Panel title="Operativno stanje društva" subtitle="Aktivna zaduženja, izlasci i kvarovi">
-      <div className="op-quick"><ActionLink org={orgId} path="knjiga-zaduzenja" params={{novi:1}} primary>+ Posudi opremu</ActionLink><ActionLink org={orgId} path="vozila" params={{operativa:"tripStart"}}>+ Izlazak vozila</ActionLink><ActionLink org={orgId} path="inventura" params={{operativa:"faultStart"}}>+ Kvar opreme</ActionLink><ActionLink org={orgId} path="vozila" params={{operativa:"faultStart"}}>Vozilo izvan službe</ActionLink><ActionLink org={orgId} path="knjiga-zaduzenja">Razduži opremu</ActionLink></div>
       <div className="op-metrics">{metrics.map(([key,title,value,tone])=><button type="button" aria-pressed={filter===key} className={"op-metric-button"+(filter===key?" op-metric-selected":"")} key={key} onClick={()=>{setFilter(v=>v===key?"":key);setAll(false);}}><Metric label={title} value={ready?value:"—"} tone={tone}/></button>)}</div>
-      <div className="fi-alert-tabs">{[["","Sve"],...metrics.map(([k,label])=>[k,label])].map(([k,label])=><button type="button" key={k} className={filter===k?"fi-selected":"fi-quiet"} onClick={()=>{setFilter(k);setAll(false);}}>{label}</button>)}</div>
-      {!ready?<Empty>Operativni podaci još nisu dostupni.</Empty>:!visible.length?<Empty>Nema aktivnih zapisa u ovom prikazu.</Empty>:<div className="fi-list">{(all?visible:visible.slice(0,8)).map(r=><div className="fi-list-row op-row" key={r.id}><Link to={r.to} className="fi-row-main op-row-link"><strong>{r.name}</strong><small>{r.detail}</small></Link><Tone code={r.code}>{r.status}</Tone>{r.action&&<Link className="fi-btn fi-quiet" to={r.action}>{r.actionLabel}</Link>}</div>)}</div>}
-      {ready&&visible.length>8&&<div className="fi-list-footer"><button className="fi-quiet" onClick={()=>setAll(x=>!x)}>{all?"Prikaži manje":"Prikaži sve ("+visible.length+")"}</button></div>}
+      <div className="op-filter-heading"><strong>{filter?metrics.find(m=>m[0]===filter)?.[1]:"Svi aktivni zapisi"}{ready?" ("+visible.length+")":""}</strong>{filter&&<button type="button" className="fi-quiet" onClick={()=>{setFilter("");setAll(false);}}>Prikaži sve</button>}</div>
+      {!ready?<Empty>Operativni podaci još nisu dostupni.</Empty>:!visible.length?<Empty>{filter?"Nema aktivnih zapisa u odabranoj kategoriji.":"Nema aktivnih zaduženja, izlazaka ni evidentiranih kvarova."}</Empty>:<div className="fi-list">{(all?visible:visible.slice(0,5)).map(r=><div className="fi-list-row op-row" key={r.id}><Link to={r.to} className="fi-row-main op-row-link"><strong>{r.name}</strong><small>{r.detail}</small></Link><Tone code={r.code}>{r.status}</Tone>{r.action&&<Link className="fi-btn fi-quiet" to={r.action}>{r.actionLabel}</Link>}</div>)}</div>}
+      {ready&&visible.length>5&&<div className="fi-list-footer"><button className="fi-quiet" onClick={()=>setAll(x=>!x)}>{all?"Prikaži manje":"Prikaži sve ("+visible.length+")"}</button></div>}
     </Panel>
   </section>;
 }
@@ -127,18 +129,22 @@ function OperationEditor({modal,scope,options,members,events,busy,error,close,sa
   const target=options.find(t=>targetKey(t)===choice);
   const init=t=>({datum:normalizeCalendarDate(new Date()),opis:"",stanje:isVehicle?"Neispravno":"Neispravno",status:t?defaultRepairStatus(t.row):"Na skladištu",clanId:"",trosak:"",faultId:t?.fault?.id||"",tripId:t?.trip?.id||"",izlazak:localDateTime(),povratak:localDateTime(),kmOd:t?.row?.kilometraza??"",kmDo:"",svrha:"",eventId:"",napomena:""});
   const [form,setForm]=useState(()=>init(target));
+  const [clockOpen,setClockOpen]=useState(false);
   const change=(key,value)=>setForm(f=>({...f,[key]:value}));
-  const choose=key=>{setChoice(key);setForm(init(options.find(t=>targetKey(t)===key)));};
+  const choose=key=>{setClockOpen(false);setChoice(key);setForm(init(options.find(t=>targetKey(t)===key)));};
   const field=(key,props={})=><input {...props} value={form[key]} onChange={e=>change(key,e.target.value)} disabled={busy}/>;
   const title={tripStart:"Evidentiraj izlazak vozila",tripEnd:"Evidentiraj povratak vozila",faultStart:isVehicle?"Prijavi kvar vozila":"Prijavi kvar opreme",faultEnd:"Evidentiraj popravak"}[modal.kind];
   const eventOptions=events.filter(e=>Array.isArray(e.vozila)&&e.vozila.includes(target?.row.id));
-  return <BookModal title={title} description="Zapis se povezuje s odabranom stavkom. Povijest ostaje sačuvana." busy={busy} error={error} close={close} submit={e=>{e.preventDefault();if(target)save(form,target);}} disableSave={!target} saveLabel={closing?"Potvrdi završetak":"Spremi zapis"}>
+  return <BookModal title={title} description="Zapis se povezuje s odabranom stavkom. Povijest ostaje sačuvana." busy={busy} error={error} close={close} submit={e=>{e.preventDefault();if(target&&!clockOpen)save(form,target);}} disableSave={!target||clockOpen} saveLabel={closing?"Potvrdi završetak":"Spremi zapis"}>
     <Section title={isVehicle?"Vozilo":"Oprema"}><Field label={isVehicle?"Odaberi vozilo":"Odaberi inventarsku stavku"} required><select required value={choice} disabled={busy||!!modal.target} onChange={e=>choose(e.target.value)}><option value="">Odaberi…</option>{options.map(t=><option key={targetKey(t)} value={targetKey(t)}>{sourceLabel(t)}{!isVehicle?" · "+labelSource[t.module]:""}</option>)}</select></Field>
       {!options.length&&<p className="bk-help">Nema dostupnih stavki za ovu radnju.</p>}
       {target&&closing&&<div className="bk-picker-preview"><strong>{target.trip?.svrha||target.fault?.opis||"Zatečeno neispravno stanje"}</strong><span>{target.trip?formatLocalDateTime(target.trip.izlazak):formatCalendarDate(target.fault?.datum)}</span></div>}
     </Section>
     {isTrip?<Section title={closing?"Povratak":"Izlazak"}><div className="bk-fields">
-      <Field label={closing?"Datum i vrijeme povratka":"Datum i vrijeme izlaska"} required>{field(closing?"povratak":"izlazak",{type:"datetime-local",required:true})}</Field>
+      <EventDateTimePicker id="op-trip-time" label={closing?"Datum i vrijeme povratka":"Datum i vrijeme izlaska"} required wide
+        value={parseLocalDateTime(form[closing?"povratak":"izlazak"])} onChange={date=>change(closing?"povratak":"izlazak",date?localDateTime(date):"")}
+        minDate={closing?parseLocalDateTime(target?.trip?.izlazak):null} open={clockOpen} onOpen={()=>setClockOpen(true)} onClose={()=>setClockOpen(false)} disabled={busy}/>
+      {clockOpen&&<p className="bk-help bk-wide" role="status">Potvrdi ili odustani od odabira vremena prije spremanja.</p>}
       <Field label={closing?"Završna kilometraža (km)":"Početna kilometraža (km)"}>{field(closing?"kmDo":"kmOd",{inputMode:"decimal"})}</Field>
       {!closing&&<><Field label="Vozač" required><MemberSelect members={members} value={form.clanId} onChange={v=>change("clanId",v)} required disabled={busy}/></Field><Field label="Svrha izlaska" required>{field("svrha",{required:true,maxLength:240})}</Field><Field label="Poveži postojeći događaj" wide><select value={form.eventId} onChange={e=>change("eventId",e.target.value)} disabled={busy}><option value="">Bez povezanog događaja</option>{eventOptions.map(e=><option key={e.id} value={e.id}>{e.naziv||e.naslov||e.aktivnostNaziv||"Događaj"}</option>)}</select></Field></>}
       <Field label="Napomena" wide>{field("napomena",{maxLength:1200})}</Field>

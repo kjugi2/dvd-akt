@@ -10,6 +10,7 @@ import {
   controlStats,durationLabel,memberName,vehicleName,idLabel,rowSearch,sourceLabel,csvDownload,
 } from "./evidencijaUtils";
 import "./Evidencije.css";
+import {ClockTimePicker} from "../components/EventDateTimePicker";
 import {OperationalSection} from "../components/OperationalUI";
 
 const NAMES=["kontrolnaKnjiga","inventar","clanovi","vozila","skladiste"];
@@ -52,13 +53,16 @@ function EquipmentEditor({record,initialAsset,initialManual,assets,vehicles,cont
 }
 function EntryEditor({equip,entry,members,vehicles,close,save,busy,error}){
   const [form,setForm]=useState(()=>defaultEntry(entry,equip));
+  const [activeClock,setActiveClock]=useState("");
   const change=(key,value)=>setForm(prev=>({...prev,[key]:value,...(key==="stanje"?{prijaviKvar:!entry&&["Neispravno","Za servis"].includes(value)}:{})}));
-  return <BookModal title={entry?"Uredi zapis rada":"Novi zapis rada"} description={equip.inv+" · "+equip.naziv} close={close} busy={busy} error={error} submit={e=>{e.preventDefault();save(form);}} saveLabel="Spremi zapis">
+  return <BookModal title={entry?"Uredi zapis rada":"Novi zapis rada"} description={equip.inv+" · "+equip.naziv} close={close} busy={busy} error={error} submit={e=>{e.preventDefault();if(!activeClock)save(form);}} disableSave={!!activeClock} saveLabel="Spremi zapis">
     <Section title="Rad opreme"><div className="bk-fields">
       <Field label="Vrsta rada" required><select required value={form.naziv} onChange={e=>change("naziv",e.target.value)} disabled={busy}>{[...new Set([...WORK_TYPES,form.naziv])].map(t=><option key={t}>{t}</option>)}</select></Field>
       <Field label="Datum" required><input type="date" required value={form.datumYMD} onChange={e=>change("datumYMD",e.target.value)} disabled={busy}/></Field>
-      <Field label="Vrijeme od"><input type="time" value={form.vrijemeOd} onChange={e=>change("vrijemeOd",e.target.value)} disabled={busy}/></Field>
-      <Field label="Vrijeme do"><input type="time" value={form.vrijemeDo} onChange={e=>change("vrijemeDo",e.target.value)} disabled={busy}/></Field>
+      {[["vrijemeOd","Vrijeme od"],["vrijemeDo","Vrijeme do"]].map(([key,label])=><ClockTimePicker key={key} id={"control-"+key} label={label} value={form[key]} onChange={value=>change(key,value)}
+        open={activeClock===key} blocked={!!activeClock&&activeClock!==key} disabled={busy}
+        onOpen={()=>setActiveClock(key)} onClose={()=>setActiveClock("")}/>)}
+      {activeClock&&<p className="bk-help bk-wide" role="status">Potvrdi ili odustani od odabira vremena prije spremanja.</p>}
       <Field label="Član koji je koristio opremu" required><MemberSelect members={members} value={form.clanId} onChange={v=>change("clanId",v)} required={!entry?.korisnik||!!entry?.clanId} legacy={entry?.korisnik} disabled={busy}/></Field>
       <Field label="Vozilo"><VehicleSelect vehicles={vehicles} value={form.voziloId} onChange={v=>change("voziloId",v)} disabled={busy}/></Field>
       <Field label="Dodano gorivo (L)"><input inputMode="decimal" value={form.dodanoGorivo} onChange={e=>change("dodanoGorivo",e.target.value)} placeholder="Npr. 0,5" disabled={busy}/></Field>

@@ -2,14 +2,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link,useParams, useSearchParams } from "react-router-dom";
 import EventDateTimePicker from "../components/EventDateTimePicker";
+import {attendanceRange,attendanceRecords,attendanceProgress} from "./attendanceUtils";
+import AttendanceEditor from "../components/AttendanceEditor";
+import {saveEventAttendance} from "../services/attendance";
 import { format, parseISO, isValid, differenceInMinutes } from "date-fns";
 import hr from "date-fns/locale/hr";
 import "./Dogadaji.css";
 import {removeOperationalEvent} from "../services/evidencije";
 import {formatLocalDateTime} from "./operativaUtils";
 import {
-  foldText, eventDate, eventDuration, memberIds, memberMinutes, durationLabel,
-  categoryName, categoryOptions, filterEvents, eventSummary, parseMemberTime, activityTone,
+  foldText, eventDate, eventDuration, memberIds, durationLabel,
+  categoryName, categoryOptions, filterEvents, eventSummary, activityTone,
 } from "./dogadajiUtils";
 
 
@@ -26,6 +29,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   const vehicleFilter = searchParams.get("vozilo") || "";
   const linkedEvent = searchParams.get("dogadaj") || "";
   const startNew = searchParams.get("novi") === "1";
+  const startAttendance = searchParams.get("vrijeme") === "1";
 
   // UI
   const [showForm, setShowForm] = useState(false);
@@ -215,7 +219,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   const requiredOk = naziv.trim();
   const editingEvent = editId ? (dogadaji || []).find(d => d.id === editId) : null;
 
-  const saveEvent = async () => {
+  const saveEvent = async (editAttendance = false) => {
     if (!requiredOk || !orgId || saving || timePickerOpen) return;
     if (kraj && pocetak && kraj < pocetak) {
       setFormError("Kraj događaja ne može biti prije početka.");
@@ -237,13 +241,20 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     };
     setSaving(true); setFormError("");
     try {
+      let savedId = editId;
       if (editId) await DogadajiAPI.update(orgId, editId, payload);
       else {
-        await DogadajiAPI.create(orgId, payload);
+        savedId = await DogadajiAPI.create(orgId, payload);
         setFilters({ query: "", year: "", month: "", category: "", sort: "newest" });
         setPage(1);
       }
       closeModal();
+      if (editAttendance === true && payload.clanovi.length) {
+        setTimeEditEvent({...payload,id:savedId});
+        setTimeEditSelectedIds(memberIds(payload));
+        setShowTimeEditor(true);
+        setExpandedId(savedId);
+      }
     } catch (e) {
       console.error(e);
       setFormError("Spremanje u bazu nije uspjelo. Pokušaj ponovno.");
@@ -328,7 +339,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   };
   const clearFilters = () => {
     setFilters({query:"",year:"",month:"",category:"",sort:"newest"});
-    const next=new URLSearchParams(searchParams);next.delete("vozilo");next.delete("dogadaj");setSearchParams(next,{replace:true});
+    const next=new URLSearchParams(searchParams);next.delete("vozilo");next.delete("dogadaj");next.delete("vrijeme");setSearchParams(next,{replace:true});
     setPage(1); setExpandedId(null);
   };
   const newEvent = () => { resetForm(); setShowForm(true); };
@@ -338,7 +349,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   useEffect(()=>{
     if(!startNew)return;
     newEvent();
-    const next=new URLSearchParams(searchParams);next.delete("novi");next.delete("dogadaj");next.delete("vozilo");setSearchParams(next,{replace:true});
+    const next=new URLSearchParams(searchParams);next.delete("novi");next.delete("dogadaj");next.delete("vrijeme");next.delete("vozilo");setSearchParams(next,{replace:true});
   },[startNew]);
 
   /* === TIME EDITOR === */
@@ -349,6 +360,11 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     setTimeEditSelectedIds(memberIds(ev));
     setShowTimeEditor(true);
   };
+  useEffect(()=>{
+    if(!startAttendance||!linkedEvent||showForm||showTimeEditor||!allEvents.some(e=>e.id===linkedEvent))return;
+    openTimeEditor(linkedEvent);
+    const next=new URLSearchParams(searchParams);next.delete("vrijeme");setSearchParams(next,{replace:true});
+  },[startAttendance,linkedEvent,allEvents,showForm,showTimeEditor]);
   const closeTimeEditor = () => {
     setShowTimeEditor(false);
     setTimeEditEvent(null);
@@ -383,8 +399,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
         if (!isValid(d)) return "—";
         return format(d, "dd.MM.yyyy HH:mm", { locale: hr });
       };
-      const mmToHHMM_local = (min) =>
-        `${Math.floor((Number(min) || 0) / 60)}:${String((Number(min) || 0) % 60).padStart(2, "0")}`;
+
 
       doc.setFont("helvetica", "bold");
       doc.setFontSize(18);
@@ -428,23 +443,16 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
 
       y += 6;
       addLine("Članovi:", 12, true);
-      const hasTimes = Array.isArray(evt.clanSudjelovanje) && evt.clanSudjelovanje.length > 0;
-      if (hasTimes) {
-        evt.clanSudjelovanje.forEach((r) => {
-          const c = (clanovi || []).find((x) => x.id === r.id);
-          const ime = c ? `${c.ime} ${c.prezime}${c.uloga ? ` (${c.uloga})` : ""}` : r.id;
-          addLine(`• ${ime} — ${mmToHHMM_local(r.minutes)} h`);
-        });
-      } else if (Array.isArray(evt.clanovi) && evt.clanovi.length) {
-        evt.clanovi.forEach((idOrObj) => {
-          const id = typeof idOrObj === "object" ? idOrObj?.id : idOrObj;
-          const c = (clanovi || []).find((x) => x.id === id);
-          const ime = c ? `${c.ime} ${c.prezime}${c.uloga ? ` (${c.uloga})` : ""}` : (id || "");
-          addLine(`• ${ime}`);
-        });
-      } else {
-        addLine("—");
+      const recorded=attendanceRecords(evt);
+      const participants=memberIds(evt);
+      for(const id of participants) {
+        const c=(clanovi||[]).find(x=>x.id===id);
+        const ime=c?`${c.ime} ${c.prezime}${c.uloga?" ("+c.uloga+")":""}`:"Član nije u evidenciji";
+        const r=recorded.get(id),range=r&&attendanceRange(r.pocetak,r.kraj);
+        addLine(`• ${ime} — ${r?durationLabel(r.minutes):"Vrijeme nije evidentirano"}`);
+        if(range)addLine(`   ${fmtDate(range.pocetak)} – ${fmtDate(range.kraj)}`,10);
       }
+      if(!participants.length)addLine("—");
 
       doc.save(`${(evt.naziv || "dogadaj").replace(/\s+/g, "_")}.pdf`);
       return;
@@ -717,7 +725,8 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
             {formError && <p className="ev-form-error" role="alert">{formError}</p>}
             <div className="modal-footer ev-modal-footer">
               <button type="button" className="ev-quiet" onClick={closeModal} disabled={saving}>Odustani</button>
-              <button type="button" className="ev-primary" onClick={saveEvent} disabled={!requiredOk || saving || !!timePickerOpen}>{saving ? "Spremanje…" : editId ? "Spremi izmjene" : "Spremi događaj"}</button>
+              {selClanovi.length>0&&<button type="button" className="ev-quiet ev-save-attendance" disabled={!requiredOk||saving||!!timePickerOpen} onClick={()=>saveEvent(true)}>Spremi i unesi vremena</button>}
+              <button type="button" className="ev-primary" onClick={() => saveEvent(false)} disabled={!requiredOk || saving || !!timePickerOpen}>{saving ? "Spremanje…" : editId ? "Spremi izmjene" : "Spremi događaj"}</button>
             </div>
           </div>
         </div>
@@ -725,20 +734,13 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
 
       {/* TIME EDITOR */}
       {showTimeEditor && (
-        <TimeEditor
+        <AttendanceEditor
           event={timeEditEvent}
           selectedIds={timeEditSelectedIds}
           onClose={closeTimeEditor}
-          onSave={async (updated) => {
-            try {
-              await DogadajiAPI.update(orgId, updated.id, {
-                clanSudjelovanje: updated.clanSudjelovanje || [],
-                clanovi: updated.clanovi || [],
-              });
-              closeTimeEditor();
-            } catch (e) {
-              throw e;
-            }
+          onSave={async (drafts) => {
+            await saveEventAttendance(orgId,timeEditEvent,drafts);
+            closeTimeEditor();
           }}
           clanovi={clanovi}
         />
@@ -759,7 +761,8 @@ function EventRow({
   const start = eventDate(d.pocetak);
   const duration = eventDuration(d);
   const members = memberIds(d);
-  const timeMap = new Map((Array.isArray(d.clanSudjelovanje) ? d.clanSudjelovanje : []).map(r => [r.id,r.minutes]));
+  const timeMap = attendanceRecords(d);
+  const progress = attendanceProgress(d);
   const clanName = id => {
     const c = (clanovi || []).find(x => x.id === id);
     return c ? [c.ime,c.prezime].filter(Boolean).join(" ") : "Član nije u evidenciji";
@@ -777,23 +780,29 @@ function EventRow({
         <div className="ev-activity"><span className={"ev-activity-badge ev-tone-"+activityTone(d)}>{activity}</span>{category !== activity && <small>{category}</small>}</div>
         <div className="ev-date">{start ? <><strong>{format(start,"dd.MM.yyyy.")}</strong><small>{format(start,"HH:mm")}{d.kraj ? " · " + durationLabel(duration) : ""}</small></> : <span className="ev-muted">Bez datuma</span>}</div>
         <div className="ev-location"><span className="ev-mobile-label">Lokacija</span><span>{d.lokacija || "—"}</span></div>
-        <div className="ev-participants"><span className="ev-mobile-label">Članovi</span><strong>{members.length}</strong>{memberMinutes(d)>0 && <small>{durationLabel(memberMinutes(d))}</small>}</div>
+        <div className="ev-participants"><span className="ev-mobile-label">Članovi</span><strong>{members.length}</strong>{members.length>0&&<small className={progress.missing?"ev-attention-text":""}>{progress.recorded}/{progress.total} s vremenom</small>}</div>
         <div className="ev-row-actions">
           <button type="button" className="ev-quiet ev-detail-toggle" aria-expanded={expanded} onClick={toggle}>{expanded ? "Sakrij ↑" : "Detalji ↓"}</button>
           <button type="button" className="ev-quiet" onClick={() => uredi(d.id)}>Uredi</button>
+          {members.length>0&&<button type="button" className={"ev-quiet ev-attendance-link"+(progress.missing?" ev-attendance-pending":"")} onClick={()=>openTimeEditor(d.id)}>Vrijeme članova</button>}
         </div>
       </div>
       {expanded && <div className="ev-details">
         <div className="ev-details-grid">
           <section className="ev-detail-card ev-detail-description"><h4>Opis događaja</h4><p>{d.opis || "Nema opisa."}</p></section>
           <section className="ev-detail-card"><h4>Vremenski raspon</h4><dl><div><dt>Početak</dt><dd>{fmt(d.pocetak)}</dd></div><div><dt>Kraj</dt><dd>{fmt(d.kraj)}</dd></div><div><dt>Voditelj / izvjestitelj</dt><dd>{d.voditelj || "—"}</dd></div></dl></section>
-          <section className="ev-detail-card ev-detail-members"><h4>Sudionici <span>{members.length}</span></h4>{members.length ? <div className="ev-member-tags">{members.map(id => <span className="ev-person-tag" key={id}><span>{clanName(id)}</span>{timeMap.has(id) && <b>{durationLabel(timeMap.get(id))}</b>}</span>)}</div> : <p>Nema odabranih članova.</p>}</section>
+          <section className="ev-detail-card ev-detail-members"><h4>Sudionici <span>{progress.recorded}/{progress.total}</span></h4>
+            {members.length ? <div className="ev-attendance-details">{members.map(id=>{
+              const record=timeMap.get(id),range=record&&attendanceRange(record.pocetak,record.kraj);
+              return <div key={id}><div><strong>{clanName(id)}</strong>{range&&<small>{fmt(range.pocetak)} – {fmt(range.kraj)}</small>}</div><b className={!record?"ev-attention-text":""}>{record?durationLabel(record.minutes):"Nije uneseno"}</b></div>;
+            })}</div>:<p>Nema odabranih članova.</p>}
+            {members.length>0&&<button type="button" className="ev-quiet ev-attendance-link" onClick={()=>openTimeEditor(d.id)}>Uredi vremena sudjelovanja</button>}
+          </section>
           <section className="ev-detail-card"><h4>Vozila <span>{vehicleNames.length}</span></h4>{vehicleNames.length ? <div className="ev-tags">{vehicleNames.map((name,i) => <span key={i}>{name}</span>)}</div> : <p>Nema odabranih vozila.</p>}</section>
           {connectedTrips.length>0&&<section className="ev-detail-card"><h4>Povezani izlasci vozila <span>{connectedTrips.length}</span></h4><div className="ev-tags">{connectedTrips.map(({v,t})=><Link key={v.id+":"+t.id} to={`/app/${encodeURIComponent(orgId)}/vozila?vozilo=${encodeURIComponent(v.id)}&dogadaj=${encodeURIComponent(d.id)}&operativa=history`}>{v.oznaka||v.model} · {formatLocalDateTime(t.izlazak)} · {t.povratak?"Vraćeno":"Na terenu"}</Link>)}</div></section>}
           <section className="ev-detail-card"><h4>Oprema <span>{equipmentNames.length}</span></h4>{equipmentNames.length ? <div className="ev-tags">{equipmentNames.map((name,i) => <span key={i}>{name}</span>)}</div> : <p>Nema odabrane opreme.</p>}</section>
         </div>
         <div className="ev-detail-footer">
-          <button type="button" className="ev-quiet" onClick={() => openTimeEditor(d.id)}>Vrijeme članova</button>
           <button type="button" className="ev-quiet" onClick={() => onPrintPDF(d)}>Izvještaj (PDF)</button>
           <button type="button" className="ev-delete" onClick={() => obrisi(d.id)}>Obriši događaj</button>
         </div>
@@ -802,92 +811,3 @@ function EventRow({
   );
 }
 
-/* TimeEditor: unos ostaje tekst dok korisnik ne završi vrijednost. */
-function TimeEditor({ event, selectedIds, onClose, onSave, clanovi }) {
-  const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error,setError] = useState("");
-  const initial = useMemo(() => {
-    const recorded = new Map((Array.isArray(event?.clanSudjelovanje) ? event.clanSudjelovanje : []).map(r => [r.id,Number(r.minutes)||0]));
-    return Object.fromEntries((selectedIds || []).map(id => [id, recorded.get(id) > 0 ? formatMinutes(recorded.get(id)) : ""]));
-  }, [event,selectedIds]);
-  const [values,setValues] = useState(initial);
-  useEffect(() => setValues(initial),[initial]);
-  useEffect(() => {
-    if (busy) return;
-    const escape = e => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown",escape);
-    return () => window.removeEventListener("keydown",escape);
-  },[busy,onClose]);
-  const list = useMemo(() => (selectedIds || []).map(id => (clanovi || []).find(c => c.id===id) || {id,ime:"Član nije u evidenciji",prezime:"",uloga:""})
-    .filter(c => foldText([c.ime,c.prezime,c.uloga].join(" ")).includes(foldText(query)))
-    .sort((a,b) => String(a.prezime || "").localeCompare(String(b.prezime || ""),"hr")), [selectedIds,clanovi,query]);
-  const totalEvt = eventDuration(event || {});
-  const totalMembers = Object.values(values).reduce((sum,value) => sum+(parseMemberTime(value) ?? 0),0);
-  const change = (id,val) => {setValues(prev => ({...prev,[id]:val}));setError("");};
-  const setForVisible = () => {
-    setValues(prev => ({...prev,...Object.fromEntries(list.map(c => [c.id,formatMinutes(totalEvt)]))}));
-    setError("");
-  };
-  const submit = async () => {
-    const invalid = Object.entries(values).find(([,v]) => parseMemberTime(v) === null);
-    if (invalid) {
-      setError("Vrijeme upiši kao sate i minute (npr. 1:30) ili kao broj minuta (npr. 90).");
-      return;
-    }
-    const arr = (selectedIds || []).map(id => ({id,minutes:parseMemberTime(values[id]) ?? 0})).filter(r => r.minutes>0);
-    setBusy(true);setError("");
-    try { await onSave({...event,clanSudjelovanje:arr,clanovi:[...(selectedIds || [])]}); }
-    catch (err) { console.error(err);setError("Spremanje vremena nije uspjelo. Pokušaj ponovno."); }
-    finally { setBusy(false); }
-  };
-  return (
-    <div className="modal-overlay ev-overlay" onClick={() => {if(!busy) onClose();}}>
-      <div className="modal ev-modal ev-time-modal" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="ev-time-title">
-        <div className="modal-header ev-modal-header">
-          <div><h3 id="ev-time-title">Vrijeme članova</h3><p>{event?.naziv || "Događaj"}</p></div>
-          <button type="button" className="ev-icon-button" aria-label="Zatvori" disabled={busy} onClick={onClose}>×</button>
-        </div>
-        <div className="modal-body modal-scroll ev-modal-body">
-          <div className="ev-time-summary">
-            <div><span>Trajanje događaja</span><strong>{durationLabel(totalEvt)}</strong></div>
-            <div><span>Ukupno vrijeme članova</span><strong>{durationLabel(totalMembers)}</strong></div>
-          </div>
-          <div className="ev-time-toolbar">
-            <input type="search" aria-label="Pretraži članove" placeholder="Pretraži članove…" value={query} onChange={e => setQuery(e.target.value)}/>
-            {totalEvt > 0 && list.length > 0 && <button type="button" className="ev-quiet" onClick={setForVisible} disabled={busy}>Svim prikazanima: {formatMinutes(totalEvt)}</button>}
-          </div>
-          <p className="ev-time-hint">Upiši vrijeme kao 1:30 ili 90 minuta.</p>
-          <div className="ev-time-members">
-            {list.map(c => {
-              const raw = values[c.id] ?? "", invalid = parseMemberTime(raw) === null;
-              return <div className="ev-time-row" key={c.id}>
-                <div><strong>{c.ime} {c.prezime}</strong>{c.uloga && <small>{c.uloga}</small>}</div>
-                <div className="ev-time-actions">
-                  <input aria-label={"Vrijeme: "+c.ime+" "+c.prezime} aria-invalid={invalid} value={raw}
-                    placeholder="0:00" disabled={busy} onChange={e => change(c.id,e.target.value)}
-                    onBlur={() => { const val=parseMemberTime(raw); if(val!==null && raw.trim()) change(c.id,formatMinutes(val)); }}/>
-                  <button type="button" className="ev-quiet" disabled={busy || !totalEvt} onClick={() => change(c.id,formatMinutes(totalEvt))}>= Trajanje</button>
-                  <button type="button" className="ev-quiet" disabled={busy} onClick={() => change(c.id,"")}>0:00</button>
-                </div>
-              </div>;
-            })}
-            {!list.length && <div className="ev-time-empty">{selectedIds?.length ? "Nema članova koji odgovaraju pretrazi." : "Nema odabranih članova. Uredi događaj i dodaj sudionike."}</div>}
-          </div>
-        </div>
-        {error && <p className="ev-form-error" role="alert">{error}</p>}
-        <div className="modal-footer ev-modal-footer">
-          <button type="button" className="ev-quiet" disabled={busy} onClick={onClose}>Odustani</button>
-          <button type="button" className="ev-primary" disabled={busy || !selectedIds?.length} onClick={submit}>{busy ? "Spremanje…" : "Spremi vremena"}</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function formatMinutes(min) {
-  const m = Math.max(0, Number(min) || 0);
-  const h = Math.floor(m / 60);
-  const r = m % 60;
-  return `${h}:${String(r).padStart(2, "0")}`;
-}

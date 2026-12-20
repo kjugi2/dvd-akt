@@ -246,45 +246,44 @@
   .ft-events .ev-date strong { font-size:12px; }
 }
 
-/* Odvojeni datum i 24-satni odabir vremena, unutar obrasca bez plutajućeg izbornika. */
-.ft-events .etp-field { align-self:start; }
-.ft-events .etp-controls { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:7px; align-items:center; }
-.ft-events .etp-controls input { width:100%; }
-.ft-events.ft-events.ft-events button.etp-trigger {
-  display:flex; align-items:center; gap:8px; justify-content:center; min-height:39px; padding:8px 10px;
-  border:1px solid #dce1e8!important; background:white!important; color:#344054!important;
-  border-radius:7px; font-size:14px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap;
-}
-.ft-events.ft-events.ft-events button.etp-trigger[aria-expanded="true"] { border-color:#b3261e!important; background:#fff3f1!important; color:#a9231d!important; }
-.ft-events .etp-clock-icon { position:relative; flex:0 0 15px; width:15px; height:15px; border:1.75px solid currentColor; border-radius:50%; }
-.ft-events .etp-clock-icon::after { content:""; position:absolute; left:5px; top:2px; width:4px; height:5px; border-left:1.5px solid currentColor; border-bottom:1.5px solid currentColor; }
-.ft-events .etp-chevron { color:#68717e; font-size:12px; }
-.ft-events.ft-events.ft-events button.etp-clear { align-self:flex-start; margin:0; border:0!important; background:transparent!important; color:#68717e!important; font-size:11px; padding:4px 0; text-align:left; font-weight:500; box-shadow:none; }
-.ft-events.ft-events.ft-events button.etp-clear:hover { color:#a9231d!important; text-decoration:underline; }
-.ft-events .etp-panel { display:grid; gap:10px; padding:13px; border:1px solid #dfe5eb; border-radius:11px; margin-top:4px; background:#fff; box-shadow:0 4px 14px #212d4010; min-width:0; }
-.ft-events .etp-panel-header { display:flex; justify-content:space-between; align-items:center; gap:8px; }
-.ft-events .etp-panel-header strong { display:block; font-size:14px; }
-.ft-events .etp-panel-header small { display:block; color:var(--ev-muted); font-size:12px; margin-top:3px; }
-.ft-events.ft-events.ft-events button.etp-now { color:#a9231d!important; background:#fff3f1!important; border:1px solid #f1d4d0!important; font-weight:700; padding:7px 10px; font-size:12px; border-radius:7px; }
-.ft-events .etp-clock-inputs { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:end; gap:9px; }
-.ft-events .etp-clock-inputs label { display:grid; gap:5px; min-width:0; }
-.ft-events .etp-clock-inputs input { box-sizing:border-box; width:100%; height:58px; font-size:29px; text-align:center; font-weight:750; font-variant-numeric:tabular-nums; background:#f7f8fa; padding:6px; color:#20252c; }
-.ft-events .etp-clock-inputs input[aria-invalid="true"] { border-color:#b3261e; background:#fff2ef; }
-.ft-events .etp-clock-inputs > span { font-size:27px; font-weight:650; color:#7a8490; line-height:58px; }
-.ft-events .etp-caption { color:#596575; font-size:11px; font-weight:700; margin-bottom:-5px; }
-.ft-events .etp-grid { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:5px; }
-.ft-events.ft-events.ft-events button.etp-chip { min-width:0; padding:7px 0; min-height:32px; border-radius:6px; border:1px solid #e3e7ec!important; background:#f5f7f9!important; color:#344054!important; font-size:12px; font-variant-numeric:tabular-nums; font-weight:650; box-shadow:none; }
-.ft-events.ft-events.ft-events button.etp-chip:hover { background:#e9edf2!important; }
-.ft-events.ft-events.ft-events button.etp-chip[aria-pressed="true"] { color:white!important; background:var(--ev-red)!important; border-color:var(--ev-red)!important; }
-.ft-events .etp-panel-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:7px; margin-top:2px; }
-.ft-events .etp-panel-actions button { min-height:36px; }
-.ft-events .etp-error, .ft-events .etp-save-hint { color:#a9231d; font-size:12px; margin:0; }
-.ft-events .etp-save-hint { background:#fff3f1; padding:8px 22px; }
-@media (max-width:730px) {
-  .ft-events .etp-grid { gap:6px; }
-  .ft-events.ft-events.ft-events button.etp-chip { min-height:38px; }
-  .ft-events .etp-clock-inputs input { font-size:29px; }
-}
 @media (max-width:730px) {
   .ft-events .ev-form-card .grid-2:has(.etp-field) { grid-template-columns:minmax(0,1fr); }
+}
+
+/* Pojedinačna evidencija sudjelovanja. */
+.ft-events .ev-attention-text { color:#986100!important; }
+.ft-events.ft-events.ft-events button.ev-attendance-pending { color:#815400!important; background:#fff6e2!important; border-color:#eed6a1!important; }
+.ft-events .ev-row-actions .ev-attendance-link { flex-basis:100%; }
+.ft-events .ev-attendance-details { display:grid; gap:0; margin-bottom:10px; }
+.ft-events .ev-attendance-details>div { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 0; border-bottom:1px solid #edf0f3; font-size:12px; }
+.ft-events .ev-attendance-details>div:last-child { border-bottom:0; }
+.ft-events .ev-attendance-details>div>div { min-width:0; }
+.ft-events .ev-attendance-details strong { overflow-wrap:anywhere; }
+.ft-events .ev-attendance-details small { display:block; font-size:11px; color:var(--ev-muted); margin-top:4px; }
+.ft-events .ev-attendance-details b { white-space:nowrap; font-size:11.5px; font-variant-numeric:tabular-nums; }
+.ft-events .ev-attendance-modal { width:min(920px,100%); }
+.ft-events .ev-attendance-summary { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.ft-events .ev-attendance-summary small { color:#956300; font-size:11px; }
+.ft-events .ev-attendance-person { display:flex; align-items:center; gap:10px; }
+.ft-events .ev-attendance-person>div { min-width:0; }
+.ft-events .ev-avatar { display:grid; place-items:center; width:36px; height:36px; flex:0 0 36px; background:#eef1f5; color:#4e6078; border-radius:50%; font-size:12px; font-weight:750; }
+.ft-events .ev-attendance-badge { border-radius:6px; padding:5px 8px; font-size:11px; font-weight:650; white-space:nowrap; }
+.ft-events .ev-attendance-missing { background:#fff3dc; color:#936000; }
+.ft-events .ev-attendance-done { background:#e9f5ed; color:#246749; }
+.ft-events .ev-time-actions input { min-height:36px; }
+.ft-events.ft-events.ft-events button.ev-clear-time { font-size:16px; }
+.ft-events .ev-time-message { margin:0; padding:9px 11px; border-radius:7px; color:#246749; background:#e9f5ed; font-size:12px; }
+.ft-events .ev-range-editor { display:grid; gap:12px; flex:0 0 100%; padding:13px; border:1px solid #dfe5eb; border-radius:9px; background:#f7f8fa; min-width:0; }
+.ft-events .ev-range-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.ft-events .ev-range-footer { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
+.ft-events .ev-range-footer>div { flex:1 1 150px; }
+.ft-events .ev-range-footer strong { font-size:18px; font-weight:750; display:block; margin-top:4px; }
+.ft-events .ev-modal-footer:has(.ev-save-attendance) { flex-wrap:wrap; }
+@media(max-width:730px) {
+  .ft-events .ev-attendance-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .ft-events .ev-attendance-summary>div:last-child { grid-column:1/-1; }
+  .ft-events .ev-attendance-row .ev-time-actions { width:100%; justify-content:flex-start; }
+  .ft-events .ev-range-fields { grid-template-columns:1fr; }
+  .ft-events .ev-row-actions .ev-attendance-link { flex-basis:auto; }
+  .ft-events .ev-attendance-details>div { flex-wrap:wrap; }
 }

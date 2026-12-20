@@ -1,5 +1,5 @@
 import {normalizeCalendarDate,formatCalendarDate,deadlineStatus} from "./calendarDates.js";
-import {foldText,eventDate,eventDuration,memberIds} from "./dogadajiUtils.js";
+import {foldText,eventDate,eventDuration,memberIds,memberTimeMap} from "./dogadajiUtils.js";
 import {vehicleDeadlines,vehicleLabel} from "./vozilaUtils.js";
 import {activeLoan,loanDisplay,loanTarget,stockRows,memberName,inventoryNumber,durationMinutes} from "./evidencijaUtils.js";
 
@@ -52,15 +52,7 @@ export function selectEvents(events,period={},categories=[],activities=[],now=ne
   future.sort((a,b)=>a._start-b._start);
   return {selected,future,undated};
 }
-export function minutesByMember(event){
-  const minutes=new Map();
-  for(const row of arr(event.clanSudjelovanje)){
-    if(!row?.id||row.minutes==null||row.minutes==="")continue;
-    const n=Number(row.minutes);
-    if(Number.isFinite(n)&&n>=0)minutes.set(row.id,n);
-  }
-  return minutes;
-}
+export const minutesByMember=memberTimeMap;
 export const eventVehicleIds=event=>[...new Set(arr(event.vozila).map(v=>typeof v==="object"?v?.id:v).filter(Boolean))];
 
 export function activityStats(events,members=[],vehicles=[]){

@@ -8,7 +8,7 @@ export function BookModal({title,description,close,submit,error,busy,children,sa
     const previous=document.activeElement;
     ref.current?.querySelector("input,select,textarea,button:not(:disabled)")?.focus();
     const key=e=>{
-      if(e.key==="Escape"&&!live.current.busy)live.current.close();
+      if(e.key==="Escape"&&!e.defaultPrevented&&!live.current.busy)live.current.close();
       if(e.key==="Tab"){
         const els=[...ref.current.querySelectorAll("button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href]")];
         if(e.shiftKey&&document.activeElement===els[0]){e.preventDefault();els.at(-1)?.focus();}
@@ -19,7 +19,7 @@ export function BookModal({title,description,close,submit,error,busy,children,sa
     return()=>{document.removeEventListener("keydown",key);if(previous?.isConnected)previous.focus();};
   },[]);
   return <div className="bk-overlay" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)close();}}>
-    <form className={"bk-modal"+(wide?" bk-modal-wide":"")} ref={ref} role="dialog" aria-modal="true" aria-label={title} onSubmit={submit}>
+    <form className={"bk-modal"+(wide?" bk-modal-wide":"")} ref={ref} role="dialog" aria-modal="true" aria-label={title} onSubmit={e=>{if(busy||disableSave){e.preventDefault();return;}submit?.(e);}}>
       <header className="bk-modal-header"><div><h3>{title}</h3>{description&&<p>{description}</p>}</div><button type="button" className="bk-quiet bk-close" onClick={close} disabled={busy} aria-label="Zatvori">×</button></header>
       <div className="bk-modal-body">{children}{error&&<div className="bk-error" role="alert">{error}</div>}</div>
       <footer className="bk-modal-footer"><button type="button" className="bk-quiet" onClick={close} disabled={busy}>Odustani</button><button type="submit" className="bk-primary" disabled={busy||disableSave}>{busy?"Spremanje…":saveLabel}</button></footer>

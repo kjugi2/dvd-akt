@@ -3,16 +3,18 @@ import DatePicker from "react-datepicker";
 import { format } from "date-fns";
 import hr from "date-fns/locale/hr";
 import "react-datepicker/dist/react-datepicker.css";
+import "./EventDateTimePicker.css";
 import { clockText, onCalendarDay, padTime, setClock, timeAnchor, validClockPart } from "../pages/eventTimeUtils";
 
 const hours = Array.from({ length: 24 }, (_, i) => padTime(i));
 const minutes = Array.from({ length: 12 }, (_, i) => padTime(i * 5));
 
-function ClockPanel({ id, label, value, fallback, onApply, onClose }) {
+function ClockPanel({ id, label, value, fallback, onApply, onClose, timeOnly = false }) {
   // Keep the selected day fixed while editing a draft time.
   const [anchor] = useState(() => {
     const date = timeAnchor(value, fallback);
     if (!value) date.setSeconds(0, 0);
+    if (timeOnly) date.setFullYear(2000, 0, 1);
     return date;
   });
   const [hour, setHour] = useState(() => padTime(anchor.getHours()));
@@ -31,9 +33,9 @@ function ClockPanel({ id, label, value, fallback, onApply, onClose }) {
   };
 
   return (
-    <div className="etp-panel" id={id + "-clock"} role="group" aria-label={label + " – odabir vremena"}>
+    <div className="etp-panel" id={id + "-clock"} role="group" aria-label={label + " – odabir vremena"} onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); } else if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); e.stopPropagation(); if (result) onApply(result); } }}>
       <div className="etp-panel-header">
-        <div><strong>Odaberi vrijeme</strong><small>{format(anchor, "dd.MM.yyyy.")}</small></div>
+        <div><strong>Odaberi vrijeme</strong>{!timeOnly && <small>{format(anchor, "dd.MM.yyyy.")}</small>}</div>
         <button type="button" className="etp-now" onClick={useCurrentTime}>Sada</button>
       </div>
       <div className="etp-clock-inputs">
@@ -57,14 +59,14 @@ function ClockPanel({ id, label, value, fallback, onApply, onClose }) {
       </div>
       {!result && <p className="etp-error" role="alert">{!hourOk || !minuteOk ? "Unesi sat 00–23 i minutu 00–59." : "To vrijeme ne postoji na odabranom datumu."}</p>}
       <div className="etp-panel-actions">
-        <button type="button" className="ev-quiet" onClick={onClose}>Odustani</button>
-        <button type="button" className="ev-primary" disabled={!result} onClick={() => result && onApply(result)}>Potvrdi vrijeme</button>
+        <button type="button" className="etp-cancel" onClick={onClose}>Odustani</button>
+        <button type="button" className="etp-confirm" disabled={!result} onClick={() => result && onApply(result)}>Potvrdi vrijeme</button>
       </div>
     </div>
   );
 }
 
-export default function EventDateTimePicker({ id, label, value, onChange, fallback, minDate, open, onOpen, onClose, blocked, disabled }) {
+export default function EventDateTimePicker({ id, label, value, onChange, fallback, minDate, open, onOpen, onClose, blocked, disabled, required = false, wide = false }) {
   const trigger = useRef(null);
   const unavailable = disabled || blocked;
   const close = () => {
@@ -72,8 +74,8 @@ export default function EventDateTimePicker({ id, label, value, onChange, fallba
     trigger.current?.focus();
   };
   return (
-    <div className="form-col etp-field">
-      <label htmlFor={id}>{label}</label>
+    <div className={"etp-field" + (wide ? " bk-wide" : "")}>
+      <label className="etp-label" htmlFor={id}>{label}{required && <b> *</b>}</label>
       <div className="etp-controls">
         <DatePicker id={id}
           selected={value}
@@ -84,6 +86,7 @@ export default function EventDateTimePicker({ id, label, value, onChange, fallba
           className="input-like"
           minDate={minDate || undefined}
           disabled={unavailable || open}
+          required={required}
         />
         <button ref={trigger} type="button" className="etp-trigger" aria-label={label + " – " + (clockText(value) || "odaberi vrijeme")}
           aria-expanded={open} aria-controls={open ? id + "-clock" : undefined} disabled={unavailable}
@@ -98,4 +101,22 @@ export default function EventDateTimePicker({ id, label, value, onChange, fallba
         onApply={date => { onChange(date); close(); }} onClose={close} />}
     </div>
   );
+}
+
+// For records that store a wall-clock HH:mm string, keep that format instead of ISO.
+export function ClockTimePicker({id,label,value,onChange,open,onOpen,onClose,blocked,disabled}) {
+  const trigger=useRef(null);
+  const unavailable=blocked||disabled;
+  const close=()=>{onClose();trigger.current?.focus();};
+  const match=/^([01]\d|2[0-3]):([0-5]\d)$/.exec(value||"");
+  const anchor=match?new Date(2000,0,1,Number(match[1]),Number(match[2])):null;
+  return <div className="etp-field etp-only">
+    <label className="etp-label" htmlFor={id}>{label}</label>
+    <button id={id} type="button" ref={trigger} className="etp-trigger" aria-expanded={open}
+      aria-controls={open?id+"-clock":undefined} disabled={unavailable} onClick={()=>open?close():onOpen()}>
+      <span className="etp-clock-icon" aria-hidden="true"/><span>{value||"Odaberi vrijeme"}</span><span className="etp-chevron" aria-hidden="true">{open?"▴":"▾"}</span>
+    </button>
+    {value&&!open&&<button type="button" className="etp-clear" disabled={unavailable} onClick={()=>onChange("")}>Obriši vrijeme</button>}
+    {open&&<ClockPanel id={id} label={label} value={anchor} timeOnly onApply={date=>{onChange(clockText(date));close();}} onClose={close}/>}
+  </div>;
 }
