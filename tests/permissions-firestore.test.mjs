@@ -31,7 +31,7 @@ try{
   for(const [id,org,role,permissions] of [["admin","a","admin",{}],["otherAdmin","b","admin",{}],["legacy","a","member",{}],["viewer","a","member",{dogadaji:1}],["secretary","a","member",{clanovi:1,lijecnicki:2}],["memberEditor","a","member",{clanovi:2}],["operator","a","member",{dogadaji:2}],["deleter","a","member",{dogadaji:3}]]){
    const common={email:email(id),fullName:id,role,active:true};
    await setDoc(account(db,id),{...common,orgId:org});
-   await setDoc(membership(db,org,id),{...common,permissions});
+   await setDoc(membership(db,org,id),{...common,...(id==="legacy"?{}:{permissions})});
   }
   for(const id of ["new","delegate","bad","partial","otherAdmin"])await setDoc(rec(db,"a","clanovi",id),{ime:id});
   await setDoc(rec(db,"b","clanovi","otherOnly"),{ime:"Drugo društvo"});
@@ -43,6 +43,7 @@ try{
  });
  const admin=auth("admin"),viewer=auth("viewer"),secretary=auth("secretary"),legacy=auth("legacy"),operator=auth("operator"),other=auth("otherAdmin"),editor=auth("memberEditor");
  await ok("Admin čita sve module",getDoc(rec(admin,"a","atesti","test")));
+ await ok("Admin čita posudbe",getDocs(collection(admin,"orgs","a","posudbe")));
  await ok("Član čita vlastite dozvole",getDoc(membership(viewer,"a","viewer")));
  await no("Član ne čita dozvole drugih",getDoc(membership(viewer,"a","admin")));
  await no("Član bez dozvola ne čita evidenciju",getDoc(rec(legacy,"a","dogadaji","event")));
@@ -55,6 +56,9 @@ try{
  await no("Tajnik ne mijenja inventar",updateDoc(rec(secretary,"a","inventar","A001"),{naziv:"Promjena"}));
  await no("Uređivanje članova ne omogućuje promjenu liječničkog",updateDoc(rec(editor,"a","clanovi","person"),{lijecnicki:"2030-01-01"}));
  await ok("Uređivanje članova dopušta promjenu imena",updateDoc(rec(editor,"a","clanovi","person"),{ime:"Ispravak"}));
+ await ok("Uređivanje članova dopušta unos bez liječničkog",setDoc(rec(editor,"a","clanovi","noMedical"),{ime:"Novi član"}));
+ await no("Uređivanje članova ne dopušta unos datuma liječničkog bez ovlasti",setDoc(rec(editor,"a","clanovi","withMedical"),{ime:"Novi član",lijecnicki:"2028-01-01"}));
+ await no("Uređivanje članova ne dopušta uklanjanje datuma liječničkog bez ovlasti",setDoc(rec(editor,"a","clanovi","person"),{ime:"Ispravak"}));
  await ok("Operativac dodaje događaj",setDoc(rec(operator,"a","dogadaji","new"),{naziv:"Novo"}));
  await no("Unos i uređivanje ne dopušta brisanje",deleteDoc(rec(operator,"a","dogadaji","new")));
  await ok("Puna prava modula dopuštaju brisanje",deleteDoc(rec(auth("deleter"),"a","dogadaji","new")));

@@ -56,13 +56,21 @@ service cloud.firestore {
       return isSuperAdmin() || (verifiedEmail() && matchingOrgRole(orgId, ['admin']));
     }
 
+    // Stari i djelomično konfigurirani računi nemaju sve ključeve ovlasti.
+    // Provjeri postojanje i tip prije pristupa vrijednosti; nedostajući ključ znači odbijanje.
+    function hasModulePermission(member, module, minimum) {
+      return 'permissions' in member && member.permissions is map &&
+        module in member.permissions && member.permissions[module] is int &&
+        member.permissions[module] >= minimum && member.permissions[module] <= 3;
+    }
+
     function may(orgId, module, minimum) {
       let index = indexData();
       let member = memberData(orgId);
       return index.active == true && index.orgId == orgId &&
         index.role in ['admin','member'] && member.active == true &&
         member.role == index.role && activeOrg(orgId) &&
-        (index.role == 'admin' || member.get('permissions', {}).get(module, 0) >= minimum);
+        (index.role == 'admin' || hasModulePermission(member, module, minimum));
     }
 
     function permitted(orgId, module, minimum) {
@@ -194,15 +202,19 @@ service cloud.firestore {
 
       match /clanovi/{clanId} {
         allow read: if permitted(orgId,'clanovi',1);
+        // Običan unos/izmjena člana ne traži dodatnu ovlast za liječnički.
+        // Podaci liječničkog ostaju zaštićeni i kod dodavanja i kod izmjene.
         allow create: if permitted(orgId,'clanovi',2) &&
-          (permitted(orgId,'lijecnicki',2) ||
-            (request.resource.data.get('lijecnicki','') == '' &&
-             request.resource.data.get('lijecnickiDatum','') == ''));
-        allow update: if (permitted(orgId,'clanovi',2) &&
-          (permitted(orgId,'lijecnicki',2) ||
-           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['lijecnicki','lijecnickiDatum']))) ||
-          (permitted(orgId,'clanovi',1) && permitted(orgId,'lijecnicki',2) &&
-           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lijecnicki','lijecnickiDatum','updatedAt']));
+          (((!('lijecnicki' in request.resource.data) || request.resource.data.lijecnicki == '') &&
+            (!('lijecnickiDatum' in request.resource.data) || request.resource.data.lijecnickiDatum == '')) ||
+           permitted(orgId,'lijecnicki',2));
+        allow update: if
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['lijecnicki','lijecnickiDatum']) &&
+          permitted(orgId,'clanovi',2);
+        allow update: if permitted(orgId,'clanovi',2) && permitted(orgId,'lijecnicki',2);
+        allow update: if
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lijecnicki','lijecnickiDatum','updatedAt']) &&
+          permitted(orgId,'clanovi',1) && permitted(orgId,'lijecnicki',2);
         allow delete: if permitted(orgId,'clanovi',3);
       }
 
