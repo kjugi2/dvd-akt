@@ -157,7 +157,7 @@ function MemberEditor({ member, members, onClose, onSave }) {
 
 function MedicalBadge({ value, today }) {
   const status = medicalStatus(value, today);
-  return <span className={`cm-status cm-status-${status.code}`}><i aria-hidden="true" />{status.label}</span>;
+  return <span className={`cm-status cm-status-${status.code}`}><i className={`cm-lamp cm-lamp-${status.code}`} aria-hidden="true" />{status.label}</span>;
 }
 
 function MemberList({ orgId }) {
@@ -168,6 +168,7 @@ function MemberList({ orgId }) {
   const [error, setError] = useState("");
   const [filters, setFilters] = useState(emptyFilters);
   const [page, setPage] = useState(1);
+  const [showDetails,setShowDetails]=useState(false);
   const [editor, setEditor] = useState(null);
   const [showImport,setShowImport]=useState(false);
   const [importNotice,setImportNotice]=useState("");
@@ -253,7 +254,7 @@ function MemberList({ orgId }) {
       {importNotice&&<div className="cm-success" role="status">{importNotice}</div>}
       <section className="cm-panel">
         <div className="cm-panel-header">
-          <h3>Popis članova</h3><span>{loading ? "Učitavanje…" : `${filtered.length} od ${members.length}`}</span>
+          <div className="cm-panel-heading"><h3>Popis članova</h3><span>{loading ? "Učitavanje…" : `${filtered.length} od ${members.length}`}</span></div><button type="button" className="cm-quiet cm-details-toggle" aria-pressed={showDetails} onClick={()=>setShowDetails(v=>!v)}>{showDetails?"Sakrij dodatne podatke":"Prikaži dodatne podatke"}</button>
         </div>
         <div className="cm-filters">
           <label className="cm-search"><span>Pretraži</span><input type="search" value={filters.search} placeholder="Ime, prezime, telefon, specijalnost…" onChange={(event) => setFilter("search", event.target.value)} /></label>
@@ -270,26 +271,29 @@ function MemberList({ orgId }) {
           </div>
           : <>
             <div className="cm-table-wrap" tabIndex={0} role="region" aria-label="Popis članova s vodoravnim pomicanjem">
-              <table className="cm-table">
-                <thead><tr>{["Ime", "Prezime", "Uloga", "Čin", "Telefon", "E-mail", "Datum rođenja", "OIB", "Specijalnosti", "Liječnički", "Akcije"].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+              <table className={"cm-table "+(showDetails?"cm-table-expanded":"cm-table-compact")}>
+                <thead><tr>{["Ime", "Prezime", "Uloga / dužnosti", "Datum rođenja", "OIB", "Valjanost liječničkog", ...(showDetails?["Čin","Telefon","E-mail","Specijalnosti","Ime roditelja"]:[]), "Akcije"].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
                 <tbody>
                   {visible.map((member) => {
                     const specialties = normalizeSpecialties(member.specijalnosti);
                     return <tr key={member.id}>
                       <td data-label="Ime" className="cm-name">{valueOrDash(member.ime)}</td>
                       <td data-label="Prezime" className="cm-name">{valueOrDash(member.prezime)}</td>
-                      <td data-label="Članstvo / dužnosti"><div className="cm-role-stack">{member.uloga ? <span className="cm-role">{member.uloga}</span> : "—"}{normalizeSpecialties(member.duznosti).map(d=><span className="cm-duty" key={d}>{d}</span>)}</div></td>
-                      <td data-label="Čin">{valueOrDash(member.cin)}</td>
-                      <td data-label="Telefon" className="cm-nowrap">{valueOrDash(member.telefon)}</td>
-                      <td data-label="E-mail">{valueOrDash(member.email)}</td>
+                      <td data-label="Članstvo / dužnosti" className="cm-role-cell"><div className="cm-role-stack">{member.uloga ? <span className="cm-role">{member.uloga}</span> : "—"}{normalizeSpecialties(member.duznosti).map(d=><span className="cm-duty" key={d}>{d}</span>)}</div></td>
                       <td data-label="Datum rođenja" className="cm-nowrap">{formatMemberDate(member.datumRodenja)}</td>
                       <td data-label="OIB" className="cm-nowrap">{valueOrDash(member.oib)}</td>
-                      <td data-label="Specijalnosti"><div className="cm-specialties">{specialties.length ? specialties.map((item) => <span className="cm-chip" key={item}>{item}</span>) : "—"}</div></td>
                       <td data-label="Liječnički" className="cm-medical-cell">
-                        {member.lijecnickiDatum&&<small className="cm-exam-date">Obavljen: {formatMemberDate(member.lijecnickiDatum)}</small>}
-                        <span className="cm-date">Vrijedi do: {formatMemberDate(member.lijecnicki)}</span>
                         <MedicalBadge value={member.lijecnicki} today={today} />
+                        <span className="cm-date">{formatMemberDate(member.lijecnicki)}</span>
+                        {showDetails&&member.lijecnickiDatum&&<small className="cm-exam-date">Obavljen: {formatMemberDate(member.lijecnickiDatum)}</small>}
                       </td>
+                      {showDetails&&<>
+                        <td data-label="Čin">{valueOrDash(member.cin)}</td>
+                        <td data-label="Telefon" className="cm-nowrap">{valueOrDash(member.telefon)}</td>
+                        <td data-label="E-mail" className="cm-email">{valueOrDash(member.email)}</td>
+                        <td data-label="Specijalnosti" className="cm-extra-specialties"><div className="cm-specialties">{specialties.length ? specialties.map((item) => <span className="cm-chip" key={item}>{item}</span>) : "—"}</div></td>
+                        <td data-label="Ime roditelja">{valueOrDash(member.imeRoditelja)}</td>
+                      </>}
                       <td data-label="Akcije" className="cm-actions-cell"><div className="cm-actions">
                         <Link className="cm-book-link" to={`/app/${orgId}/knjiga-zaduzenja?clan=${encodeURIComponent(member.id)}`}>Zaduženja</Link>
                         <button className="cm-quiet" onClick={() => setEditor({ member })} disabled={!!deleting}>Uredi</button>
@@ -300,6 +304,7 @@ function MemberList({ orgId }) {
                 </tbody>
               </table>
             </div>
+            <div className="cm-table-legend"><span><i className="cm-lamp cm-lamp-valid"/>Važeći</span><span><i className="cm-lamp cm-lamp-soon"/>Istječe u 30 dana</span><span><i className="cm-lamp cm-lamp-expired"/>Istekao</span><span><i className="cm-lamp cm-lamp-missing"/>Bez datuma</span></div>
             <footer className="cm-pagination">
               <span>Prikaz {(activePage - 1) * PAGE_SIZE + 1}–{Math.min(activePage * PAGE_SIZE, filtered.length)} od {filtered.length} članova</span>
               {pages > 1 && <div><button className="cm-quiet" disabled={activePage <= 1} onClick={() => setPage(activePage - 1)}>Prethodna</button><span>{activePage} / {pages}</span><button className="cm-quiet" disabled={activePage >= pages} onClick={() => setPage(activePage + 1)}>Sljedeća</button></div>}
