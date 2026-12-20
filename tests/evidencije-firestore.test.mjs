@@ -47,11 +47,20 @@ try{
   await assert.rejects(()=>sa.saveControlEquipment(org,{source:"manual",inv:"mp001",naziv:"Pila",kategorija:"Motorne pile"}),/postoji u inventuri/);
   check("Povezivanje kontrolne knjige i zaštita od duplikata");
 
+  // Verify a normal revision increase before testing a concurrent write.
+  const lock=doc(col(a,"skladiste"),"__firetrack_book_revision");
+  const initialRevision=(await getDocFromServer(lock)).data().version;
+  await sb.saveControlEntry(org,book.id,{naziv:"Probni rad",datumYMD:"2026-12-20",clanId:"c1",vrijemeOd:"10:00",vrijemeDo:"10:10"});
+  assert.equal((await getDocFromServer(lock)).data().version,initialRevision+1);
+  check("Revizijski dokument: redovni upis člana povećava reviziju za jedan");
   await Promise.all([
     sa.saveControlEntry(org,book.id,{naziv:"Probni rad",datumYMD:"2026-12-20",clanId:"c1",voziloId:"v1",vrijemeOd:"12:00",vrijemeDo:"12:10"}),
     sb.saveControlEntry(org,book.id,{naziv:"Vježba",datumYMD:"2026-12-20",clanId:"c1",vrijemeOd:"14:00",vrijemeDo:"14:20"}),
   ]);
-  assert.equal((await getDocFromServer(doc(col(a,"kontrolnaKnjiga"),book.id))).data().unosi.length,2);
+  assert.equal((await getDocFromServer(doc(col(a,"kontrolnaKnjiga"),book.id))).data().unosi.length,3);
+  assert.equal((await getDocFromServer(lock)).data().version,initialRevision+3);
+  await assert.rejects(()=>setDoc(lock,{bookGuard:true,version:initialRevision+3,updatedAt:serverTimestamp()}),e=>e.code==="permission-denied");
+  check("Pravila i dalje odbijaju prepisivanje iste revizije");
   await assert.rejects(()=>sa.removeControlEquipment(org,book.id),/povijest/);
   check("Istodobni zapisi rada se ne prepisuju");
 

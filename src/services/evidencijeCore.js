@@ -1,4 +1,4 @@
-import { collection,doc,getDocFromServer,getDocsFromServer,runTransaction,serverTimestamp } from "firebase/firestore";
+import { collection,doc,getDocFromServer,getDocsFromServer,runTransaction,serverTimestamp,increment } from "firebase/firestore";
 import {
   BOOK_LOCK_ID,stockRows,equipmentSnapshot,sameAsset,controlEntry,
   equipmentCatalog,prepareManualStock,prepareLoans,allReservations,activeLoan,loanQuantity,roundQty,matchByNumber,
@@ -47,9 +47,24 @@ async function mutate(org,names,prepare){
           else if(action.create)tx.set(document,{...action.data,...createAudit()});
           else tx.update(document,{...action.data,...audit(),...(action.name==="inventar"?{updatedBy:action.uid}:{})});
         }
-        tx.set(lock,{bookGuard:true,version:rev+1,updatedAt:serverTimestamp()});
+        // A server-side increment is assessed against the actual revision even if
+        // another client's commit wins the race before rules evaluate this one.
+        // The transaction's read preconditions still prevent stale plan writes.
+        if(current.exists())tx.update(lock,{bookGuard:true,version:increment(1),updatedAt:serverTimestamp()});
+        else tx.set(lock,{bookGuard:true,version:1,updatedAt:serverTimestamp()});
       });
-    }catch(error){if(error.message!==CONFLICT||attempt===4)throw error.message===CONFLICT?Error("Podaci su se promijenili. Pokušaj ponovno."):error;}
+    }catch(error){
+      let changed=error?.message===CONFLICT;
+      // The emulator can reject a stale revision with permission-denied before
+      // returning a transaction conflict. Retry only after a new server read
+      // actually proves that another commit changed the lock. A genuine denied
+      // operation (or a denied lock read) must still fail.
+      if(!changed&&error?.code==="permission-denied"){
+        try{changed=version(await getDocFromServer(lock))!==rev;}catch{throw error;}
+      }
+      if(!changed)throw error;
+      if(attempt===4)throw Error("Podaci su se promijenili. Pokušaj ponovno.");
+    }
   }
 }
 const check=(name,row,fields)=>({name,id:row.id,row,fields});
