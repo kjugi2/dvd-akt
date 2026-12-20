@@ -40,7 +40,7 @@ export function categoryOptions(events, categories) {
   return [...options].map(([value,label]) => ({value,label})).sort((a,b) => a.label.localeCompare(b.label,"hr"));
 }
 
-export function filterEvents(events, {query="", year="", month="", category="", sort="newest"}, lookups = {}) {
+export function filterEvents(events, {query="", year="", month="", category="", sort="newest", vehicleId=""}, lookups = {}) {
   const term = foldText(query);
   const names = lookups.members || new Map();
   const cars = lookups.vehicles || new Map();
@@ -51,6 +51,7 @@ export function filterEvents(events, {query="", year="", month="", category="", 
     if (year && (!date || String(date.getFullYear()) !== year)) return false;
     if (month && (!date || String(date.getMonth()+1) !== month)) return false;
     if (category && categoryKey(event) !== category) return false;
+    if (vehicleId && !(Array.isArray(event.vozila) && event.vozila.includes(vehicleId))) return false;
     if (!term) return true;
     const search = [
       event.naziv, event.lokacija, event.aktivnostNaziv, event.tip, categoryName(event,cats),

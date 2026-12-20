@@ -1,6 +1,6 @@
 // src/pages/Dogadaji.jsx
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import DatePicker from "react-datepicker";
 import { format, parseISO, isValid, differenceInMinutes } from "date-fns";
 import hr from "date-fns/locale/hr";
@@ -21,6 +21,8 @@ import {
 
 export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   const { orgId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const vehicleFilter = searchParams.get("vozilo") || "";
 
   // UI
   const [showForm, setShowForm] = useState(false);
@@ -298,7 +300,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     equipment: new Map(opremaList.map(o => [o.id,o.naziv])),
     categories: katList,
   }), [clanovi,vozila,opremaList,katList]);
-  const filtered = useMemo(() => filterEvents(allEvents, filters, filterLookups),[allEvents,filters,filterLookups]);
+  const filtered = useMemo(() => filterEvents(allEvents, {...filters,vehicleId:vehicleFilter}, filterLookups),[allEvents,filters,filterLookups,vehicleFilter]);
   const summary = useMemo(() => eventSummary(filtered),[filtered]);
   const years = useMemo(() => [...new Set(allEvents.map(e => eventDate(e.pocetak)?.getFullYear()).filter(Boolean))]
     .sort((a,b) => b-a),[allEvents]);
@@ -306,13 +308,20 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   const totalPages = Math.max(1,Math.ceil(filtered.length/pageSize));
   const currentPage = Math.min(page,totalPages);
   const visible = filtered.slice((currentPage-1)*pageSize,currentPage*pageSize);
-  const hasFilters = !!(filters.query || filters.year || filters.month || filters.category);
+  const hasFilters = !!(filters.query || filters.year || filters.month || filters.category || vehicleFilter);
+  const setVehicleFilter = value => {
+    const next = new URLSearchParams(searchParams);
+    if(value)next.set("vozilo",value);else next.delete("vozilo");
+    setSearchParams(next,{replace:true});
+    setPage(1); setExpandedId(null);
+  };
   const updateFilter = (key,value) => {
     setFilters(prev => ({...prev,[key]:value}));
     setPage(1); setExpandedId(null);
   };
   const clearFilters = () => {
     setFilters({query:"",year:"",month:"",category:"",sort:"newest"});
+    if(vehicleFilter)setVehicleFilter("");
     setPage(1); setExpandedId(null);
   };
   const newEvent = () => { resetForm(); setShowForm(true); };
@@ -451,6 +460,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
           <label><span>Godina</span><select value={filters.year} onChange={e => updateFilter("year",e.target.value)}><option value="">Sve godine</option>{years.map(y => <option key={y} value={String(y)}>{y}.</option>)}</select></label>
           <label><span>Mjesec</span><select value={filters.month} onChange={e => updateFilter("month",e.target.value)}><option value="">Svi mjeseci</option>{Array.from({length:12},(_,i) => <option key={i} value={String(i+1)}>{new Intl.DateTimeFormat("hr-HR",{month:"long"}).format(new Date(2026,i,1))}</option>)}</select></label>
           <label><span>Kategorija</span><select value={filters.category} onChange={e => updateFilter("category",e.target.value)}><option value="">Sve kategorije</option>{categories.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}</select></label>
+          <label><span>Vozilo</span><select value={vehicleFilter} onChange={e=>setVehicleFilter(e.target.value)}><option value="">Sva vozila</option>{vehicleFilter && !(vozila || []).some(v=>v.id===vehicleFilter)&&<option value={vehicleFilter}>Vozilo iz poveznice</option>}{(vozila || []).map(v=><option key={v.id} value={v.id}>{[v.model,v.registracija].filter(Boolean).join(" · ") || v.tip || "Vozilo"}</option>)}</select></label>
           <label><span>Sortiranje</span><select value={filters.sort} onChange={e => updateFilter("sort",e.target.value)}><option value="newest">Najnoviji prvo</option><option value="oldest">Najstariji prvo</option><option value="name">Naziv A–Ž</option></select></label>
           {hasFilters && <button className="ev-quiet ev-reset" type="button" onClick={clearFilters}>Očisti filtre</button>}
         </div>

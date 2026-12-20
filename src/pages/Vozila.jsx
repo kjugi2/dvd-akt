@@ -1,417 +1,234 @@
-// src/pages/Vozila.jsx
-import { useState, useMemo, useEffect } from "react";
-import { useParams } from "react-router-dom";
-import DatePicker, { registerLocale } from "react-datepicker";
-import hr from "date-fns/locale/hr";
-registerLocale("hr", hr);
+import { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import { Link, useParams } from "react-router-dom";
+import { collection, getDocsFromServer, query, where, limit } from "firebase/firestore";
+import { db } from "../lib/firebase";
+import { VozilaAPI, DogadajiAPI } from "../services/db";
+import { observeAssets } from "../services/inventar";
+import { DEFAULT_WARNING_DAYS, formatCalendarDate } from "./calendarDates";
+import {
+  VEHICLE_TYPES, VEHICLE_STATUSES, vehicleForm, vehiclePayload, vehicleRequiredOk, vehicleLabel,
+  vehicleStatusTone, vehicleDeadlines, vehicleSummary, filterVehicles, vehicleReferences, vehicleRoute,
+} from "./vozilaUtils";
+import "./Vozila.css";
 
-import { VozilaAPI } from "../services/db";
+const emptyFilters = { search:"", type:"", status:"", health:"", deadline:"" };
+const emptyRefs = { events:0, assets:0, activeAssets:0 };
+const uniqueOptions = (defaults, rows, key) => [...new Set([...defaults, ...rows.map(v => v[key]).filter(Boolean)])];
+const display = (value) => value === "" || value == null ? "—" : value;
 
-/* ===== Helperi: datum <-> "YYYY-MM-DD" ===== */
-function toYMD(date) {
-  if (!date) return "";
-  const d = date instanceof Date ? date : new Date(date);
-  if (isNaN(d.getTime())) return "";
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+function Badge({ tone, children }) {
+  return <span className={`vc-badge vc-${tone}`}><i aria-hidden="true"/>{children}</span>;
 }
-function fromYMD(ymd) {
-  if (!ymd) return null;
-  const [y, m, d] = (ymd || "").split("-").map(Number);
-  if (!y || !m || !d) return null;
-  return new Date(y, m - 1, d);
-}
-
-export default function Vozila() {
-  const { orgId } = useParams();
-
-  const [vozila, setVozila] = useState([]);
-  const [lastError, setLastError] = useState("");
-
-  const [showForm, setShowForm] = useState(false);
-
-  // polja forme
-  const [tip, setTip] = useState("");
-  const [model, setModel] = useState("");
-  const [registracija, setRegistracija] = useState("");
-  const [tehnickiDate, setTehnickiDate] = useState(null);
-  const [servisDate, setServisDate] = useState(null);
-  const [status, setStatus] = useState("");
-
-  const [editId, setEditId] = useState(null);
-  const [saving, setSaving] = useState(false);
-
-  // custom confirm modal za brisanje
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [confirmId, setConfirmId] = useState(null);
-
-  const resetForm = () => {
-    setTip("");
-    setModel("");
-    setRegistracija("");
-    setTehnickiDate(null);
-    setServisDate(null);
-    setStatus("");
-    setEditId(null);
-    setSaving(false);
-    setLastError("");
+function Field({ label, form, setForm, name, children, required = false, ...props }) {
+  const fieldProps = {
+    name, required, value:form[name], onChange:event => setForm(prev => ({ ...prev, [name]:event.target.value })), ...props,
   };
+  return <label className="vc-field"><span>{label}{required && <b> *</b>}</span>
+    {children ? <select {...fieldProps}>{children}</select> : name === "napomena" ? <textarea {...fieldProps} rows={3}/> : <input {...fieldProps}/>}
+  </label>;
+}
 
-  /* === UČITAVANJE IZ BAZE (REALTIME) — PO DVD-u === */
+function VehicleEditor({ vehicle, vehicles, close, save }) {
+  const [form,setForm] = useState(() => vehicleForm(vehicle || {}));
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState("");
+  const busyRef = useRef(false);
+  const dialog = useRef(null);
   useEffect(() => {
-    if (!orgId) return;
-
-    let unsub;
-    (async () => {
-      try {
-        unsub = await VozilaAPI.subscribe(orgId, setVozila);
-      } catch (err) {
-        console.error("Greška pri subscribe-u na vozila:", err);
-        setLastError(err?.message || String(err));
-      }
-    })();
-
-    // ESC zatvaranje forma/confirm
-    const onEsc = (e) => {
-      if (e.key === "Escape") {
-        if (confirmOpen) {
-          setConfirmOpen(false);
-          setConfirmId(null);
-        } else if (showForm) {
-          resetForm();
-          setShowForm(false);
-        }
+    const previous = document.activeElement;
+    dialog.current?.querySelector("[name=tip]")?.focus();
+    const onKey = (event) => {
+      if (event.key === "Escape" && !busyRef.current) close();
+      if (event.key === "Tab") {
+        const elements = [...(dialog.current?.querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)") || [])];
+        const first=elements[0],last=elements[elements.length-1];
+        if(event.shiftKey && document.activeElement===first){event.preventDefault();last?.focus();}
+        else if(!event.shiftKey && document.activeElement===last){event.preventDefault();first?.focus();}
       }
     };
+    document.addEventListener("keydown",onKey);
+    return () => { document.removeEventListener("keydown",onKey); if(previous?.isConnected) previous.focus(); };
+  },[close]);
 
-    window.addEventListener("keydown", onEsc);
-    return () => {
-      unsub && unsub();
-      window.removeEventListener("keydown", onEsc);
-    };
-    // NOTE: showForm/confirmOpen NE stavljamo u deps da ne resubscribe-a stalno
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orgId]);
-
-  // Dodavanje u Firestore
-  const dodajVozilo = async () => {
-    if (!tip || !model.trim() || !registracija.trim() || !status) {
-      alert("Tip, model, registracija i status su obavezni.");
-      return;
-    }
-    setSaving(true);
-    setLastError("");
+  async function submit(event) {
+    event.preventDefault();
+    if (busyRef.current) return;
+    setError("");
+    busyRef.current = true;
+    setBusy(true);
     try {
-      const payload = {
-        tip,
-        model: model.trim(),
-        registracija: registracija.trim().toUpperCase(),
-        tehnicki: toYMD(tehnickiDate) || "",
-        servis: toYMD(servisDate) || "",
-        status,
-      };
-      await VozilaAPI.create(orgId, payload);
-      resetForm();
-      setShowForm(false);
-    } catch (err) {
-      console.error("Greška pri dodavanju vozila:", err);
-      setLastError(err?.message || String(err));
-      setSaving(false);
+      const payload = vehiclePayload(form,vehicle || {});
+      await save(payload);
+    } catch (e) {
+      setError(e?.message === "Unesi tip, model, registraciju i status." ? e.message : "Spremanje nije uspjelo. Provjeri vezu i pokušaj ponovno.");
+      setBusy(false); busyRef.current=false;
     }
-  };
-
-  // Spremanje izmjena u Firestore
-  const spremiVozilo = async () => {
-    if (!editId || !tip || !model.trim() || !registracija.trim() || !status) {
-      alert("Tip, model, registracija i status su obavezni.");
-      return;
-    }
-    setSaving(true);
-    setLastError("");
-    try {
-      const payload = {
-        tip,
-        model: model.trim(),
-        registracija: registracija.trim().toUpperCase(),
-        tehnicki: toYMD(tehnickiDate) || "",
-        servis: toYMD(servisDate) || "",
-        status,
-      };
-      await VozilaAPI.update(orgId, editId, payload);
-      resetForm();
-      setShowForm(false);
-    } catch (err) {
-      console.error("Greška pri spremanju vozila:", err);
-      setLastError(err?.message || String(err));
-      setSaving(false);
-    }
-  };
-
-  // Uređivanje
-  const uredi = (id) => {
-    const v = vozila.find((x) => x.id === id);
-    if (!v) return;
-    setEditId(id);
-    setTip(v.tip || "");
-    setModel(v.model || "");
-    setRegistracija(v.registracija || "");
-    setTehnickiDate(fromYMD(v.tehnicki || ""));
-    setServisDate(fromYMD(v.servis || ""));
-    setStatus(v.status || "");
-    setShowForm(true);
-  };
-
-  // Klik na "Obriši" -> otvori custom confirm
-  const potvrdiBrisanje = (id) => {
-    setConfirmId(id);
-    setConfirmOpen(true);
-  };
-
-  // Brisanje (iz confirm modala)
-  const obrisiPotvrdjeno = async () => {
-    const id = confirmId;
-    setConfirmOpen(false);
-    setConfirmId(null);
-    if (!id) return;
-    try {
-      await VozilaAPI.remove(orgId, id);
-    } catch (err) {
-      console.error("Greška pri brisanju vozila:", err);
-      setLastError(err?.message || String(err));
-    }
-  };
-
-  const filtered = useMemo(() => vozila, [vozila]);
-
-  const voziloZaPotvrdu = useMemo(() => {
-    if (!confirmId) return null;
-    return filtered.find((v) => v.id === confirmId) || null;
-  }, [confirmId, filtered]);
-
-  return (
-    <div className="main-content">
-      <h2>Vozila</h2>
-
-      {lastError && (
-        <div
-          style={{
-            background: "#ffe6e6",
-            border: "1px solid #ffb3b3",
-            color: "#900",
-            padding: "8px 12px",
-            borderRadius: 6,
-            marginBottom: 12,
-          }}
-        >
-          <b>Greška:</b> {lastError}
-        </div>
-      )}
-
-      {filtered.length === 0 && (
-        <div className="info">
-          Nema vozila u bazi. Klikni <b>Dodaj vozilo</b> za unos prvog.
-        </div>
-      )}
-
-      <button onClick={() => setShowForm(true)}>Dodaj vozilo</button>
-
-      <div className="table-wrap" style={{ marginTop: 12 }}>
-        <table>
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Tip</th>
-              <th>Model</th>
-              <th>Registracija</th>
-              <th>Tehnički</th>
-              <th>Servis</th>
-              <th>Status</th>
-              <th>Akcije</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((v, i) => (
-              <tr key={v.id || i}>
-                <td>{i + 1}</td>
-                <td>{v.tip || "—"}</td>
-                <td>{v.model || "—"}</td>
-                <td>{v.registracija || "—"}</td>
-                <td>{v.tehnicki || "—"}</td>
-                <td>{v.servis || "—"}</td>
-                <td>{v.status || "—"}</td>
-                <td>
-                  <div className="actions">
-                    <button className="btn-secondary" onClick={() => uredi(v.id)}>
-                      Uredi
-                    </button>
-                    <button className="btn-danger" onClick={() => potvrdiBrisanje(v.id)}>
-                      Obriši
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-            {filtered.length === 0 && (
-              <tr>
-                <td colSpan={8}>Nema unosa.</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+  }
+  const common={form,setForm,disabled:busy};
+  const types=uniqueOptions(VEHICLE_TYPES,vehicles,"tip");
+  const statuses=uniqueOptions(VEHICLE_STATUSES,vehicles,"status");
+  return <div className="vc-overlay" onMouseDown={e=>{if(e.target===e.currentTarget&&!busyRef.current)close();}}>
+    <form className="vc-modal" role="dialog" aria-modal="true" aria-labelledby="vc-modal-title" ref={dialog} onSubmit={submit}>
+      <header className="vc-modal-header"><div><h3 id="vc-modal-title">{vehicle?"Uredi vozilo":"Dodaj vozilo"}</h3><p>Polja sa zvjezdicom su obavezna.</p></div><button className="vc-quiet vc-close" type="button" aria-label="Zatvori" disabled={busy} onClick={close}>×</button></header>
+      <div className="vc-modal-body">
+        <section className="vc-form-section">
+          <h4>Podaci o vozilu</h4>
+          <div className="vc-field-grid">
+            <Field {...common} label="Tip vozila" name="tip" required><option value="">Odaberi tip</option>{types.map(t=><option key={t}>{t}</option>)}</Field>
+            <Field {...common} label="Model / marka" name="model" required placeholder="Npr. MAN TGM"/>
+            <Field {...common} label="Registracija" name="registracija" required placeholder="Registracijska oznaka"/>
+            <Field {...common} label="Status" name="status" required><option value="">Odaberi status</option>{statuses.map(s=><option key={s}>{s}</option>)}</Field>
+            <Field {...common} label="Interna oznaka / naziv" name="oznaka" placeholder="Npr. Navalno 1"/>
+            <Field {...common} label="Godina proizvodnje" name="godina" inputMode="numeric" placeholder="Godina"/>
+            <Field {...common} label="Kilometraža (km)" name="kilometraza" inputMode="numeric" placeholder="Stanje kilometarsata"/>
+          </div>
+        </section>
+        <section className="vc-form-section"><h4>Registracija i održavanje</h4>
+          <div className="vc-field-grid">
+            <Field {...common} label="Datum tehničkog pregleda" name="tehnicki" type="date"/>
+            <Field {...common} label="Registracija vrijedi do" name="registracijaVrijediDo" type="date"/>
+            <Field {...common} label="Datum servisa" name="servis" type="date"/>
+            <Field {...common} label="Sljedeći servis" name="sljedeciServis" type="date"/>
+          </div>
+          <p>Rokove upiši prema stvarnim dokumentima i planu održavanja. Aplikacija upozorava {DEFAULT_WARNING_DAYS} dana prije isteka.</p>
+        </section>
+        <section className="vc-form-section"><h4>Napomene</h4><Field {...common} label="Napomena" name="napomena" placeholder="Dodatni podaci o vozilu i održavanju"/></section>
+        {error&&<div className="vc-error" role="alert">{error}</div>}
       </div>
+      <footer className="vc-modal-footer">
+        <button type="button" className="vc-quiet" onClick={close} disabled={busy}>Odustani</button>
+        <button type="submit" className="vc-primary" disabled={busy||!vehicleRequiredOk(form)}>{busy?"Spremanje…":vehicle?"Spremi izmjene":"Dodaj vozilo"}</button>
+      </footer>
+    </form>
+  </div>;
+}
 
-      {showForm && (
-        <div
-          className="modal-overlay"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => {
-            resetForm();
-            setShowForm(false);
-          }}
-        >
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3>{editId ? "Uredi vozilo" : "Dodaj vozilo"}</h3>
+function Deadline({ deadline }) {
+  return <div className="vc-deadline"><span>{deadline.title}</span><strong>{formatCalendarDate(deadline.date)}</strong><Badge tone={deadline.code}>{deadline.code === "missing" ? deadline.label : deadline.code === "valid" ? "Važeći rok" : deadline.days === 0 ? "Rok danas" : deadline.code === "expired" ? "Rok prošao" : deadline.days === 1 ? "Rok sutra" : `Za ${deadline.days} dana`}</Badge></div>;
+}
 
-            <div className="modal-body">
-              <div className="form-col">
-                <label>Tipizacija vozila</label>
-                <select value={tip} onChange={(e) => setTip(e.target.value)}>
-                  <option value="">Odaberi tip…</option>
-                  <option value="Navalno vozilo">Navalno vozilo</option>
-                  <option value="Kombi">Kombi</option>
-                  <option value="Ostalo">Ostalo</option>
-                </select>
-              </div>
-
-              <div className="form-col">
-                <label>Model</label>
-                <input type="text" value={model} onChange={(e) => setModel(e.target.value)} />
-              </div>
-
-              <div className="form-col">
-                <label>Registracija</label>
-                <input
-                  type="text"
-                  value={registracija}
-                  onChange={(e) => setRegistracija(e.target.value)}
-                />
-              </div>
-
-              <div className="form-col">
-                <label>Tehnički</label>
-                <DatePicker
-                  selected={tehnickiDate}
-                  onChange={(d) => setTehnickiDate(d)}
-                  dateFormat="dd.MM.yyyy"
-                  placeholderText="Odaberi datum"
-                  locale="hr"
-                  showMonthDropdown
-                  showYearDropdown
-                  dropdownMode="select"
-                  isClearable
-                  withPortal
-                  portalId="root"
-                  popperClassName="react-datepicker-popper"
-                />
-              </div>
-
-              <div className="form-col">
-                <label>Servis</label>
-                <DatePicker
-                  selected={servisDate}
-                  onChange={(d) => setServisDate(d)}
-                  dateFormat="dd.MM.yyyy"
-                  placeholderText="Odaberi datum"
-                  locale="hr"
-                  showMonthDropdown
-                  showYearDropdown
-                  dropdownMode="select"
-                  isClearable
-                  withPortal
-                  portalId="root"
-                  popperClassName="react-datepicker-popper"
-                />
-              </div>
-
-              <div className="form-col">
-                <label>Status</label>
-                <select value={status} onChange={(e) => setStatus(e.target.value)}>
-                  <option value="">Odaberi status…</option>
-                  <option value="Operativno">Operativno</option>
-                  <option value="U servisu">U servisu</option>
-                  <option value="Neispravno">Neispravno</option>
-                </select>
-              </div>
-
-              <div className="form-row">
-                {editId ? (
-                  <button disabled={saving} onClick={spremiVozilo}>
-                    {saving ? "Spremam..." : "Spremi izmjene"}
-                  </button>
-                ) : (
-                  <button disabled={saving} onClick={dodajVozilo}>
-                    {saving ? "Spremam..." : "Spremi"}
-                  </button>
-                )}
-
-                <button
-                  className="btn-secondary"
-                  onClick={() => {
-                    resetForm();
-                    setShowForm(false);
-                  }}
-                >
-                  Odustani
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {confirmOpen && (
-        <div
-          className="modal-overlay"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => {
-            setConfirmOpen(false);
-            setConfirmId(null);
-          }}
-        >
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3>Potvrda brisanja</h3>
-            <div className="modal-body">
-              <p style={{ marginBottom: 16 }}>
-                Sigurno obrisati vozilo{" "}
-                <b>
-                  {voziloZaPotvrdu
-                    ? `${voziloZaPotvrdu.model || "bez modela"} (${
-                        voziloZaPotvrdu.registracija || "bez registracije"
-                      })`
-                    : "?"}
-                </b>
-                ?
-              </p>
-              <div className="form-row">
-                <button className="btn-danger" onClick={obrisiPotvrdjeno}>
-                  Da, obriši
-                </button>
-                <button
-                  className="btn-secondary"
-                  onClick={() => {
-                    setConfirmOpen(false);
-                    setConfirmId(null);
-                  }}
-                >
-                  Odustani
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+function VehicleCard({ vehicle, orgId, refs, eventsReady, assetsReady, onEdit, onDelete, deleting, today }) {
+  const deadlines = vehicleDeadlines(vehicle,today);
+  const linked = refs.events > 0 || refs.assets > 0;
+  return <article className="vc-card">
+    <header className="vc-card-header">
+      <div className="vc-vehicle-title"><span>{display(vehicle.tip)}</span><h3>{vehicle.oznaka || vehicle.model || "Vozilo"}</h3>{vehicle.oznaka&&<p>{vehicle.model}</p>}<span className="vc-plate">{display(vehicle.registracija)}</span></div>
+      <Badge tone={vehicleStatusTone(vehicle.status)}>{vehicle.status || "Bez statusa"}</Badge>
+    </header>
+    <div className="vc-information">
+      <div><span>Godina</span><strong>{display(vehicle.godina)}</strong></div>
+      <div><span>Kilometraža</span><strong>{vehicle.kilometraza !== "" && vehicle.kilometraza != null ? vehicle.kilometraza+" km" : "—"}</strong></div>
+      <div><span>Tehnički pregled</span><strong>{formatCalendarDate(vehicle.tehnicki)}</strong></div>
+      <div><span>Datum servisa</span><strong>{formatCalendarDate(vehicle.servis)}</strong></div>
     </div>
-  );
+    <div className="vc-deadlines">{deadlines.map(d=><Deadline key={d.key} deadline={d}/>)}</div>
+    <div className="vc-links">
+      <Link to={vehicleRoute(orgId,"inventura",vehicle.id)}><span>Oprema u vozilu</span><strong>{assetsReady?refs.assets:"—"}<span> stavki ›</span></strong></Link>
+      <Link to={vehicleRoute(orgId,"dogadaji",vehicle.id)}><span>Događaji s vozilom</span><strong>{eventsReady?refs.events:"—"}<span> zapisa ›</span></strong></Link>
+    </div>
+    {vehicle.napomena&&<p className="vc-note">{vehicle.napomena}</p>}
+    <footer className="vc-card-footer">
+      {linked&&<span className="vc-linked-hint">Povezano s evidencijom</span>}
+      <button className="vc-quiet" type="button" disabled={!!deleting} onClick={()=>onEdit(vehicle)}>Uredi</button>
+      <button className="vc-danger" type="button" disabled={!!deleting||linked||!assetsReady||!eventsReady}
+        title={linked?"Vozilo je povezano s opremom ili događajima. Umjesto brisanja odaberi Izvan uporabe.":undefined} onClick={()=>onDelete(vehicle)}>{deleting===vehicle.id?"Brisanje…":"Obriši"}</button>
+    </footer>
+  </article>;
+}
+
+function VehicleWorkspace({ orgId }) {
+  const [vehicles,setVehicles]=useState([]);
+  const [events,setEvents]=useState([]);
+  const [assets,setAssets]=useState([]);
+  const [loaded,setLoaded]=useState(false);
+  const [eventsReady,setEventsReady]=useState(false);
+  const [assetsReady,setAssetsReady]=useState(false);
+  const [error,setError]=useState("");
+  const [linkError,setLinkError]=useState("");
+  const [filters,setFilters]=useState(emptyFilters);
+  const [editor,setEditor]=useState(null);
+  const [deleting,setDeleting]=useState("");
+  const deleteRef=useRef(false);
+  const close=useCallback(()=>setEditor(null),[]);
+
+  useEffect(()=>{
+    if(!orgId)return;
+    let active=true;
+    const stops=[];
+    const watch=async(api,onRows,onError)=>{
+      try {
+        const initial=await api.listOnce(orgId);
+        if(!active)return;
+        onRows(initial);
+        const stop=await api.subscribe(orgId,rows=>{if(active)onRows(rows);});
+        if(active)stops.push(stop);else stop?.();
+      } catch {
+        if(active)onError();
+      }
+    };
+    watch(VozilaAPI,rows=>{setVehicles(rows);setLoaded(true);},()=>{setLoaded(true);setError("Učitavanje vozila nije uspjelo. Osvježi stranicu.");});
+    watch(DogadajiAPI,rows=>{setEvents(rows);setEventsReady(true);},()=>{setEventsReady(false);setLinkError("Nije moguće učitati povezane događaje.");});
+    const stopAssets=observeAssets(db,orgId,rows=>{if(active){setAssets(rows);setAssetsReady(true);}},()=>{if(active){setAssetsReady(false);setLinkError("Nije moguće učitati svu povezanu opremu.");}});
+    return()=>{active=false;stops.forEach(stop=>stop?.());stopAssets();};
+  },[orgId]);
+
+  const today=new Date();
+  const references=useMemo(()=>vehicleReferences(events,assets),[events,assets]);
+  const summary=vehicleSummary(vehicles,today);
+  const filtered=filterVehicles(vehicles,filters,today);
+  const statuses=uniqueOptions(VEHICLE_STATUSES,vehicles,"status");
+  const types=uniqueOptions([],vehicles,"tip").sort((a,b)=>a.localeCompare(b,"hr"));
+  const filter=(key,value)=>setFilters(prev=>({...prev,[key]:value}));
+  const clear=()=>setFilters(emptyFilters);
+
+  const save=async(payload)=>{
+    if(editor?.vehicle?.id)await VozilaAPI.update(orgId,editor.vehicle.id,payload);
+    else await VozilaAPI.create(orgId,payload);
+    close();
+  };
+  async function remove(vehicle) {
+    if(deleteRef.current || !eventsReady || !assetsReady || references.get(vehicle.id)?.events || references.get(vehicle.id)?.assets)return;
+    if(!window.confirm(`Trajno obrisati vozilo ${vehicleLabel(vehicle)}? Ako je vozilo izašlo iz uporabe, preporučuje se promjena statusa radi očuvanja evidencije.`))return;
+    deleteRef.current=true;setDeleting(vehicle.id);setError("");
+    try {
+      // Provjeri svježe veze neposredno prije brisanja; ne briši dokumente opreme ili događaja.
+      const [eventSnap,assetSnap]=await Promise.all([
+        getDocsFromServer(query(collection(db,"orgs",orgId,"dogadaji"),where("vozila","array-contains",vehicle.id),limit(1))),
+        getDocsFromServer(query(collection(db,"orgs",orgId,"inventar"),where("voziloId","==",vehicle.id),limit(1))),
+      ]);
+      if(!eventSnap.empty||!assetSnap.empty){setError("Vozilo je povezano s drugim zapisima. Promijeni status u Izvan uporabe.");return;}
+      await VozilaAPI.remove(orgId,vehicle.id);
+    }catch{setError("Brisanje nije uspjelo ili veze nisu dostupne. Pokušaj ponovno.");}
+    finally{deleteRef.current=false;setDeleting("");}
+  }
+
+  const statCards=[
+    {label:"Ukupno vozila",value:summary.total,tone:"neutral",hint:"Vozila u evidenciji",filter:{}},
+    {label:"Operativno",value:summary.operational,tone:"valid",hint:"Prema upisanom statusu",filter:{status:"Operativno"}},
+    {label:"Nije operativno",value:summary.unavailable,tone:"expired",hint:"Ostali statusi vozila",filter:{health:"unavailable"}},
+    {label:"Rokovi za provjeru",value:summary.due,tone:"soon",hint:`Istekli ili unutar ${DEFAULT_WARNING_DAYS} dana`,filter:{deadline:"attention"}},
+  ];
+  return <div className="ft-vehicles">
+    <header className="vc-page-header"><div><h2>Vozila</h2><p>Vozni park, registracije, održavanje i povezana oprema.</p></div><button className="vc-primary" disabled={!loaded||!orgId} onClick={()=>setEditor({vehicle:null})}>+ Dodaj vozilo</button></header>
+    <div className="vc-stats">{statCards.map(stat=><button type="button" key={stat.label} className={`vc-stat vc-stat-${stat.tone}`} onClick={()=>setFilters({...emptyFilters,...stat.filter})}><span><i aria-hidden="true"/>{stat.label}</span><strong>{loaded?stat.value:"—"}</strong><small>{stat.hint}</small></button>)}</div>
+    {error&&<div className="vc-error" role="alert">{error}</div>}
+    {linkError&&<div className="vc-error" role="alert">{linkError} Broj povezanih zapisa nije potpun.</div>}
+    <section className="vc-panel">
+      <header className="vc-panel-header"><h3>Vozni park</h3><span>{loaded?`${filtered.length} od ${vehicles.length} vozila`:"Učitavanje…"}</span></header>
+      <div className="vc-filters">
+        <label className="vc-search"><span>Pretraži</span><input type="search" value={filters.search} onChange={e=>filter("search",e.target.value)} placeholder="Model, registracija, oznaka…"/></label>
+        <label><span>Tip vozila</span><select value={filters.type} onChange={e=>filter("type",e.target.value)}><option value="">Svi tipovi</option>{types.map(type=><option key={type}>{type}</option>)}</select></label>
+        <label><span>Status</span><select value={filters.health==="unavailable"?"@unavailable":filters.status} onChange={e=>setFilters(prev=>({...prev,status:e.target.value==="@unavailable"?"":e.target.value,health:e.target.value==="@unavailable"?"unavailable":""}))}><option value="">Svi statusi</option><option value="@unavailable">Nije operativno</option>{statuses.map(status=><option key={status}>{status}</option>)}</select></label>
+        <label><span>Rokovi</span><select value={filters.deadline} onChange={e=>filter("deadline",e.target.value)}><option value="">Svi rokovi</option><option value="attention">Za provjeru</option><option value="soon">Istječe uskoro</option><option value="expired">Rok prošao</option><option value="missing">Nije upisan</option><option value="valid">Važeći rok</option></select></label>
+        {Object.values(filters).some(Boolean)&&<button className="vc-quiet" onClick={clear}>Očisti filtre</button>}
+      </div>
+      {!loaded?<div className="vc-empty">Učitavanje vozila…</div>:!filtered.length?<div className="vc-empty"><strong>{vehicles.length?"Nema rezultata":"Još nema vozila"}</strong><p>{vehicles.length?"Promijeni kriterije ili očisti filtre.":"Dodaj prvo vozilo u evidenciju društva."}</p><button className="vc-quiet" onClick={vehicles.length?clear:()=>setEditor({vehicle:null})}>{vehicles.length?"Očisti filtre":"Dodaj vozilo"}</button></div>:<div className="vc-grid">{filtered.map(vehicle=><VehicleCard key={vehicle.id} vehicle={vehicle} orgId={orgId} refs={references.get(vehicle.id)||emptyRefs} eventsReady={eventsReady} assetsReady={assetsReady} onEdit={vehicle=>setEditor({vehicle})} onDelete={remove} deleting={deleting} today={today}/>)}</div>}
+    </section>
+    {editor&&<VehicleEditor vehicle={editor.vehicle} vehicles={vehicles} close={close} save={save}/>}
+  </div>;
+}
+
+export default function Vozila(){
+  const {orgId}=useParams();
+  return <VehicleWorkspace key={orgId} orgId={orgId}/>;
 }

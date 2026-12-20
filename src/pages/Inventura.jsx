@@ -1,5 +1,6 @@
 // FireTrack – inventar društva u Firestoreu
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import useActiveOrg from "../hooks/useActiveOrg";
@@ -119,7 +120,24 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
   const ready = itemsReady && countersReady && !loadError;
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
-  const [location, setLocation] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedVehicleId = searchParams.get("vozilo") || "";
+  const [localLocation, setLocalLocation] = useState("");
+  const location = linkedVehicleId ? "vehicle:" + linkedVehicleId : localLocation;
+  function setLocation(value) {
+    const next = new URLSearchParams(searchParams);
+    if (value.startsWith("vehicle:")) {
+      next.set("vozilo", value.slice(8));
+      setLocalLocation("");
+      setSearchParams(next, {replace:true});
+    } else {
+      setLocalLocation(value);
+      if (linkedVehicleId) {
+        next.delete("vozilo");
+        setSearchParams(next, {replace:true});
+      }
+    }
+  }
   const [condition, setCondition] = useState("");
   const [status, setStatus] = useState("");
   const [sortKey, setSortKey] = useState("inv");
@@ -272,6 +290,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
             {LOKACIJE.filter((loc) => loc !== "Vozila").map((loc) => <option key={loc} value={loc}>{loc}</option>)}
             <optgroup label="Vozila">
               <option value="Vozila">Sva vozila</option>
+              {linkedVehicleId && !vehicles.some(v => v.id === linkedVehicleId) && <option value={"vehicle:" + linkedVehicleId}>Vozilo iz poveznice</option>}
               {vehicles.map((v) => <option key={v.id} value={"vehicle:" + v.id}>{v.label}</option>)}
             </optgroup>
           </select>
