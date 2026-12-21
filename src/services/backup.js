@@ -1,0 +1,41 @@
+import * as firestore from "firebase/firestore";
+import {auth,db} from "../lib/firebase";
+import {collectBackup} from "./backupData.js";
+import {createBackupFile} from "./backupFiles.js";
+
+export async function exportOrgBackup({orgId,user,selected,format,onProgress,assertActive}){
+  const email=user?.email?.trim().toLowerCase();
+  const checkSession=()=>{
+    assertActive();
+    if(!email||auth.currentUser?.uid!==user.uid)throw Error("Prijava je promijenjena. Ponovno otvori sigurnosne kopije.");
+  };
+  const requireAdmin=async()=>{
+    checkSession();
+    const [index,member,org]=await Promise.all([
+      firestore.getDocFromServer(firestore.doc(db,"userIndex",email)),
+      firestore.getDocFromServer(firestore.doc(db,"orgs",orgId,"members",email)),
+      firestore.getDocFromServer(firestore.doc(db,"orgs",orgId)),
+    ]);
+    const a=index.data(),b=member.data();
+    if([index,member,org].some(s=>s.metadata.fromCache||s.metadata.hasPendingWrites)||
+      !org.exists()||(org.data().status&&org.data().status!=="active")||a?.orgId!==orgId||a?.role!=="admin"||a?.active!==true||b?.role!=="admin"||b?.active!==true)
+      throw Error("Za izradu sigurnosne kopije potrebne su aktivne administratorske ovlasti.");
+    checkSession();
+  };
+  await requireAdmin();
+  const backup=await collectBackup({
+    orgId,selected,types:firestore,onProgress,assertActive:checkSession,
+    readOrg:path=>firestore.getDocFromServer(firestore.doc(db,path)),
+    readCollection:path=>firestore.getDocsFromServer(firestore.collection(db,path)),
+  });
+  const result=createBackupFile(backup,format);
+  await requireAdmin();
+  return {file:result,documents:Object.values(backup.counts).reduce((a,b)=>a+b,0),name:backup.orgName};
+}
+export function downloadBackup(file){
+  const url=URL.createObjectURL(new Blob([file.content],{type:file.type}));
+  const link=document.createElement("a");
+  try{
+    link.href=url;link.download=file.name;document.body.appendChild(link);link.click();
+  }finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+}

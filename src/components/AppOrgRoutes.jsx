@@ -23,6 +23,7 @@ import useActiveOrg from "../hooks/useActiveOrg";
 import {MODULES,mayView,mayEdit,mayViewYouth} from "../pages/permissionsUtils";
 import {PermissionPage,LimitedHome} from "./PermissionViews";
 import Korisnici from "../pages/Korisnici";
+import SigurnosneKopije from "../pages/SigurnosneKopije";
 
 export default function AppOrgRoutes(props) {
   const session=useActiveOrg(),{orgId,role}=session;
@@ -37,6 +38,7 @@ export default function AppOrgRoutes(props) {
     <Route path="/podmladak" element={mayViewYouth(session)?<Podmladak/>:<Navigate to={`/app/${orgId}`} replace/>}/>
     <Route path="/masovno-zaduzivanje" element={mayEdit(session,"zaduzenja")?<PermissionPage module="zaduzenja"><MasovnoZaduzenje {...props}/></PermissionPage>:<Navigate to={`/app/${orgId}/knjiga-zaduzenja`} replace/>}/>
     <Route path="/korisnici" element={role==="admin"?<Korisnici/>:<Navigate to={`/app/${orgId}`} replace/>}/>
+    <Route path="/sigurnosne-kopije" element={role==="admin"&&session.active?<SigurnosneKopije key={orgId+":"+session.user?.uid}/>:<Navigate to={`/app/${orgId}`} replace/>}/>
     <Route path="*" element={<Navigate to={`/app/${orgId}`} replace/>}/>
   </Routes>;
 }

@@ -19,6 +19,7 @@ export default function Sidebar({onClose}){
         {MODULES.filter(([key])=>mayView(session,key)).map(([key,label,path])=>item(base+path,label,MODULE_ICONS[key],key))}
         {mayViewYouth(session)&&item(base+"/podmladak","Djeca / podmladak","youth")}
         {role==="admin"&&item(base+"/korisnici","Korisnici i dozvole","key")}
+        {role==="admin"&&item(base+"/sigurnosne-kopije","Sigurnosne kopije","backup")}
       </>}
     </nav>
   </aside>;

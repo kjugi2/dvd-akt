@@ -15,6 +15,7 @@ const shapes={
   document:<><path d="M6 3h8l5 5v13H6zM14 3v5h5M9 12h7m-7 4h7"/></>,
   youth:<><circle cx="12" cy="6" r="3"/><path d="M5 11h14m-7 0v5m0 0-5 5m5-5 5 5"/></>,
   key:<><circle cx="8" cy="9" r="4"/><path d="m11 12 9 9m-4-4 3-3m-6 0 3-3"/></>,
+  backup:<><path d="M4 13v7h16v-7M12 3v12m-5-5 5 5 5-5"/><path d="M7 20h10"/></>,
   plus:<path d="M12 5v14M5 12h14"/>,
   wrench:<path d="M14 7a5 5 0 0 0-6-4l4 4-4 4-4-4a5 5 0 0 0 6 6l8 8a2 2 0 0 0 3-3l-8-8z"/>,
   warning:<><path d="M12 3 2 21h20zM12 9v5m0 3h.01"/></>,
