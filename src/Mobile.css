@@ -17,14 +17,6 @@
   .sidebar nav {flex:1 1 0;display:block;min-height:0;overflow-y:auto;overflow-x:hidden;margin-top:8px}
   .sidebar .navlink {display:flex;align-items:center;min-height:44px;font-size:15px;white-space:normal;padding:11px 12px;margin:3px 0}
   .ft-menu-backdrop {display:block;position:fixed;inset:0;z-index:1600;background:#1119!important;border:0!important;border-radius:0;padding:0;margin:0;width:100%;height:100%;cursor:pointer}
-  .ft-user-badge {gap:6px!important}
-  .ft-user-info {min-width:0;flex:1 1 auto}
-  .ft-user-name {max-width:100%!important;font-size:12px!important}
-  .ft-user-chips {display:block!important;max-width:100%;overflow:hidden}
-  .ft-user-dvd {display:block!important;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2!important}
-  .ft-user-role,.ft-user-dot {display:none!important}
-  .ft-user-logout {flex-shrink:0;margin-left:0!important}
-  .ft-user-logout button {min-height:40px;padding:8px!important;white-space:nowrap}
   .content :is(input:not([type=checkbox]):not([type=radio]),select,textarea) {font-size:16px!important;max-width:100%;min-width:0}
   .content :is(.bk-actions,.fi-actions,.ft-actions,.inv-actions,.perm-presets,.form-row) {flex-wrap:wrap;min-width:0}
   .content :is(.bk-table-scroll,.fi-table-wrap,.table-wrap,.table-scroll,.inv-table-wrap,.ft-table-wrap) {max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
@@ -36,7 +28,6 @@
 @media (max-width:420px) {
   .ft-mobile-brand {display:none}
   .ft-topbar-right {flex:1 1 0;justify-content:flex-end}
-  .ft-user-badge {max-width:100%}
   .perm-panel {padding:12px!important}
   .perm-home-grid {grid-template-columns:1fr}
 }

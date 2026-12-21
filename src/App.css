@@ -222,12 +222,16 @@ tbody tr:hover { background: var(--ft-bg-fafafa,#fafafa); }
 
 /* Footer (komponenta Footer koristi .footer klasu) */
 .footer {
-  padding: 10px;
+  flex: 0 0 auto;
+  padding: 4px 12px;
+  padding-bottom: max(4px, env(safe-area-inset-bottom));
   text-align: center;
-  border-top: 1px solid var(--ft-line-e5e5e5,#e5e5e5);
-  color: var(--ft-text-666666,#666);
-  font-size: 13px;
-  margin-top: 16px;
+  border-top: 1px solid var(--ft-border,#e5e5e5);
+  color: var(--ft-muted,#666);
+  font-size: 11px;
+  line-height: 15px;
+  margin: 0;
+  background: var(--ft-paper,#f4f6f8);
 }
 
 /* Tagovi */

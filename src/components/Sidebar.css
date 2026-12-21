@@ -12,7 +12,12 @@
 #ft-sidebar .ft-nav-group{display:grid;gap:2px;min-width:0}
 #ft-sidebar .ft-nav-group-head{display:flex;align-items:center;min-width:0}
 #ft-sidebar .ft-nav-group-head>.navlink{flex:1}
-#ft-sidebar .ft-nav-section{width:100%;font-weight:600;cursor:pointer}
+#ft-sidebar .ft-nav-section{width:100%;font-weight:400;cursor:pointer}
+/* Legacy global button rules use !important; shell controls need their own colours. */
+#ft-sidebar :is(.ft-nav-section,.ft-nav-expand){background:transparent!important;color:#eee!important}
+#ft-sidebar :is(.ft-nav-section,.ft-nav-expand):hover{background:#363636!important;color:#fff!important}
+#ft-sidebar :is(.ft-nav-section,.ft-nav-expand):focus-visible{outline:2px solid #f17a71;outline-offset:-2px}
+#ft-sidebar .ft-nav-section .ft-nav-arrow{flex:0 0 14px;width:14px;height:14px;margin-left:auto}
 #ft-sidebar .ft-nav-expand{width:33px;min-height:33px;display:grid;place-items:center;flex-shrink:0;border:0;background:transparent;border-radius:6px;color:#b9bec5;padding:0}
 #ft-sidebar .ft-nav-arrow,#ft-sidebar .ft-nav-expand svg{width:14px;height:14px;transition:transform .15s ease}
 #ft-sidebar [aria-expanded=false] .ft-nav-arrow,#ft-sidebar .ft-nav-expand[aria-expanded=false] svg{transform:rotate(-90deg)}

@@ -94,11 +94,14 @@ function AppLayout({
         <div className="ft-topbar">
           <div className="ft-topbar-left">
             <button type="button" ref={menuButton} className="ft-menu-toggle" aria-label="Otvori izbornik" aria-controls="ft-sidebar" aria-expanded={menuOpen} onClick={()=>setMenuOpen(true)}><span aria-hidden="true">☰</span></button>
-            <span className="ft-topbar-title ft-org-title">{orgName||"FireTrack"}</span>
+            <div className="ft-org-identity" title={orgName||"FireTrack"}>
+              <span className="ft-org-icon"><FireTrackIcon name="building" size={20}/></span>
+              <span className="ft-topbar-title ft-org-title">{orgName||"FireTrack"}</span>
+            </div>
           </div>
           <div className="ft-topbar-right">
             <div className="ft-theme-switch" role="group" aria-label="Tema aplikacije">
-              {["light","dark"].map(mode=><button type="button" key={mode} aria-pressed={mode===theme} className="ft-theme-option" onClick={()=>chooseTheme(mode)}><FireTrackIcon name={mode==="light"?"sun":"moon"}/><span>{mode==="light"?"Svijetla":"Tamna"}</span></button>)}
+              {["light","dark"].map(mode=><button type="button" key={mode} aria-pressed={mode===theme} title={mode==="light"?"Svijetla tema":"Tamna tema"} className="ft-theme-option" onClick={()=>chooseTheme(mode)}><FireTrackIcon name={mode==="light"?"sun":"moon"}/><span>{mode==="light"?"Svijetla":"Tamna"}</span></button>)}
             </div><UserBadge showOrganization={false}/>
           </div>
         </div>

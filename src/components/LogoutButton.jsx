@@ -1,6 +1,7 @@
 // src/components/LogoutButton.jsx
 import { signOut } from "firebase/auth";
 import { auth } from "../lib/firebase";
+import FireTrackIcon from "./FireTrackIcon";
 
 export default function LogoutButton() {
   async function doLogout() {
@@ -16,19 +17,12 @@ export default function LogoutButton() {
     <button
       type="button"
       onClick={doLogout}
-      style={{
-        marginLeft: 8,
-        padding: "6px 10px",
-        borderRadius: 8,
-        border: "none",
-        cursor: "pointer",
-        fontWeight: 700,
-        background: "#dc2626",
-        color: "#fff",
-      }}
+      className="ft-logout-button"
+      aria-label="Odjava"
       title="Odjava"
     >
-      Odjava
+      <FireTrackIcon name="logout" size={17} />
+      <span>Odjava</span>
     </button>
   );
 }

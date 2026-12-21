@@ -239,14 +239,28 @@
 .app-container[data-ft-theme]>.main-content {background:var(--ft-paper)!important;height:100dvh;padding-top:56px!important}
 .app-container[data-ft-theme] .content {background:var(--ft-paper)!important;color:var(--ft-text)}
 .app-container[data-ft-theme] .ft-topbar {left:215px;height:56px;background:var(--ft-surface);border-color:var(--ft-border);gap:10px;padding:0 18px;color:var(--ft-text)}
-.app-container .ft-topbar-left {min-width:0;flex:1}
-.app-container .ft-org-title {color:var(--ft-text);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;letter-spacing:0}
-.app-container .ft-topbar-right {gap:12px;min-width:0;flex:0 1 auto}
-.ft-theme-switch {display:flex;align-items:center;gap:4px;padding:3px;border:1px solid var(--ft-border);background:var(--ft-muted-surface);border-radius:8px;flex-shrink:0}
-.app-container .ft-theme-switch .ft-theme-option {display:flex;align-items:center;justify-content:center;gap:5px;border:1px solid transparent;background:transparent;color:var(--ft-muted);font:inherit;font-weight:600;font-size:12px;line-height:1;min-height:31px;padding:5px 8px;box-shadow:none;margin:0;text-transform:none;border-radius:6px}
-.app-container .ft-theme-switch .ft-theme-option[aria-pressed=true] {background:var(--ft-surface);border-color:var(--ft-border);color:var(--ft-red-text)}
+/* Compact organization header. Shell buttons override the legacy grey default. */
+.app-container .ft-topbar-left {min-width:0;flex:1;gap:10px}
+.ft-org-identity {display:flex;align-items:center;gap:10px;min-width:0}
+.ft-org-icon {display:grid;place-items:center;flex:0 0 34px;height:34px;border-radius:9px;color:var(--ft-red-text);background:var(--ft-red-soft)}
+.app-container .ft-org-title {color:var(--ft-text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;letter-spacing:0;font-weight:650}
+.app-container .ft-topbar-right {gap:14px;min-width:0;flex:0 1 auto}
+.ft-theme-switch {display:flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--ft-border);background:var(--ft-muted-surface);border-radius:9px;flex-shrink:0}
+.app-container[data-ft-theme] .ft-theme-switch .ft-theme-option {display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid transparent;background:transparent!important;color:var(--ft-muted)!important;font:inherit;font-weight:600;font-size:12px;line-height:1;min-height:30px;padding:5px 9px;box-shadow:none;margin:0;text-transform:none;border-radius:6px;white-space:nowrap}
+.app-container[data-ft-theme] .ft-theme-switch .ft-theme-option:hover {background:var(--ft-surface)!important;color:var(--ft-text)!important}
+.app-container[data-ft-theme] .ft-theme-switch .ft-theme-option[aria-pressed=true] {background:var(--ft-surface)!important;border-color:var(--ft-border)!important;color:var(--ft-red-text)!important;box-shadow:0 1px 3px #0001}
 .ft-theme-option svg {width:15px;height:15px;flex:none}
-.app-container[data-ft-theme] .ft-user-logout button {background:var(--ft-surface)!important;color:var(--ft-red-text)!important;border:1px solid var(--ft-border)!important;border-radius:7px;box-shadow:none}
+.ft-user-badge {display:flex;align-items:center;gap:12px;min-width:0;padding-left:14px;border-left:1px solid var(--ft-border);color:var(--ft-text)}
+.ft-user-profile {display:flex;align-items:center;gap:9px;min-width:0}
+.ft-user-avatar {display:grid;place-items:center;flex:0 0 34px;height:34px;border-radius:50%;background:var(--ft-red-soft);color:var(--ft-red-text);font-size:12px;font-weight:700;letter-spacing:.2px}
+.ft-user-info {display:grid;gap:2px;min-width:0;line-height:1.2}
+.ft-user-name,.ft-user-role {display:block;max-width:185px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ft-user-name {font-size:13px;font-weight:650}
+.ft-user-role {font-size:11px;color:var(--ft-muted);font-weight:400}
+.ft-user-logout {flex:none}
+.app-container[data-ft-theme] .ft-user-logout .ft-logout-button {display:flex;align-items:center;justify-content:center;gap:7px;min-height:34px;padding:7px 10px;margin:0;background:transparent!important;color:var(--ft-muted)!important;border:1px solid var(--ft-border)!important;font-family:inherit;font-size:12px;font-weight:600;border-radius:8px;box-shadow:none;white-space:nowrap}
+.app-container[data-ft-theme] .ft-user-logout .ft-logout-button:hover {background:var(--ft-red-soft)!important;color:var(--ft-red-text)!important;border-color:var(--ft-border)!important}
+.app-container .ft-topbar :is(.ft-theme-option,.ft-logout-button):focus-visible {outline:2px solid var(--ft-red-text);outline-offset:2px}
 .app-container[data-ft-theme=dark] .react-datepicker {background:var(--ft-surface);color:var(--ft-text);border-color:var(--ft-border)}
 .app-container[data-ft-theme=dark] .react-datepicker__header {background:var(--ft-muted-surface);border-color:var(--ft-border)}
 .app-container[data-ft-theme=dark] :is(.react-datepicker__current-month,.react-datepicker__day-name,.react-datepicker__day,.react-datepicker__time-name) {color:var(--ft-text)}
@@ -258,11 +272,20 @@
 @media(max-width:800px){
  .app-container[data-ft-theme]>.main-content {padding-top:60px!important}
  .app-container[data-ft-theme] .ft-topbar {left:0;height:60px;padding:0 9px;gap:8px}
- .app-container .ft-topbar-right {gap:7px;flex:none}
- .app-container .ft-theme-switch .ft-theme-option {min-height:36px;padding:7px}
- .app-container .ft-theme-option span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
- .app-container .ft-user-info,.app-container .ft-user-dot {display:none!important}
- .app-container .ft-org-title {font-size:13px;font-weight:700}
+ .app-container .ft-topbar-left {gap:7px}
+ .app-container .ft-topbar-right {gap:8px;flex:0 1 auto}
+ .ft-org-icon {display:none}
+ .app-container .ft-org-title {font-size:13px;font-weight:650}
+ .app-container[data-ft-theme] .ft-theme-switch .ft-theme-option {min-height:38px;min-width:34px;padding:6px}
+ .app-container .ft-theme-option span,.app-container .ft-logout-button span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .ft-user-badge {gap:8px;padding-left:8px}
+ .app-container[data-ft-theme] .ft-user-logout .ft-logout-button {width:42px;min-height:42px;padding:8px}
+}
+@media(max-width:560px){
+ .ft-user-badge {border:0;padding-left:0;gap:6px}
+ .ft-user-avatar {flex-basis:30px;height:30px;font-size:11px}
+ /* Keep the account name and role available to assistive technology. */
+ .ft-user-info {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 }
 @media print{
  .app-container[data-ft-theme=dark]{color-scheme:light;--ft-paper:white;--ft-surface:white;--ft-muted-surface:#f8f9fb;--ft-text:#222b38;--ft-muted:#667085;--ft-border:#e1e5eb;--ft-red-soft:#fef0ef;--ft-red-text:#b9282c;--ft-green-soft:#e8f7ed;--ft-green-text:#13774b;--ft-amber-soft:#fff6df;--ft-amber-text:#8c5508;
