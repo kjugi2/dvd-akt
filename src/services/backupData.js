@@ -4,6 +4,8 @@ export const BACKUP_GROUPS = Object.freeze([
   {key:"dogadaji",label:"Događaji i intervencije",description:"Sve aktivnosti, sudionici i pojedinačna vremena.",collections:["dogadaji"]},
   {key:"katalozi",label:"Katalozi događaja",description:"Popis aktivnosti, kategorije i oprema za događaje.",collections:["aktivnostiKategorije","aktivnosti","oprema"]},
   {key:"vozila",label:"Vozila",description:"Podaci, izlasci, servisi i kvarovi vozila.",collections:["vozila"]},
+  {key:"kilometraza",label:"Kilometar knjižica",description:"Ručni zapisi vožnji i sažeci kilometara. Operativni izlasci nalaze se u evidenciji vozila.",collections:["kilometraza","kilometrazaStanje"]},
+  {key:"odrzavanje",label:"Održavanje vozila",description:"Servisi, troškovi, planovi održavanja i sažeci. Operativni popravci nalaze se u evidenciji vozila.",collections:["odrzavanjeVozila","odrzavanjeStanje"]},
   {key:"inventar",label:"Inventar i inventure",description:"Trenutna imovina, brojači, radne i zaključane inventure sa svim revizijama.",collections:["inventar","inventarBrojaci","inventure"]},
   {key:"zaduzenja",label:"Knjiga zaduženja i skladište",description:"Zadužena oprema i stanje skladišta.",collections:["zaduzenja","skladiste"]},
   {key:"posudbe",label:"Posudbe opreme",description:"Aktivne i završene privremene posudbe.",collections:["posudbe"]},
@@ -14,7 +16,7 @@ export const BACKUP_GROUPS = Object.freeze([
 ]);
 export const SHEET_NAMES = {
   org:"Društvo",clanovi:"Članovi",dogadaji:"Događaji",aktivnostiKategorije:"Kategorije aktivnosti",
-  aktivnosti:"Vrste aktivnosti",oprema:"Oprema za događaje",vozila:"Vozila",inventar:"Inventar",
+  aktivnosti:"Vrste aktivnosti",oprema:"Oprema za događaje",vozila:"Vozila",kilometraza:"Kilometar knjižica",kilometrazaStanje:"Stanje kilometara",odrzavanjeVozila:"Održavanje vozila",odrzavanjeStanje:"Servisni rokovi",inventar:"Inventar",
   inventarBrojaci:"Brojači inventara",inventure:"Inventure",stavke:"Stavke inventura",
   zaduzenja:"Zaduženja",skladiste:"Skladište",posudbe:"Posudbe",kontrolnaKnjiga:"Kontrolna knjiga",
   atesti:"Atesti",izvjestajiSjednica:"Izvještaji sjednica",members:"Korisnici i dozvole"
@@ -100,6 +102,7 @@ export async function collectBackup({orgId,selected,readOrg,readCollection,types
 }
 
 const LABELS={
+  vehicleId:"ID vozila",vehicleName:"Vozilo",date:"Datum",fromKm:"Početno stanje (km)",toKm:"Završno stanje (km)",distance:"Prijeđeno (km)",driverName:"Vozač",driverId:"ID vozača",eventName:"Događaj",eventId:"ID događaja",type:"Vrsta",description:"Opis / relacija",note:"Napomena",km:"Stanje (km)",provider:"Izvršitelj",costCents:"Trošak (€)",nextKm:"Sljedeći servis (km)",nextDate:"Sljedeći servis (datum)",lastKm:"Zadnje stanje (km)",lastDate:"Zadnji datum",count:"Broj zapisa",
   ime:"Ime",prezime:"Prezime",imeOca:"Ime oca",uloga:"Uloga",datumRodjenja:"Datum rođenja",datumRodenja:"Datum rođenja",
   oib:"OIB",OIB:"OIB",email:"E-mail",telefon:"Telefon",mobitel:"Mobitel",cin:"Čin",specijalnosti:"Specijalnosti",
   lijecnickiDatum:"Datum liječničkog",lijecnicki:"Liječnički vrijedi do",duznosti:"Dužnosti",
@@ -153,7 +156,7 @@ export function backupSheets(backup){
     });
     const used=new Set(["ID dokumenta","Put dokumenta"]);
     const headers=keys.map(key=>{const label=LABELS[key]||key;const chosen=used.has(label)?label+" ("+key+")":label;used.add(chosen);return chosen;});
-    sheets.push({name,headers:["ID dokumenta",...headers,"Put dokumenta"],rows:records.map(r=>[r.id,...keys.map(k=>readable(r.data[k])),r.path])});
+    sheets.push({name,headers:["ID dokumenta",...headers,"Put dokumenta"],rows:records.map(r=>[r.id,...keys.map(k=>k==="costCents"&&typeof r.data[k]==="number"?r.data[k]/100:readable(r.data[k])),r.path])});
   };
   for(const [key,records] of Object.entries(c)){
     if(key==="stavke"){

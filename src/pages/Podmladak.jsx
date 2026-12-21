@@ -21,13 +21,13 @@ export default function Podmladak(){
   const {totals,people}=youthSummary(selected,data.clanovi);
   const eventRows=[...future.map(e=>({...e,planned:true})),...selected].map(e=>({...e,youth:eventYouthIds(e,data.clanovi).length}));
   const route=(path,params)=>orgRoute(orgId,path,params);
-  const canEvent=mayEdit(session,"dogadaji")&&fullPage(session,"dogadaji");
+  const canEvent=mayEdit(session,"podmladak")&&mayEdit(session,"dogadaji")&&fullPage(session,"dogadaji");
   const val=v=>available?v:"—";
   const memberColumns=[{key:"name",label:"Član",render:r=>data.clanovi.some(c=>c.id===r.id)?<Link className="fi-link" to={route("clanovi",{clan:r.id})}>{r.name}</Link>:r.name},{key:"role",label:"Članstvo",render:r=>r.current?r.role:"Raniji podmladak"},{key:"events",label:"Sudjelovanja"},{key:"minutes",label:"Vrijeme",render:r=>durationLabel(r.minutes)},{key:"withoutTime",label:"Bez upisanog vremena"}];
   const eventColumns=[{key:"naziv",label:"Aktivnost",render:r=><Link className="fi-link" to={route("dogadaji",{dogadaj:r.id})}>{r.naziv||"Aktivnost"}</Link>},{key:"_day",label:"Datum",render:r=>formatCalendarDate(r._day)},{key:"_activity",label:"Vrsta"},{key:"youth",label:"Podmladak"},{key:"duration",label:"Trajanje",render:r=>r.planned?"Planirano":durationLabel(eventDuration(r))},{key:"action",label:"Akcije",render:r=><Link className="fi-link" to={route("dogadaji",{dogadaj:r.id,...(canEvent&&!r.planned?{vrijeme:1}:{})})}>{canEvent&&!r.planned?"Vrijeme članova":"Pregled"}</Link>}];
   return <div className="ft-insights">
     <InsightHeader title="Djeca / podmladak" subtitle="Članovi podmlatka i mladeži, njihove vježbe, natjecanja i sudjelovanja.">
-      {mayEdit(session,"clanovi")&&<Link className="fi-btn fi-quiet" to={route("clanovi",{novi:"podmladak"})}>+ Dodaj člana</Link>}
+      {mayEdit(session,"podmladak")&&mayEdit(session,"clanovi")&&<Link className="fi-btn fi-quiet" to={route("clanovi",{novi:"podmladak"})}>+ Dodaj člana</Link>}
       {canEvent&&<Link className="fi-btn fi-primary" to={route("dogadaji",{novi:1,novaVrsta:"youth",skupina:"youth"})}>+ Dodaj aktivnost</Link>}
     </InsightHeader>
     <PeriodControls period={period} onChange={setPeriod} now={now}/>

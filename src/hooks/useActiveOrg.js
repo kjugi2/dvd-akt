@@ -4,7 +4,7 @@ import { doc, onSnapshot } from "firebase/firestore";
 import { auth, db } from "../lib/firebase";
 import { cleanPermissions } from "../pages/permissionsUtils";
 const Context=createContext(null);
-const empty={loading:true,user:null,orgId:null,role:null,active:false,fullName:null,permissions:{},error:null};
+const empty={loading:true,user:null,orgId:null,orgName:null,role:null,active:false,fullName:null,permissions:{},error:null};
 
 export function ActiveOrgProvider({children}){
   const [state,setState]=useState(empty);
@@ -34,7 +34,7 @@ export function ActiveOrgProvider({children}){
         const publish=()=>{
           if(g!==generation||rev!==revision||!member||!org)return;
           if(member.active!==true||member.role!==index.role||org.status&&org.status!=="active"){fail();return;}
-          setState({...empty,loading:false,user:u,orgId:index.orgId,role:index.role,active:true,fullName:member.fullName||index.fullName||null,permissions:cleanPermissions(member.permissions)});
+          setState({...empty,loading:false,user:u,orgId:index.orgId,orgName:org.name||index.orgId,role:index.role,active:true,fullName:member.fullName||index.fullName||null,permissions:cleanPermissions(member.permissions)});
         };
         const childFail=()=>{if(g===generation&&rev===revision)fail();};
         stopMember=onSnapshot(doc(db,"orgs",index.orgId,"members",email),{includeMetadataChanges:true},s=>{

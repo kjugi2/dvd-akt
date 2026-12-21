@@ -1,7 +1,26 @@
-/* Keep the existing desktop scroll and mobile drawer; only align navigation items. */
-#ft-sidebar .navlink{display:flex;align-items:center;gap:10px}
-#ft-sidebar .navlink .ft-line-icon{flex:0 0 19px;width:19px;height:19px;color:#b9bec5}
-#ft-sidebar .navlink>span{min-width:0;overflow-wrap:anywhere}
-#ft-sidebar .navlink.active .ft-line-icon{color:#f38278}
-#ft-sidebar .navlink:hover .ft-line-icon{color:#fff}
-@media(max-width:800px){#ft-sidebar .navlink{min-height:44px;gap:12px}#ft-sidebar .navlink .ft-line-icon{width:20px;height:20px;flex-basis:20px}}
+/* Identical navigation geometry in light and dark mode. */
+#ft-sidebar{background:#242424;color:#e3e3e3;padding:16px 10px 12px}
+#ft-sidebar .ft-sidebar-brand{font-size:25px;line-height:1.2;font-weight:750;letter-spacing:-.7px;padding:4px 9px 16px;color:#fff;flex:none}
+#ft-sidebar .ft-sidebar-brand span{color:#ef6867}
+#ft-sidebar nav{display:grid;align-content:start;gap:3px;margin:0;padding:0 3px 8px;scrollbar-color:#696969 #242424}
+#ft-sidebar :is(.navlink,.ft-nav-section){display:flex;align-items:center;gap:9px;min-height:34px;padding:7px 9px;margin:0;border-radius:6px;color:#eee;font:inherit;font-size:13px;line-height:1.35;text-align:left;background:transparent;border:0;text-decoration:none;box-shadow:none}
+#ft-sidebar .navlink .ft-line-icon,#ft-sidebar .ft-nav-section .ft-line-icon{flex:0 0 17px;width:17px;height:17px;color:#b9bec5}
+#ft-sidebar .navlink>span,#ft-sidebar .ft-nav-section>span{min-width:0;overflow-wrap:anywhere;flex:1}
+#ft-sidebar .navlink.active{box-shadow:inset 3px 0 #e7504b;background:#3a3a3a;color:#fff;font-weight:600}
+#ft-sidebar .navlink.active .ft-line-icon{color:#ff8078}
+#ft-sidebar :is(.navlink,.ft-nav-section,.ft-nav-expand):hover{background:#363636;color:#fff}
+#ft-sidebar .ft-nav-group{display:grid;gap:2px;min-width:0}
+#ft-sidebar .ft-nav-group-head{display:flex;align-items:center;min-width:0}
+#ft-sidebar .ft-nav-group-head>.navlink{flex:1}
+#ft-sidebar .ft-nav-section{width:100%;font-weight:600;cursor:pointer}
+#ft-sidebar .ft-nav-expand{width:33px;min-height:33px;display:grid;place-items:center;flex-shrink:0;border:0;background:transparent;border-radius:6px;color:#b9bec5;padding:0}
+#ft-sidebar .ft-nav-arrow,#ft-sidebar .ft-nav-expand svg{width:14px;height:14px;transition:transform .15s ease}
+#ft-sidebar [aria-expanded=false] .ft-nav-arrow,#ft-sidebar .ft-nav-expand[aria-expanded=false] svg{transform:rotate(-90deg)}
+#ft-sidebar .ft-nav-children{display:grid;gap:1px;margin:0 0 0 17px;padding-left:9px;border-left:1px solid #474747}
+#ft-sidebar .ft-nav-children[hidden]{display:none}
+#ft-sidebar .nav-child{min-height:30px;font-size:12px;padding:6px 8px;color:#cecece}
+#ft-sidebar .nav-child.active{color:#fff}
+#ft-sidebar .nav-child .ft-line-icon{width:14px;height:14px;flex-basis:14px}
+#ft-sidebar .ft-nav-admin{border-top:1px solid #414141;padding-top:5px;margin-top:5px}
+@media(max-width:800px){#ft-sidebar .ft-sidebar-brand{padding-right:44px}#ft-sidebar :is(.navlink,.ft-nav-section){min-height:44px;font-size:14px;padding:9px 10px}#ft-sidebar .ft-nav-expand{width:44px;min-height:44px}#ft-sidebar .nav-child{font-size:13px;min-height:42px}}
+@media(prefers-reduced-motion:reduce){#ft-sidebar .ft-nav-arrow,#ft-sidebar .ft-nav-expand svg{transition:none}}

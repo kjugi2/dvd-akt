@@ -5,18 +5,18 @@
 .ft-insights.ft-insights.ft-insights button.op-metric-button {display:block;text-align:left;background:transparent!important;color:inherit!important;border:0!important;padding:0;min-width:0;border-radius:11px}
 .op-metric-button .fi-metric {height:100%;padding:12px}
 .op-metric-selected>.fi-metric {border-color:#b3261e!important;box-shadow:0 0 0 1px #b3261e}
-.op-metric-button:hover>.fi-metric {background:#f8fafc}
+.op-metric-button:hover>.fi-metric {background:var(--ft-bg-f8fafc,#f8fafc)}
 .op-row-link {text-decoration:none;color:inherit}
 .op-row-link:hover strong {text-decoration:underline}
 .op-row .fi-tone {flex:none}
-.op-history {border-top:1px solid #e2e7ed}
-.op-history h4 {margin:14px 18px 10px;font-size:14px;font-weight:700;color:#202a38}
+.op-history {border-top:1px solid var(--ft-line-e2e7ed,#e2e7ed)}
+.op-history h4 {margin:14px 18px 10px;font-size:14px;font-weight:700;color:var(--ft-text-202a38,#202a38)}
 .op-history .fi-table {min-width:850px}
 .op-section .fi-notice,.op-section .fi-error {margin:12px}
 .op-section .fi-panel-head {flex-wrap:wrap;align-items:center}
 .op-section .fi-panel-head .fi-actions {justify-content:flex-end}
-.inv-page.inv-page.inv-page .op-section.op-section button:is(.fi-quiet,.bk-quiet) {background:white!important;color:#394759!important;border:1px solid #dce2e9!important}
-.inv-page.inv-page.inv-page .op-section.op-section button:is(.fi-quiet,.bk-quiet):hover {background:#f0f3f6!important;border-color:#cdd5df!important}
+.inv-page.inv-page.inv-page .op-section.op-section button:is(.fi-quiet,.bk-quiet) {background:var(--ft-bg-ffffff,white)!important;color:var(--ft-text-394759,#394759)!important;border:1px solid var(--ft-line-dce2e9,#dce2e9)!important}
+.inv-page.inv-page.inv-page .op-section.op-section button:is(.fi-quiet,.bk-quiet):hover {background:var(--ft-bg-f0f3f6,#f0f3f6)!important;border-color:var(--ft-line-cdd5df,#cdd5df)!important}
 .inv-page.inv-page.inv-page .op-section.op-section button:is(.fi-primary,.bk-primary) {background:#b3261e!important;color:white!important;border-color:#b3261e!important}
 @media(max-width:1050px){.op-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.op-quick,.op-metrics{padding-left:12px;padding-right:12px}.op-row{flex-wrap:wrap}.op-row .fi-row-main{flex-basis:100%}.op-section .fi-panel-head .fi-actions{justify-content:flex-start}}

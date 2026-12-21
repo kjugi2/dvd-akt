@@ -7,6 +7,7 @@ import Statistika from "../pages/Statistika";
 import Clanovi from "../pages/Clanovi";
 import Podmladak from "../pages/Podmladak";
 import Vozila from "../pages/Vozila";
+import VehicleLedger from "../pages/VehicleLedger";
 import Posudbe from "../pages/Posudbe";
 import KnjigaZaduzenja from "../pages/KnjigaZaduzenja";
 import KontrolnaKnjiga from "../pages/KontrolnaKnjiga";
@@ -29,13 +30,12 @@ export default function AppOrgRoutes(props) {
   const session=useActiveOrg(),{orgId,role}=session;
   const elements={
     dogadaji:<Dogadaji {...props}/>,oprema:<DogadajiOprema/>,aktivnosti:<DogadajiPopisAktivnosti {...props}/>,
-    statistika:<Statistika/>,clanovi:<Clanovi/>,vozila:<Vozila/>,zaduzenja:<KnjigaZaduzenja {...props}/>,posudbe:<Posudbe/>,
+    statistika:<Statistika/>,clanovi:<Clanovi/>,podmladak:<Podmladak/>,vozila:<Vozila/>,kilometraza:<VehicleLedger key="mileage" module="kilometraza"/>,odrzavanjeVozila:<VehicleLedger key="maintenance" module="odrzavanjeVozila"/>,zaduzenja:<KnjigaZaduzenja {...props}/>,posudbe:<Posudbe/>,
     kontrolnaKnjiga:<KontrolnaKnjiga {...props}/>,inventar:<Inventura {...props}/>,atesti:<PregledOpremeAtesti/>,izvjestajiSjednica:<IzvjestajiSjednica/>,
   };
   return <Routes>
     <Route path="/" element={role==="admin"?<Pocetna {...props}/>:<LimitedHome/>}/>
     {MODULES.map(([key,,path])=><Route key={key} path={path} element={<PermissionPage module={key}>{elements[key]}</PermissionPage>}/>)}
-    <Route path="/podmladak" element={mayViewYouth(session)?<Podmladak/>:<Navigate to={`/app/${orgId}`} replace/>}/>
     <Route path="/masovno-zaduzivanje" element={mayEdit(session,"zaduzenja")?<PermissionPage module="zaduzenja"><MasovnoZaduzenje {...props}/></PermissionPage>:<Navigate to={`/app/${orgId}/knjiga-zaduzenja`} replace/>}/>
     <Route path="/korisnici" element={role==="admin"?<Korisnici/>:<Navigate to={`/app/${orgId}`} replace/>}/>
     <Route path="/sigurnosne-kopije" element={role==="admin"&&session.active?<SigurnosneKopije key={orgId+":"+session.user?.uid}/>:<Navigate to={`/app/${orgId}`} replace/>}/>

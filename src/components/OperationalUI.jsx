@@ -12,11 +12,12 @@ import {normalizeCalendarDate,formatCalendarDate} from "../pages/calendarDates";
 import {currentFault,currentTrip,equipmentGroups,equipmentBySource,vehicleFaultStatus,vehicleAvailable,localDateTime,formatLocalDateTime,defaultRepairStatus,operationNumber,operationFaultLabel} from "../pages/operativaUtils";
 import {orgRoute,currentLoans} from "../pages/insightsUtils";
 import {vehicleName,qtyLabel,rowSearch,inventoryNumber,normalizeInv,temporaryLoanStatus} from "../pages/evidencijaUtils";
+import {STATE_COLLECTIONS,currentOdometer} from "../pages/vehicleLedgerUtils";
 import "../pages/Evidencije.css";
 import "../pages/OperationalUI.css";
 
 const EQUIPMENT=["inventar","skladiste","kontrolnaKnjiga","clanovi"];
-const VEHICLES=["vozila","clanovi","dogadaji"];
+const VEHICLES=["vozila","clanovi","dogadaji",...STATE_COLLECTIONS];
 const labelSource={inventar:"Inventura",skladiste:"Ručna zaliha",kontrolnaKnjiga:"Kontrolna knjiga",vozila:"Vozila"};
 const routeFor={inventar:"inventura",skladiste:"knjiga-zaduzenja",kontrolnaKnjiga:"kontrolna-knjiga",vozila:"vozila"};
 const targetKey=t=>t.module+":"+t.row.id;
@@ -72,7 +73,7 @@ function OperationsPanel({orgId,uid,scope,linkedId,data,ready,loadError}){
   const session=useActiveOrg();
   const canTarget=t=>t&&(mayEdit(session,t.module)||(t.module!=="vozila"&&mayView(session,t.module)&&mayEdit(session,"kontrolnaKnjiga")));
   const busyRef=useRef(false);
-  const vehicles=data.vozila||[],members=data.clanovi||[];
+  const vehicles=(data.vozila||[]).map(row=>scope==="vehicles"?{...row,kilometraza:currentOdometer(row,data.kilometrazaStanje?.find(s=>s.id===row.id),data.odrzavanjeStanje?.find(s=>s.id===row.id))??row.kilometraza}:row),members=data.clanovi||[];
   const groups=useMemo(()=>equipmentGroups(data.inventar,data.skladiste,data.kontrolnaKnjiga),[data.inventar,data.skladiste,data.kontrolnaKnjiga]);
   const allTargets=scope==="vehicles"?vehicles.map(row=>({module:"vozila",row})):groups.map(g=>g.primary);
   const linkedVehicle=params.get("vozilo")||"";

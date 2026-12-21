@@ -11,7 +11,7 @@ const formats=[
   {key:"xlsx",label:"Excel (.xlsx)",description:"Čitljivi listovi za pregled, filtre i ispis; dugi sadržaji mogu biti skraćeni.",icon:"list"},
   {key:"json",label:"Podaci (.json)",description:"Izvorni zapisi za budući povrat podataka.",icon:"document"},
 ];
-const icons={clanovi:"users",dogadaji:"calendar",katalozi:"list",vozila:"truck",inventar:"boxes",zaduzenja:"clipboard",posudbe:"loan",kontrolna:"checkbook",atesti:"shield",izvjestaji:"document",postavke:"key"};
+const icons={clanovi:"users",dogadaji:"calendar",katalozi:"list",vozila:"truck",kilometraza:"gauge",odrzavanje:"wrench",inventar:"boxes",zaduzenja:"clipboard",posudbe:"loan",kontrolna:"checkbook",atesti:"shield",izvjestaji:"document",postavke:"key"};
 
 export default function SigurnosneKopije(){
   const session=useActiveOrg(),{orgId,role,active,user}=session;

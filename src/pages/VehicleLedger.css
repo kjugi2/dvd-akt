@@ -1,0 +1,47 @@
+.ft-vehicle-ledger{max-width:1180px;margin:auto;padding:21px 12px;display:grid;gap:15px;min-width:0;color:var(--ft-text,#222b38);font-size:13px}
+.ft-vehicle-ledger *{box-sizing:border-box}
+.ft-vehicle-ledger h2,.ft-vehicle-ledger h3{margin:0;color:var(--ft-text,#222b38);font-weight:650}
+.ft-vehicle-ledger h2{font-size:23px;letter-spacing:-.4px;line-height:1.2}.ft-vehicle-ledger h3{font-size:16px}
+.vl-heading,.vl-panel-head,.vl-vehicle,.vl-footer,.vl-form-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.vl-heading p,.vl-sub{color:var(--ft-muted,#667085);font-size:12px;line-height:1.45;margin:5px 0 0}
+.ft-vehicle-ledger .vl-button{background:var(--ft-surface,white);color:var(--ft-text,#222b38);border:1px solid var(--ft-border,#e1e5eb);border-radius:8px;font:inherit;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:8px 13px;margin:0;box-shadow:none}
+.ft-vehicle-ledger .vl-primary{background:#b9282c;color:#fff;border-color:#b9282c}
+.ft-vehicle-ledger button:disabled{opacity:.5;cursor:default}
+.vl-vehicle,.vl-panel,.vl-stat{min-width:0;background:var(--ft-surface,#fff);border:1px solid var(--ft-border,#e1e5eb);border-radius:10px}
+.vl-vehicle{padding:12px 14px;justify-content:flex-start}.vl-vehicle-icon{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:8px;background:var(--ft-red-soft,#fef0ef);color:var(--ft-red-text,#b9282c)}
+.vl-vehicle-field{flex:1;min-width:155px}.vl-vehicle-field label{display:block;color:var(--ft-muted,#667085);font-size:11px;margin-bottom:4px}
+.ft-vehicle-ledger :is(input,select){min-width:0;width:100%;background:var(--ft-surface,#fff);color:var(--ft-text,#222b38);border:1px solid var(--ft-border,#e1e5eb);border-radius:7px;padding:8px 10px;font:inherit}
+.vl-vehicle-field select{max-width:360px;font-weight:600}
+.vl-state{font-size:12px;font-weight:600;border-radius:5px;padding:4px 7px}
+.vl-good{background:var(--ft-green-soft,#e8f7ed);color:var(--ft-green-text,#13774b)}
+.vl-warn{background:var(--ft-amber-soft,#fff6df);color:var(--ft-amber-text,#8c5508)}
+.vl-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.vl-stat{padding:13px;overflow-wrap:anywhere}.vl-stat-label{display:flex;align-items:center;gap:5px;color:var(--ft-muted,#667085);font-size:12px}
+.vl-stat strong{display:block;font-size:25px;letter-spacing:-.55px;line-height:1.1;margin:7px 0 4px;font-variant-numeric:tabular-nums}
+.vl-stat strong small{font-size:12px;color:var(--ft-muted,#667085);font-weight:400;letter-spacing:0}
+.vl-panel{overflow:hidden}.vl-panel-head{padding:13px 15px}
+.vl-filter{display:flex;gap:7px;flex-wrap:wrap}.vl-filter select{width:auto;font-size:12px}
+.vl-table-scroll{overflow:auto;max-width:100%;-webkit-overflow-scrolling:touch}
+.ft-vehicle-ledger .vl-table{width:100%;min-width:580px;border-collapse:collapse;font-size:12px;color:var(--ft-text,#222b38);background:var(--ft-surface,#fff);font-variant-numeric:tabular-nums}
+.ft-vehicle-ledger .vl-table :is(th,td){padding:11px 10px;text-align:left;vertical-align:middle;border:0;border-top:1px solid var(--ft-border,#e1e5eb);background:transparent;color:inherit;line-height:1.4;overflow-wrap:anywhere}
+.ft-vehicle-ledger .vl-table th{background:var(--ft-muted-surface,#f8f9fb);color:var(--ft-muted,#667085);font-size:11px;font-weight:600;white-space:nowrap}
+.ft-vehicle-ledger .vl-table .vl-num{text-align:right;white-space:nowrap}
+.ft-vehicle-ledger .vl-table td small{display:block;font-size:11px;color:var(--ft-muted,#667085);margin-top:3px}
+.ft-vehicle-ledger .vl-table .vl-distance{color:var(--ft-green-text,#13774b);font-weight:650}
+.vl-footer{border-top:1px solid var(--ft-border,#e1e5eb);padding:11px 15px;color:var(--ft-muted,#667085);font-size:12px}.vl-footer strong{color:var(--ft-text,#222b38)}
+.vl-warning,.vl-error,.vl-success{padding:11px 13px;border-radius:8px;display:flex;align-items:flex-start;gap:9px;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.vl-warning{background:var(--ft-amber-soft,#fff6df);color:var(--ft-amber-text,#8c5508)}.vl-error{background:var(--ft-red-soft,#fef0ef);color:var(--ft-red-text,#b9282c)}.vl-success{background:var(--ft-green-soft,#e8f7ed);color:var(--ft-green-text,#13774b)}
+.vl-warning svg,.vl-error svg{flex:none}.vl-warning p{margin:2px 0}
+.vl-due-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:0 14px 14px}
+.vl-due{display:flex;align-items:center;gap:10px;border:1px solid var(--ft-border,#e1e5eb);background:var(--ft-muted-surface,#f8f9fb);padding:12px;border-radius:8px;min-width:0}
+.vl-due svg{color:var(--ft-muted,#667085);flex:none}.vl-due span,.vl-due strong,.vl-due small{display:block;overflow-wrap:anywhere}.vl-due span{color:var(--ft-muted,#667085);font-size:11px}.vl-due strong{margin:3px 0}.vl-due small{display:inline-block;padding:3px 5px;border-radius:4px;font-size:11px}
+.ft-vehicle-ledger .vl-link,.ft-vehicle-ledger .vl-link-button{color:var(--ft-red-text,#b9282c);font-weight:600;font-size:12px;display:inline-block;text-decoration:none}
+.ft-vehicle-ledger .vl-link-button{background:none;border:0;padding:4px 0;margin:0;box-shadow:none;white-space:nowrap}
+.vl-row-actions{display:flex;gap:9px;flex-wrap:wrap}.vl-empty{padding:18px;text-align:center;color:var(--ft-muted,#667085)}
+.vl-editor{padding:15px;display:grid;gap:12px}.vl-editor .vl-panel-head{padding:0}
+.vl-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.vl-field{min-width:0;display:grid;gap:5px;font-weight:600;font-size:12px;color:var(--ft-muted,#667085);margin:0}.vl-field input,.vl-field select{font-weight:400}
+.vl-wide{grid-column:1/-1}.vl-form-actions{justify-content:flex-end}
+.vl-calc{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--ft-green-soft,#e8f7ed);color:var(--ft-green-text,#13774b);border-radius:8px;padding:12px 13px}.vl-calc strong{font-size:20px}
+@media(max-width:750px){.ft-vehicle-ledger{padding:8px 0;gap:12px}.vl-stat{padding:10px}.vl-stat strong{font-size:19px}.vl-stat-label{font-size:11px}.vl-stat-label svg{display:none}.vl-due-grid{grid-template-columns:1fr}.vl-form-grid{grid-template-columns:1fr}.vl-field{font-size:13px}.vl-table{min-width:570px}}
+@media(max-width:390px){.vl-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.vl-stat:last-child{grid-column:1/-1}}

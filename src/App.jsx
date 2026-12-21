@@ -6,6 +6,7 @@ import Sidebar from "./components/Sidebar";
 import Footer from "./components/Footer";
 import AuthGate from "./components/AuthGate";
 import UserBadge from "./components/UserBadge.jsx";
+import FireTrackIcon from "./components/FireTrackIcon";
 
 import SuperAdminGate from "./components/SuperAdminGate";
 import SuperAdmin from "./pages/SuperAdmin";
@@ -18,6 +19,7 @@ import AppOrgRoutes from "./components/AppOrgRoutes";
 import "react-datepicker/dist/react-datepicker.css";
 import "./App.css";
 import "./Mobile.css";
+import "./Theme.css";
 
 import { useActiveOrg, ActiveOrgProvider } from "./hooks/useActiveOrg";
 
@@ -61,7 +63,13 @@ function AppLayout({
     return()=>{document.removeEventListener("keydown",key);media.removeEventListener("change",resize);};
   },[menuOpen]);
   const session = useActiveOrg();
-  const { loading, orgId, role, user, permissions } = session;
+  const { loading, orgId, orgName, role, user, permissions } = session;
+  const themeKey=user?.uid?"firetrack:theme:"+user.uid:null;
+  const [themeState,setThemeState]=useState({key:null,theme:"light"});
+  const preference=()=>{try{return themeKey&&localStorage.getItem(themeKey)==="dark"?"dark":"light";}catch{return "light";}};
+  const theme=themeState.key===themeKey?themeState.theme:preference();
+  function chooseTheme(next){setThemeState({key:themeKey,theme:next});try{if(themeKey)localStorage.setItem(themeKey,next);}catch{}}
+
   const grantKey=JSON.stringify(permissions);
   const scope=orgId+":"+role+":"+user?.uid+":"+grantKey;
   const [dataScope,setDataScope]=useState("");
@@ -77,7 +85,7 @@ function AppLayout({
   },[loading,orgId,role,user?.uid,grantKey]);
 
   return (
-    <div className={"app-container"+(menuOpen?" ft-menu-open":"")}>
+    <div className={"app-container"+(menuOpen?" ft-menu-open":"")} data-ft-theme={theme}>
       <Sidebar onClose={closeMenu} />
       {menuOpen&&<button type="button" className="ft-menu-backdrop" aria-label="Zatvori izbornik" tabIndex={-1} onClick={closeMenu}/>}
 
@@ -86,10 +94,12 @@ function AppLayout({
         <div className="ft-topbar">
           <div className="ft-topbar-left">
             <button type="button" ref={menuButton} className="ft-menu-toggle" aria-label="Otvori izbornik" aria-controls="ft-sidebar" aria-expanded={menuOpen} onClick={()=>setMenuOpen(true)}><span aria-hidden="true">☰</span></button>
-            <span className="ft-topbar-title ft-mobile-brand">FireTrack</span>
+            <span className="ft-topbar-title ft-org-title">{orgName||"FireTrack"}</span>
           </div>
           <div className="ft-topbar-right">
-            <UserBadge />
+            <div className="ft-theme-switch" role="group" aria-label="Tema aplikacije">
+              {["light","dark"].map(mode=><button type="button" key={mode} aria-pressed={mode===theme} className="ft-theme-option" onClick={()=>chooseTheme(mode)}><FireTrackIcon name={mode==="light"?"sun":"moon"}/><span>{mode==="light"?"Svijetla":"Tamna"}</span></button>)}
+            </div><UserBadge showOrganization={false}/>
           </div>
         </div>
 
@@ -127,6 +137,8 @@ function AppLayout({
             <Route path="/clanovi" element={<OrgRedirect to="/clanovi" />} />
             <Route path="/podmladak" element={<OrgRedirect to="/podmladak" />} />
             <Route path="/vozila" element={<OrgRedirect to="/vozila" />} />
+            <Route path="/kilometar-knjizica" element={<OrgRedirect to="/kilometar-knjizica" />} />
+            <Route path="/odrzavanje-vozila" element={<OrgRedirect to="/odrzavanje-vozila" />} />
             <Route path="/posudbe" element={<OrgRedirect to="/posudbe" />} />
             <Route path="/knjiga-zaduzenja" element={<OrgRedirect to="/knjiga-zaduzenja" />} />
             <Route path="/masovno-zaduzivanje" element={<OrgRedirect to="/masovno-zaduzivanje" />} />

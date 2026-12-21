@@ -1,6 +1,6 @@
 import FilterDisclosure from "../components/FilterDisclosure";
 import useActiveOrg from "../hooks/useActiveOrg";
-import {mayDelete} from "./permissionsUtils";
+import {mayDelete,mayView,mayEdit} from "./permissionsUtils";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { collection, doc, getDocsFromServer, query, where, limit, runTransaction, serverTimestamp } from "firebase/firestore";
@@ -16,6 +16,8 @@ import "./Vozila.css";
 import {OperationalSection} from "../components/OperationalUI";
 import {currentFault,currentTrip,vehicleAvailable,vehicleFaultStatus} from "./operativaUtils";
 import {orgRoute} from "./insightsUtils";
+import useBookData from "../hooks/useBookData";
+import {STATE_COLLECTIONS,currentOdometer,serviceDeadline,numberLabel} from "./vehicleLedgerUtils";
 
 const emptyFilters = { search:"", type:"", status:"", health:"", deadline:"" };
 const emptyRefs = { events:0, assets:0, activeAssets:0 };
@@ -113,10 +115,12 @@ function Deadline({ deadline }) {
   return <div className="vc-deadline"><span>{deadline.title}</span><strong>{formatCalendarDate(deadline.date)}</strong><Badge tone={deadline.code}>{deadline.code === "missing" ? deadline.label : deadline.code === "valid" ? "Važeći rok" : deadline.days === 0 ? "Rok danas" : deadline.code === "expired" ? "Rok prošao" : deadline.days === 1 ? "Rok sutra" : `Za ${deadline.days} dana`}</Badge></div>;
 }
 
-function VehicleCard({ vehicle, orgId, refs, eventsReady, assetsReady, onEdit, onDelete, deleting, today }) {
-  const canDelete=mayDelete(useActiveOrg(),"vozila");
-  const deadlines = vehicleDeadlines(vehicle,today);
-  const linked = refs.events > 0 || refs.assets > 0 || !!vehicle.operativniIzlasci?.length || !!vehicle.operativniKvarovi?.length;
+function VehicleCard({ vehicle, orgId, refs, eventsReady, assetsReady, onEdit, onDelete, deleting, today, mileageState, maintenanceState, ledgerReady }) {
+  const session=useActiveOrg(),canDelete=mayDelete(session,"vozila"),canEdit=mayEdit(session,"vozila");
+  const odometer=ledgerReady?currentOdometer(vehicle,mileageState,maintenanceState):null;
+  const due=serviceDeadline(vehicle,mileageState,maintenanceState,today);
+  const deadlines = vehicleDeadlines({...vehicle,sljedeciServis:due.date},today);
+  const linked = !!mileageState || !!maintenanceState || refs.events > 0 || refs.assets > 0 || !!vehicle.operativniIzlasci?.length || !!vehicle.operativniKvarovi?.length;
   const trip=currentTrip(vehicle),fault=currentFault(vehicle);
   const operation=kind=>orgRoute(orgId,"vozila",{vozilo:vehicle.id,operativa:kind,izvor:"vozila",stavka:vehicle.id});
   return <article className="vc-card">
@@ -126,12 +130,14 @@ function VehicleCard({ vehicle, orgId, refs, eventsReady, assetsReady, onEdit, o
     </header>
     <div className="vc-information">
       <div><span>Godina</span><strong>{display(vehicle.godina)}</strong></div>
-      <div><span>Kilometraža</span><strong>{vehicle.kilometraza !== "" && vehicle.kilometraza != null ? vehicle.kilometraza+" km" : "—"}</strong></div>
+      <div><span>Kilometraža</span><strong>{odometer!==null?numberLabel(odometer)+" km":"—"}</strong></div>
       <div><span>Tehnički pregled</span><strong>{formatCalendarDate(vehicle.tehnicki)}</strong></div>
       <div><span>Datum servisa</span><strong>{formatCalendarDate(vehicle.servis)}</strong></div>
     </div>
     <div className="vc-deadlines">{deadlines.map(d=><Deadline key={d.key} deadline={d}/>)}</div>
     <div className="vc-links">
+      {mayView(session,"kilometraza")&&<Link to={vehicleRoute(orgId,"kilometar-knjizica",vehicle.id)}><span>Kilometar knjižica</span><strong><span>Prikaži vožnje ›</span></strong></Link>}
+      {mayView(session,"odrzavanjeVozila")&&<Link to={vehicleRoute(orgId,"odrzavanje-vozila",vehicle.id)}><span>Održavanje vozila</span><strong><span>{due.remaining!==null?(due.remaining<=0?"Servisni rok dosegnut":numberLabel(due.remaining)+" km do servisa"):"Prikaži servise"} ›</span></strong></Link>}
       <Link to={vehicleRoute(orgId,"inventura",vehicle.id)}><span>Oprema u vozilu</span><strong>{assetsReady?refs.assets:"—"}<span> stavki ›</span></strong></Link>
       <Link to={vehicleRoute(orgId,"dogadaji",vehicle.id)}><span>Događaji s vozilom</span><strong>{eventsReady?refs.events:"—"}<span> zapisa ›</span></strong></Link>
       <Link to={vehicleRoute(orgId,"kontrolna-knjiga",vehicle.id)}><span>Kontrolna knjiga</span><strong><span>Prikaži zapise ›</span></strong></Link>
@@ -146,8 +152,8 @@ function VehicleCard({ vehicle, orgId, refs, eventsReady, assetsReady, onEdit, o
     </div>
     <footer className="vc-card-footer">
       {linked&&<span className="vc-linked-hint">Povezano s evidencijom</span>}
-      <button className="vc-quiet" type="button" disabled={!!deleting} onClick={()=>onEdit(vehicle)}>Uredi</button>
-      <button className="vc-danger" type="button" disabled={!canDelete||!!deleting||linked||!assetsReady||!eventsReady}
+      <button className="vc-quiet" type="button" disabled={!canEdit||!!deleting} onClick={()=>onEdit(vehicle)}>Uredi</button>
+      <button className="vc-danger" type="button" disabled={!canDelete||!!deleting||linked||!assetsReady||!eventsReady||!ledgerReady}
         title={linked?"Vozilo je povezano s opremom ili događajima. Umjesto brisanja odaberi Izvan uporabe.":undefined} onClick={()=>onDelete(vehicle)}>{deleting===vehicle.id?"Brisanje…":"Obriši"}</button>
     </footer>
   </article>;
@@ -155,6 +161,9 @@ function VehicleCard({ vehicle, orgId, refs, eventsReady, assetsReady, onEdit, o
 
 function VehicleWorkspace({ orgId }) {
   const [params,setParams]=useSearchParams();
+  const {data:ledgerData,ready:ledgerReady,error:ledgerError}=useBookData(orgId,STATE_COLLECTIONS);
+  const mileageFor=id=>ledgerData.kilometrazaStanje?.find(s=>s.id===id);
+  const maintenanceFor=id=>ledgerData.odrzavanjeStanje?.find(s=>s.id===id);
   const linkedVehicle=params.get("vozilo")||"";
   const [vehicles,setVehicles]=useState([]);
   const [events,setEvents]=useState([]);
@@ -217,7 +226,7 @@ function VehicleWorkspace({ orgId }) {
     close();
   };
   async function remove(vehicle) {
-    if(deleteRef.current || !eventsReady || !assetsReady || references.get(vehicle.id)?.events || references.get(vehicle.id)?.assets || vehicle.operativniIzlasci?.length || vehicle.operativniKvarovi?.length)return;
+    if(deleteRef.current || !ledgerReady || mileageFor(vehicle.id) || maintenanceFor(vehicle.id) || !eventsReady || !assetsReady || references.get(vehicle.id)?.events || references.get(vehicle.id)?.assets || vehicle.operativniIzlasci?.length || vehicle.operativniKvarovi?.length)return;
     if(!window.confirm(`Trajno obrisati vozilo ${vehicleLabel(vehicle)}? Ako je vozilo izašlo iz uporabe, preporučuje se promjena statusa radi očuvanja evidencije.`))return;
     deleteRef.current=true;setDeleting(vehicle.id);setError("");
     try {
@@ -250,6 +259,7 @@ function VehicleWorkspace({ orgId }) {
     <header className="vc-page-header"><div><h2>Vozila</h2><p>Vozni park, registracije, održavanje i povezana oprema.</p></div><button className="vc-primary" disabled={!loaded||!orgId} onClick={()=>setEditor({vehicle:null})}>+ Dodaj vozilo</button></header>
     <div className="vc-stats">{statCards.map(stat=><button type="button" key={stat.label} className={`vc-stat vc-stat-${stat.tone}`} onClick={()=>setFilters({...emptyFilters,...stat.filter})}><span><i aria-hidden="true"/>{stat.label}</span><strong>{loaded?stat.value:"—"}</strong><small>{stat.hint}</small></button>)}</div>
     {error&&<div className="vc-error" role="alert">{error}</div>}
+    {ledgerError&&<div className="vc-error" role="alert">{ledgerError}</div>}
     {linkError&&<div className="vc-error" role="alert">{linkError} Broj povezanih zapisa nije potpun.</div>}
     <OperationalSection orgId={orgId} scope="vehicles" linkedId={linkedVehicle}/>
     <section className="vc-panel">
@@ -262,7 +272,7 @@ function VehicleWorkspace({ orgId }) {
         <label><span>Rokovi</span><select value={filters.deadline} onChange={e=>filter("deadline",e.target.value)}><option value="">Svi rokovi</option><option value="attention">Za provjeru</option><option value="soon">Istječe uskoro</option><option value="expired">Rok prošao</option><option value="missing">Nije upisan</option><option value="valid">Važeći rok</option></select></label>
       </div>
 </FilterDisclosure>
-      {!loaded?<div className="vc-empty">Učitavanje vozila…</div>:!filtered.length?<div className="vc-empty"><strong>{vehicles.length?"Nema rezultata":"Još nema vozila"}</strong><p>{vehicles.length?"Promijeni kriterije ili očisti filtre.":"Dodaj prvo vozilo u evidenciju društva."}</p><button className="vc-quiet" onClick={vehicles.length?clear:()=>setEditor({vehicle:null})}>{vehicles.length?"Očisti filtre":"Dodaj vozilo"}</button></div>:<div className="vc-grid">{filtered.map(vehicle=><VehicleCard key={vehicle.id} vehicle={vehicle} orgId={orgId} refs={references.get(vehicle.id)||emptyRefs} eventsReady={eventsReady} assetsReady={assetsReady} onEdit={vehicle=>setEditor({vehicle})} onDelete={remove} deleting={deleting} today={today}/>)}</div>}
+      {!loaded?<div className="vc-empty">Učitavanje vozila…</div>:!filtered.length?<div className="vc-empty"><strong>{vehicles.length?"Nema rezultata":"Još nema vozila"}</strong><p>{vehicles.length?"Promijeni kriterije ili očisti filtre.":"Dodaj prvo vozilo u evidenciju društva."}</p><button className="vc-quiet" onClick={vehicles.length?clear:()=>setEditor({vehicle:null})}>{vehicles.length?"Očisti filtre":"Dodaj vozilo"}</button></div>:<div className="vc-grid">{filtered.map(vehicle=><VehicleCard key={vehicle.id} vehicle={vehicle} orgId={orgId} refs={references.get(vehicle.id)||emptyRefs} eventsReady={eventsReady} assetsReady={assetsReady} onEdit={vehicle=>setEditor({vehicle})} onDelete={remove} deleting={deleting} today={today} ledgerReady={ledgerReady} mileageState={mileageFor(vehicle.id)} maintenanceState={maintenanceFor(vehicle.id)}/>)}</div>}
     </section>
     {editor&&<VehicleEditor vehicle={editor.vehicle} vehicles={vehicles} close={close} save={save}/>}
   </div>;

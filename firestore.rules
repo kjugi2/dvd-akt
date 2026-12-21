@@ -84,7 +84,8 @@ service cloud.firestore {
     function validPermissions(p) {
       return p is map && p.keys().hasOnly([
         'dogadaji','oprema','aktivnosti','statistika','clanovi','lijecnicki','vozila',
-        'zaduzenja','posudbe','kontrolnaKnjiga','inventar','atesti','izvjestajiSjednica'
+        'zaduzenja','posudbe','kontrolnaKnjiga','inventar','atesti','izvjestajiSjednica',
+        'kilometraza','odrzavanjeVozila','podmladak'
       ]) && p.values().hasOnly([0,1,2,3]);
     }
 
@@ -192,12 +193,123 @@ service cloud.firestore {
         allow create, update: if knownModule(module) && !isBookLock(module,documentId) &&
           permitted(orgId,moduleKey(module),2);
         allow delete: if knownModule(module) && !isBookLock(module,documentId) &&
-          permitted(orgId,moduleKey(module),3);
+          permitted(orgId,moduleKey(module),3) && (module != 'vozila' ||
+            (!existsAfter(ledgerStatePath('kilometraza',documentId)) && !existsAfter(ledgerStatePath('odrzavanjeVozila',documentId))));
         // Kvar opreme može se evidentirati iz kontrolne knjige. Ne daje pravo
         // na dodavanje/brisanje opreme niti izmjene njezinih inventarnih podataka.
         allow update: if module == 'skladiste' && !isBookLock(module,documentId) &&
           permitted(orgId,'zaduzenja',1) && permitted(orgId,'kontrolnaKnjiga',2) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['operativniKvarovi','updatedAt']);
+      }
+
+      // Dnevnik kilometara i održavanja: zasebna prava nad detaljima, zajednički
+      // čitljivi sažeci bez cijena, imena vozača ili putnih relacija.
+      function ledgerModule(module) {
+        return module in ['kilometraza','odrzavanjeVozila'];
+      }
+      function ledgerStateModule(module) {
+        return module == 'kilometraza' ? 'kilometrazaStanje' : 'odrzavanjeStanje';
+      }
+      function ledgerForState(state) {
+        return state == 'kilometrazaStanje' ? 'kilometraza' : 'odrzavanjeVozila';
+      }
+      function stateModule(state) {
+        return state in ['kilometrazaStanje','odrzavanjeStanje'];
+      }
+      function ledgerStatePath(module,vehicleId) {
+        let state = ledgerStateModule(module);
+        return /databases/$(database)/documents/orgs/$(orgId)/$(state)/$(vehicleId);
+      }
+      function ledgerRecordPath(module,recordId) {
+        return /databases/$(database)/documents/orgs/$(orgId)/$(module)/$(recordId);
+      }
+      function hasVehicle(vehicleId) {
+        return vehicleId is string && vehicleId.size() > 0 &&
+          existsAfter(/databases/$(database)/documents/orgs/$(orgId)/vozila/$(vehicleId));
+      }
+      function isKm(value) {
+        return value is int && value >= 0 && value <= 9999999;
+      }
+      function isDate(value) {
+        return value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+      }
+      function isText(value,max) {
+        return value is string && value.size() <= max;
+      }
+      function validLedgerRecord(module,data) {
+        return data.keys().hasAll(['vehicleId','vehicleName','date','description','note','type','createdAt','updatedAt']) &&
+          hasVehicle(data.vehicleId) && isText(data.vehicleName,240) && data.vehicleName.size()>0 &&
+          isDate(data.date) && isText(data.description,500) && data.description.size()>0 &&
+          isText(data.note,1000) && data.createdAt is timestamp && data.updatedAt == request.time &&
+          (module == 'kilometraza' ?
+            (data.keys().hasOnly(['vehicleId','vehicleName','date','description','note','type','createdAt','updatedAt','fromKm','toKm','distance','driverId','driverName','eventId','eventName']) &&
+              data.type in ['Intervencija','Vježba','Redovna vožnja','Servis','Ostalo'] &&
+              isKm(data.fromKm) && isKm(data.toKm) && data.toKm >= data.fromKm &&
+              data.distance == data.toKm-data.fromKm &&
+              isText(data.driverId,200) && isText(data.driverName,150) && data.driverName.size()>0 &&
+              isText(data.eventId,200) && isText(data.eventName,200)) :
+            (data.keys().hasOnly(['vehicleId','vehicleName','date','description','note','type','createdAt','updatedAt','km','provider','costCents','nextKm','nextDate']) &&
+              data.type in ['Servis','Popravak','Tehnički pregled','Registracija','Osiguranje','Gume','Ostalo'] &&
+              isKm(data.km) && isText(data.provider,180) && data.provider.size()>0 &&
+              (data.costCents == null || (data.costCents is int && data.costCents >= 0 && data.costCents <= 9999999999)) &&
+              (data.nextKm == null || (isKm(data.nextKm) && data.nextKm >= data.km)) &&
+              (data.nextDate == '' || isDate(data.nextDate))));
+      }
+      function stateMatchesChange(module,vehicleId,recordId,action) {
+        let path = ledgerStatePath(module,vehicleId);
+        let after = getAfter(path).data;
+        return after.lastChangeId == recordId && after.action == action &&
+          after.updatedAt == request.time &&
+          after.version == (exists(path) ? get(path).data.version + 1 : 1);
+      }
+      match /{ledger}/{recordId} {
+        allow read: if ledgerModule(ledger) && permitted(orgId,ledger,1);
+        allow create: if ledgerModule(ledger) && permitted(orgId,ledger,2) &&
+          validLedgerRecord(ledger,request.resource.data) &&
+          request.resource.data.createdAt == request.time &&
+          stateMatchesChange(ledger,request.resource.data.vehicleId,recordId,'create');
+        allow update: if ledgerModule(ledger) && permitted(orgId,ledger,2) &&
+          validLedgerRecord(ledger,request.resource.data) &&
+          request.resource.data.vehicleId == resource.data.vehicleId &&
+          request.resource.data.createdAt == resource.data.createdAt &&
+          stateMatchesChange(ledger,resource.data.vehicleId,recordId,'update');
+        allow delete: if ledgerModule(ledger) && permitted(orgId,ledger,3) &&
+          stateMatchesChange(ledger,resource.data.vehicleId,recordId,'delete');
+      }
+      function validLedgerState(module,data) {
+        return data.keys().hasOnly(['count','lastKm','lastDate','nextKm','nextDate','version','lastChangeId','action','updatedAt']) &&
+          data.keys().hasAll(['count','lastKm','lastDate','nextKm','nextDate','version','lastChangeId','action','updatedAt']) &&
+          data.count is int && data.count >= 0 && data.version is int && data.version >= 1 &&
+          data.action in ['create','update','delete'] &&
+          isText(data.lastChangeId,200) && data.lastChangeId.size()>0 && data.updatedAt == request.time &&
+          (data.count == 0 ? (data.lastKm == null && data.lastDate == '' && data.nextKm == null && data.nextDate == '') :
+            (isKm(data.lastKm) && isDate(data.lastDate) &&
+              (data.nextKm == null || isKm(data.nextKm)) && (data.nextDate == '' || isDate(data.nextDate)))) &&
+          (module != 'kilometraza' || (data.nextKm == null && data.nextDate == ''));
+      }
+      function validLedgerStateChange(module,vehicleId,data,oldCount,oldVersion) {
+        let path = ledgerRecordPath(module,data.lastChangeId);
+        return data.version == oldVersion + 1 &&
+          (data.action == 'create' ?
+            (data.count == oldCount + 1 && !exists(path) &&
+              existsAfter(path) && getAfter(path).data.vehicleId == vehicleId && getAfter(path).data.createdAt == request.time) :
+            data.action == 'update' ?
+            (data.count == oldCount && exists(path) && existsAfter(path) &&
+              get(path).data.vehicleId == vehicleId && getAfter(path).data.vehicleId == vehicleId &&
+              getAfter(path).data.updatedAt == request.time) :
+            (data.count == oldCount - 1 && exists(path) && get(path).data.vehicleId == vehicleId && !existsAfter(path)));
+      }
+      match /{state}/{vehicleId} {
+        allow read: if stateModule(state) && (permitted(orgId,'vozila',1) ||
+          permitted(orgId,'kilometraza',1) || permitted(orgId,'odrzavanjeVozila',1));
+        allow create: if stateModule(state) && hasVehicle(vehicleId) &&
+          permitted(orgId,ledgerForState(state),2) && validLedgerState(ledgerForState(state),request.resource.data) &&
+          request.resource.data.action == 'create' && validLedgerStateChange(ledgerForState(state),vehicleId,request.resource.data,0,0);
+        allow update: if stateModule(state) && hasVehicle(vehicleId) &&
+          permitted(orgId,ledgerForState(state),request.resource.data.action == 'delete' ? 3 : 2) &&
+          validLedgerState(ledgerForState(state),request.resource.data) &&
+          validLedgerStateChange(ledgerForState(state),vehicleId,request.resource.data,resource.data.count,resource.data.version);
+        allow delete: if false;
       }
 
       match /clanovi/{clanId} {

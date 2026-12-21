@@ -3,7 +3,9 @@ import {formatCalendarDate,normalizeCalendarDate} from "./calendarDates.js";
 import {temporaryLoanStatus,qtyLabel,vehicleName} from "./evidencijaUtils.js";
 import {currentFault,currentTrip,equipmentGroups,vehicleFaultStatus,operationFaultLabel,formatLocalDateTime,operationNumber} from "./operativaUtils.js";
 
-export const HOME_COLLECTIONS=["dogadaji","aktivnostiKategorije","aktivnosti","clanovi","atesti","vozila","inventar","skladiste","posudbe","kontrolnaKnjiga"];
+import {STATE_COLLECTIONS,serviceDeadline,numberLabel} from "./vehicleLedgerUtils.js";
+
+export const HOME_COLLECTIONS=["dogadaji","aktivnostiKategorije","aktivnosti","clanovi","atesti","vozila","inventar","skladiste","posudbe","kontrolnaKnjiga",...STATE_COLLECTIONS];
 const routeFor={inventar:"inventura",skladiste:"knjiga-zaduzenja",kontrolnaKnjiga:"kontrolna-knjiga",vozila:"vozila"};
 const alertTone=rows=>rows.some(r=>r.code==="expired")?"expired":rows.some(r=>r.code==="soon")?"soon":"blue";
 const summarizeDeadlines=rows=>{
@@ -26,13 +28,19 @@ export function homeNotices(orgId,data={},readyBy={},now=new Date()){
     id,title,icon,ready:isReady,count:isReady?rows.length:null,rows:isReady?rows:[],
     summary:isReady?summary:"Podaci se učitavaju ili nisu dostupni",tone:isReady&&rows.length?alertTone(rows):"neutral",link
   });
-  const deadlines=deadlineRows(arr("clanovi"),arr("atesti"),arr("vozila"),now);
+  const statesReady=ready(...STATE_COLLECTIONS);
+  const vehicleRows=arr("vozila").map(v=>{const due=serviceDeadline(v,arr("kilometrazaStanje").find(s=>s.id===v.id),arr("odrzavanjeStanje").find(s=>s.id===v.id),now);return {...v,sljedeciServis:statesReady?due.date:v.sljedeciServis,due};});
+  const deadlines=deadlineRows(arr("clanovi"),arr("atesti"),vehicleRows,now);
   const deadlineGroup=(id,title,icon,source,path)=>{
     const rows=deadlines.filter(r=>r.group===id&&["expired","soon"].includes(r.code)).map(r=>({
       id:id+":"+r.id,name:r.name,detail:r.detail+" · "+formatCalendarDate(r.date),code:r.code,status:r.label,to:go(r.link.path,r.link.params),
     }));
     return group(id,title,icon,ready(source),rows,summarizeDeadlines(rows),go(path));
   };
+  const mileageDue=statesReady?vehicleRows.filter(v=>["soon","expired"].includes(v.due.kmCode)).map(v=>({
+    id:"service-km:"+v.id,name:vehicleName(v),detail:"Servis na "+numberLabel(v.due.target)+" km · "+(v.due.remaining<=0?"Rok dosegnut":"Još "+numberLabel(v.due.remaining)+" km"),
+    code:v.due.kmCode,status:v.due.remaining<=0?"Rok dosegnut":"Uskoro servis",to:go("odrzavanje-vozila",{vozilo:v.id}),
+  })):[];
   const loans=currentLoans(arr("posudbe"),arr("skladiste"),arr("inventar"),arr("clanovi"),arr("vozila"))
     .map(r=>{
       const overdue=temporaryLoanStatus(r,normalizeCalendarDate(now))==="overdue";
@@ -63,5 +71,6 @@ export function homeNotices(orgId,data={},readyBy={},now=new Date()){
     group("loans","Posuđena oprema","loan",ready("posudbe","skladiste","inventar","clanovi","vozila"),loans,loanSummary,go("posudbe")),
     group("operations","Otvoreni kvarovi i izlasci","wrench",ready("vozila","inventar","skladiste","kontrolnaKnjiga"),operations,operationSummary),
     deadlineGroup("vehicle","Rokovi vozila","truck","vozila","vozila"),
+    ...(mileageDue.length?[group("service-km","Servis po kilometraži","wrench",ready("vozila",...STATE_COLLECTIONS),mileageDue,mileageDue.length+" vozila za servis",go("odrzavanje-vozila"))]:[]),
   ];
 }

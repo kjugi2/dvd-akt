@@ -5,7 +5,7 @@ import { db } from "../lib/firebase";
 import { useActiveOrg } from "../hooks/useActiveOrg";
 import LogoutButton from "./LogoutButton";
 
-export default function UserBadge() {
+export default function UserBadge({showOrganization=true}) {
   const { loading, role, orgId, fullName, user } = useActiveOrg();
   const [orgName, setOrgName] = useState(null);
 
@@ -67,7 +67,7 @@ export default function UserBadge() {
     borderRadius: 999,
     background: "rgba(255,255,255,0.06)",
     border: "1px solid rgba(255,255,255,0.10)",
-    color: "rgba(255,255,255,0.92)",
+    color: "var(--ft-text, #fff)",
     fontSize: 11,
     lineHeight: 1,
     whiteSpace: "nowrap",
@@ -84,7 +84,7 @@ export default function UserBadge() {
       role === "superadmin"
         ? "1px solid rgba(239,68,68,0.25)"
         : "1px solid rgba(59,130,246,0.22)",
-    color: "#fff",
+    color: "var(--ft-text, #fff)",
     fontSize: 11,
     fontWeight: 800,
     letterSpacing: 0.2,
@@ -97,7 +97,7 @@ export default function UserBadge() {
         display: "flex",
         alignItems: "center",
         gap: 10,
-        color: "#fff",
+        color: "var(--ft-text, #fff)",
         minWidth: 0,
       }}
     >
@@ -121,9 +121,7 @@ export default function UserBadge() {
         </div>
 
         <div className="ft-user-chips" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span className="ft-user-dvd" style={chipStyle} title={dvdLabel}>
-            {dvdLabel}
-          </span>
+          {showOrganization&&<span className="ft-user-dvd" style={chipStyle} title={dvdLabel}>{dvdLabel}</span>}
           <span className="ft-user-role" style={roleChipStyle}>{role}</span>
         </div>
       </div>

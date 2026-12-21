@@ -20,12 +20,17 @@ const shapes={
   wrench:<path d="M14 7a5 5 0 0 0-6-4l4 4-4 4-4-4a5 5 0 0 0 6 6l8 8a2 2 0 0 0 3-3l-8-8z"/>,
   warning:<><path d="M12 3 2 21h20zM12 9v5m0 3h.01"/></>,
   heart:<><path d="M20 5c-3-3-7-1-8 2-1-3-5-5-8-2-4 4 0 10 8 16 8-6 12-12 8-16z"/><path d="M3 12h5l2-4 3 7 2-3h6"/></>,
+  gauge:<><path d="M3 16a9 9 0 1 1 18 0v3H3zM12 16l4-5"/><path d="M6 13h.01M12 7h.01M18 13h.01"/></>,
+  sun:<><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></>,
+  moon:<path d="M20 15.5A9 9 0 0 1 8.5 4 9 9 0 1 0 20 15.5z"/>,
+  settings:<><circle cx="12" cy="12" r="3"/><path d="m9 3-.8 2.8-2.7.4-1.6 2.7 1.8 2.1-.1 2.1-1.7 2.1 1.6 2.7 2.7.4.8 2.7h3.3l.8-2.7 2.7-.4 1.6-2.7-1.7-2.1v-2.1l1.7-2.1-1.6-2.7-2.7-.4L12 3z" transform="translate(1.5)"/></>,
+  chevronDown:<path d="m6 9 6 6 6-6"/>,
   chevron:<path d="m9 6 6 6-6 6"/>,
   clock:<><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
 };
 export const MODULE_ICONS=Object.freeze({
   dogadaji:"calendar",oprema:"equipment",aktivnosti:"list",statistika:"chart",
-  clanovi:"users",vozila:"truck",zaduzenja:"clipboard",posudbe:"loan",
+  clanovi:"users",podmladak:"youth",vozila:"truck",kilometraza:"gauge",odrzavanjeVozila:"wrench",zaduzenja:"clipboard",posudbe:"loan",
   kontrolnaKnjiga:"checkbook",inventar:"boxes",atesti:"shield",izvjestajiSjednica:"document",
 });
 export default function FireTrackIcon({name,size=18,className=""}){

@@ -58,7 +58,9 @@ test("Kartica podmlatka ne stvara nove ovlasti za čitanje članova i događaja"
  const session=permissions=>({active:true,role:"member",permissions});
  assert.equal(mayViewYouth(session({clanovi:1})),false);
  assert.equal(mayViewYouth(session({dogadaji:3})),false);
- assert.equal(mayViewYouth(session({clanovi:1,dogadaji:1})),true);
+ assert.equal(mayViewYouth(session({clanovi:1,dogadaji:1})),false);
+ assert.equal(mayViewYouth(session({podmladak:1})),false);
+ assert.equal(mayViewYouth(session({clanovi:1,dogadaji:1,podmladak:1})),true);
 });
 test("Sklopivi filtri ugrađeni su u sve tri tražene stranice",()=>{
  for(const page of ["Dogadaji","Clanovi","Vozila"])assert.match(readFileSync("src/pages/"+page+".jsx","utf8"),/<FilterDisclosure active=/);

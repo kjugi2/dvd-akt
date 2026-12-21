@@ -5,7 +5,10 @@ export const MODULES = [
   ["aktivnosti","Događaji – popis aktivnosti","/dogadaji-aktivnosti"],
   ["statistika","Statistika","/statistika"],
   ["clanovi","Članovi","/clanovi"],
-  ["vozila","Vozila","/vozila"],
+  ["vozila","Vozila – popis vozila","/vozila"],
+  ["kilometraza","Kilometar knjižica","/kilometar-knjizica"],
+  ["odrzavanjeVozila","Održavanje vozila","/odrzavanje-vozila"],
+  ["podmladak","Djeca / mladež","/podmladak"],
   ["zaduzenja","Knjiga zaduženja","/knjiga-zaduzenja"],
   ["posudbe","Posudba opreme","/posudbe"],
   ["kontrolnaKnjiga","Kontrolna knjiga opreme","/kontrolna-knjiga"],
@@ -13,11 +16,19 @@ export const MODULES = [
   ["atesti","Pregled opreme – atesti","/atesti"],
   ["izvjestajiSjednica","Izvještaji","/izvjestaji-sjednica"],
 ];
+// Svaka stranica ima zaseban ključ. Grupa u izborniku samo okuplja vidljive stranice.
+export const NAV_GROUPS = [
+  {id:"events",label:"Događaji",icon:"calendar",main:"dogadaji",keys:["dogadaji","oprema","aktivnosti"]},
+  {id:"vehicles",label:"Vozila",icon:"truck",keys:["vozila","kilometraza","odrzavanjeVozila"]},
+  {id:"members",label:"Članstvo",keys:["clanovi","podmladak"]},
+  {id:"equipment",label:"Oprema",icon:"equipment",keys:["inventar","posudbe","zaduzenja","kontrolnaKnjiga","atesti"]},
+  {id:"reports",label:"Statistika i izvještaji",keys:["statistika","izvjestajiSjednica"]},
+];
 export const LEVELS = ["Bez pristupa","Pregled","Unos i uređivanje","Unos, uređivanje i brisanje"];
 export const LABELS = Object.fromEntries([...MODULES.map(([id,label])=>[id,label]),["lijecnicki","Uređivanje liječničkih"]]);
 export const KEYS = [...MODULES.map(([id])=>id),"lijecnicki"];
 export const DATA_MODULE = {aktivnostiKategorije:"aktivnosti",skladiste:"zaduzenja",inventarBrojaci:"inventar",inventure:"inventar"};
-export const COLLECTIONS = [...MODULES.filter(([id])=>id!=="statistika").map(([id])=>id),"aktivnostiKategorije","skladiste","inventarBrojaci","inventure"];
+export const COLLECTIONS = [...MODULES.filter(([id])=>!["statistika","podmladak"].includes(id)).map(([id])=>id),"aktivnostiKategorije","skladiste","inventarBrojaci","inventure","kilometrazaStanje","odrzavanjeStanje"];
 export function cleanPermissions(value={}) {
   return Object.fromEntries(KEYS.map(key=>[key,[0,1,2,3].includes(value?.[key])?value[key]:0]));
 }
@@ -26,8 +37,11 @@ export function level(session,key) {
   if (["admin","superadmin"].includes(session.role)) return 3;
   return session.role==="member" ? cleanPermissions(session.permissions)[DATA_MODULE[key]||key]||0 : 0;
 }
-export function mayView(session,key){return level(session,key)>=1;}
-export function mayViewYouth(session){return mayView(session,"clanovi")&&mayView(session,"dogadaji");}
+export function mayView(session,key){
+  if(["kilometrazaStanje","odrzavanjeStanje"].includes(key))return ["vozila","kilometraza","odrzavanjeVozila"].some(k=>level(session,k)>=1);
+  return level(session,key)>=1;
+}
+export function mayViewYouth(session){return mayView(session,"podmladak")&&mayView(session,"clanovi")&&mayView(session,"dogadaji");}
 export function mayEdit(session,key){return level(session,key)>=2;}
 export function mayDelete(session,key){return level(session,key)>=3;}
 // Potrebni PREGLEDI za cijelu postojeću radnu stranicu / siguran rad transakcija.
@@ -36,6 +50,7 @@ export const DEPENDENCIES = {
   dogadaji:["clanovi","vozila","oprema","aktivnosti"],
   oprema:["dogadaji"], aktivnosti:["dogadaji"],
   vozila:["dogadaji","inventar","clanovi","kontrolnaKnjiga","zaduzenja"],
+  kilometraza:["vozila"], odrzavanjeVozila:["vozila"], podmladak:["clanovi","dogadaji"],
   zaduzenja:["inventar","clanovi","vozila","kontrolnaKnjiga","posudbe"],
   posudbe:["inventar","clanovi","vozila","kontrolnaKnjiga","zaduzenja"],
   kontrolnaKnjiga:["inventar","clanovi","vozila","zaduzenja"],
@@ -47,7 +62,7 @@ export const DEPENDENCIES = {
 export function requiredViews(permissions) {
   const clean=cleanPermissions(permissions), extra=new Set();
   for(const key of KEYS) {
-    if(clean[key]>=2 || (["statistika","izvjestajiSjednica"].includes(key)&&clean[key]>=1)) {
+    if(clean[key]>=2 || (["statistika","izvjestajiSjednica","kilometraza","odrzavanjeVozila","podmladak"].includes(key)&&clean[key]>=1)) {
       for(const dependency of DEPENDENCIES[key]||[])if(clean[dependency]===0)extra.add(dependency);
     }
   }
@@ -64,6 +79,6 @@ export function fullPage(session,key){
 export function preset(name) {
   if(name==="viewer")return cleanPermissions(Object.fromEntries(MODULES.map(([key])=>[key,1])));
   if(name==="secretary")return cleanPermissions({clanovi:1,lijecnicki:2});
-  if(name==="operator")return cleanPermissions({dogadaji:2,vozila:2,zaduzenja:2,posudbe:2,kontrolnaKnjiga:2});
+  if(name==="operator")return cleanPermissions({dogadaji:2,vozila:2,zaduzenja:2,posudbe:2,kontrolnaKnjiga:2,kilometraza:2,odrzavanjeVozila:2});
   return cleanPermissions({});
 }

@@ -649,7 +649,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
                   )}
                 </div>
 
-                <div style={{ marginTop: 6, fontSize: 12, color: "#666" }}>
+                <div style={{ marginTop: 6, fontSize: 12, color: "var(--ft-muted,#666)" }}>
                   Detaljna vremena svakog člana uredi nakon spremanja kroz <b>“Vrijeme članova”</b>.
                 </div>
               </section>

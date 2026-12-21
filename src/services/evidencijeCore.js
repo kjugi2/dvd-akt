@@ -4,6 +4,7 @@ import {
   equipmentCatalog,prepareManualStock,prepareLoans,allReservations,activeLoan,loanQuantity,roundQty,matchByNumber,
 } from "../pages/evidencijaUtils.js";
 import { normalizeCalendarDate } from "../pages/calendarDates.js";
+import {STATE_COLLECTIONS,currentOdometer} from "../pages/vehicleLedgerUtils.js";
 import {equipmentGroups,equipmentBySource,currentFault,faultStartPatch,faultClosePatch,tripStartPatch,tripReturnPatch} from "../pages/operativaUtils.js";
 
 
@@ -39,6 +40,7 @@ async function mutate(org,names,prepare){
         for(const target of plan.checks||[]){
           const currentDoc=await tx.get(ref(org,target.name,target.id));
           const currentData=currentDoc.exists()?currentDoc.data():null;
+          if(target.missing){if(currentDoc.exists())throw Error(CONFLICT);continue;}
           if(!currentData||!same(target.fields.map(k=>currentData[k]??null),target.fields.map(k=>target.row[k]??null)))throw Error(CONFLICT);
         }
         for(const action of plan.writes){
@@ -216,12 +218,16 @@ function saveOperationalFault(org,uid,target,form,closing=false){
 }
 function saveVehicleTrip(org,uid,vehicleId,form,returning=false){
   if(!uid)throw Error("Nema prijavljenog korisnika.");
-  return mutate(org,["vozila","clanovi","dogadaji"],data=>{
+  return mutate(org,["vozila","clanovi","dogadaji",...STATE_COLLECTIONS],data=>{
     const vehicle=data.vozila.find(v=>v.id===vehicleId);
     if(!vehicle)throw Error("Vozilo više nije dostupno.");
     const driver=returning?null:operationPerson(data,form),event=data.dogadaji.find(e=>e.id===form.eventId);
+    const states=STATE_COLLECTIONS.map(name=>data[name].find(r=>r.id===vehicleId));
+    const latest=currentOdometer(vehicle,...states);
+    if(!returning&&form.kmOd!==""&&form.kmOd!=null&&latest!==null&&Number(String(form.kmOd).replace(",","."))<latest)throw Error("Početna kilometraža manja je od zadnjeg evidentiranog stanja. Provjeri kilometar knjižicu.");
     const patch=returning?tripReturnPatch(vehicle,form,uid):tripStartPatch(vehicle,form,newId(org,"vozila"),uid,driver,event);
-    return {checks:[operationCheck("vozila",vehicle),...(event&&!returning?[check("dogadaji",event,["vozila","naziv","naslov","updatedAt"])]:[])],writes:[{name:"vozila",id:vehicleId,data:patch}]};
+    const stateChecks=STATE_COLLECTIONS.map((name,i)=>states[i]?check(name,states[i],["version"]):{name,id:vehicleId,missing:true});
+    return {checks:[operationCheck("vozila",vehicle),...stateChecks,...(event&&!returning?[check("dogadaji",event,["vozila","naziv","naslov","updatedAt"])]:[])],writes:[{name:"vozila",id:vehicleId,data:patch}]};
   });
 }
 

@@ -1,25 +1,52 @@
-import { NavLink } from "react-router-dom";
-import logo from "/logo.png";
+import {useEffect,useState} from "react";
+import {NavLink,useLocation} from "react-router-dom";
 import {useActiveOrg} from "../hooks/useActiveOrg";
-import {MODULES,mayView,mayViewYouth} from "../pages/permissionsUtils";
+import {MODULES,NAV_GROUPS,mayView,mayViewYouth} from "../pages/permissionsUtils";
 import FireTrackIcon,{MODULE_ICONS} from "./FireTrackIcon";
 import "./Sidebar.css";
 
+const shortLabels={oprema:"Oprema",aktivnosti:"Popis aktivnosti",vozila:"Popis vozila",posudbe:"Posudbe opreme",kontrolnaKnjiga:"Kontrolna knjiga"};
+const modules=Object.fromEntries(MODULES.map(([key,label,path])=>[key,{key,label,path}]));
 export default function Sidebar({onClose}){
   const session=useActiveOrg(),{orgId,role,active}=session;
-  const base="/app/"+orgId;
-  const linkClass=({isActive})=>"navlink"+(isActive?" active":"");
-  const item=(to,label,icon,key=to)=><NavLink key={key} end to={to} className={linkClass}><FireTrackIcon name={icon}/><span>{label}</span></NavLink>;
+  const {pathname}=useLocation(),base="/app/"+orgId;
+  const [expanded,setExpanded]=useState({events:true,vehicles:true,equipment:true,admin:false});
+  const visible=key=>key==="podmladak"?mayViewYouth(session):mayView(session,key);
+  const adminItems=[{key:"accounts",path:"/korisnici",label:"Korisnici i dozvole",icon:"key"},{key:"backup",path:"/sigurnosne-kopije",label:"Sigurnosne kopije",icon:"backup"}];
+  useEffect(()=>{
+    const group=NAV_GROUPS.find(g=>g.keys.some(k=>pathname===base+modules[k].path));
+    const key=group?.id||(adminItems.some(m=>pathname===base+m.path)?"admin":null);
+    if(key)setExpanded(old=>({...old,[key]:true}));
+  },[pathname,base]);
+  const toggle=id=>setExpanded(old=>({...old,[id]:!old[id]}));
+  const linkClass=child=>({isActive})=>"navlink"+(child?" nav-child":"")+(isActive?" active":"");
+  const link=(to,label,icon,key=to,child=false)=><NavLink key={key} end to={to} className={linkClass(child)}>{icon&&<FireTrackIcon name={icon}/>}<span>{label}</span></NavLink>;
+  const item=(key,child=false)=>{const m=modules[key];return link(base+m.path,child?(shortLabels[key]||m.label):m.label,child&&!["kilometraza","odrzavanjeVozila"].includes(key)?null:MODULE_ICONS[key],key,child);};
+  const group=g=>{
+    const keys=g.keys.filter(key=>visible(key));
+    if(!keys.length)return null;
+    if(!g.icon)return keys.map(key=>item(key));
+    const main=g.main&&keys.includes(g.main)?g.main:null,children=keys.filter(k=>k!==main);
+    const open=!!expanded[g.id],control="ft-nav-"+g.id;
+    return <div className="ft-nav-group" key={g.id}>
+      <div className="ft-nav-group-head">
+        {main?item(main):<button type="button" className="ft-nav-section" onClick={()=>toggle(g.id)} aria-expanded={open} aria-controls={control}><FireTrackIcon name={g.icon}/><span>{g.label}</span><FireTrackIcon name="chevronDown" className="ft-nav-arrow"/></button>}
+        {main&&children.length>0&&<button type="button" aria-label={(open?"Zatvori ":"Otvori ")+g.label} className="ft-nav-expand" onClick={()=>toggle(g.id)} aria-controls={control} aria-expanded={open}><FireTrackIcon name="chevronDown"/></button>}
+      </div>
+      {children.length>0&&<div className="ft-nav-children" id={control} hidden={!open}>{children.map(k=>item(k,true))}</div>}
+    </div>;
+  };
   return <aside id="ft-sidebar" className="sidebar" aria-label="Glavni izbornik">
     <button id="ft-mobile-close" type="button" className="ft-menu-close" aria-label="Zatvori izbornik" onClick={onClose}>×</button>
-    <img src={logo} alt="Logo"/><h2>FireTrack</h2>
+    <div className="ft-sidebar-brand" aria-label="FireTrack"><span>Fire</span>Track</div>
     <nav onClick={e=>{if(e.target.closest("a"))onClose?.();}}>
-      {role==="superadmin"?item("/superadmin","Superadmin","shield"):active&&orgId&&<>
-        {item(base+"/","Početna","home")}
-        {MODULES.filter(([key])=>mayView(session,key)).map(([key,label,path])=>item(base+path,label,MODULE_ICONS[key],key))}
-        {mayViewYouth(session)&&item(base+"/podmladak","Djeca / podmladak","youth")}
-        {role==="admin"&&item(base+"/korisnici","Korisnici i dozvole","key")}
-        {role==="admin"&&item(base+"/sigurnosne-kopije","Sigurnosne kopije","backup")}
+      {role==="superadmin"?link("/superadmin","Superadmin","shield"):active&&orgId&&<>
+        {link(base+"/","Početna","home")}
+        {NAV_GROUPS.map(group)}
+        {role==="admin"&&<div className="ft-nav-group ft-nav-admin">
+          <button type="button" className="ft-nav-section" aria-expanded={!!expanded.admin} aria-controls="ft-nav-admin" onClick={()=>toggle("admin")}><FireTrackIcon name="settings"/><span>Administracija</span><FireTrackIcon name="chevronDown" className="ft-nav-arrow"/></button>
+          <div className="ft-nav-children" id="ft-nav-admin" hidden={!expanded.admin}>{adminItems.map(m=>link(base+m.path,m.label,null,m.key,true))}</div>
+        </div>}
       </>}
     </nav>
   </aside>;
