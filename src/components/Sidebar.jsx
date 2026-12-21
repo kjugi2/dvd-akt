@@ -40,7 +40,7 @@ export default function Sidebar({onClose}){
     <button id="ft-mobile-close" type="button" className="ft-menu-close" aria-label="Zatvori izbornik" onClick={onClose}>×</button>
     <div className="ft-sidebar-brand" aria-label="FireTrack"><span>Fire</span>Track</div>
     <nav onClick={e=>{if(e.target.closest("a"))onClose?.();}}>
-      {role==="superadmin"?link("/superadmin","Superadmin","shield"):active&&orgId&&<>
+      {role==="superadmin"?<NavLink to="/superadmin" className={linkClass(false)}><FireTrackIcon name="building"/><span>DVD društva</span></NavLink>:active&&orgId&&<>
         {link(base+"/","Početna","home")}
         {NAV_GROUPS.map(group)}
         {role==="admin"&&<div className="ft-nav-group ft-nav-admin">

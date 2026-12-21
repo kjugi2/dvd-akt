@@ -1,6 +1,6 @@
 // src/pages/SuperAdminOrg.jsx
-import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useParams } from "react-router-dom";
 import {
   collection,
   doc,
@@ -15,6 +15,9 @@ import {
 } from "firebase/firestore";
 import { db } from "../lib/firebase";
 
+import FireTrackIcon from "../components/FireTrackIcon";
+import { AdminStats, AdminStatus, AdminFilters, AdminNotice, AdminIdentity } from "../components/SuperAdminUI";
+import { isOrgActive, isUserActive, roleLabel, filterRecords, recordCounts } from "./superAdminUtils";
 import "./SuperAdmin.css";
 
 function emailKey(email) {
@@ -26,77 +29,22 @@ function safeDocIdFromEmail(email) {
   return emailKey(email).replaceAll("/", "_");
 }
 
-/** Soft, modern button (JSX-only styling, bez diranja CSS-a) */
-function SoftBtn({
-  children,
-  onClick,
-  type = "button",
-  disabled,
-  variant = "neutral", // neutral | danger
-  title,
-}) {
-  const base = {
-    background: "transparent",
-    border: "1px solid #e5e7eb",
-    boxShadow: "none",
-    padding: "8px 12px",
-    borderRadius: 10,
-    color: "#374151",
-    fontWeight: 600,
-    fontSize: 14,
-    cursor: disabled ? "not-allowed" : "pointer",
-    opacity: disabled ? 0.6 : 1,
-    transition: "all .18s ease",
-    userSelect: "none",
-  };
-
-  const danger = {
-    ...base,
-    border: "1px solid #fecaca",
-    color: "#b91c1c",
-  };
-
-  const style = variant === "danger" ? danger : base;
-
-  return (
-    <button
-      type={type}
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      style={style}
-      onMouseEnter={(e) => {
-        if (disabled) return;
-        if (variant === "danger") {
-          e.currentTarget.style.background = "#fef2f2";
-          e.currentTarget.style.borderColor = "#fca5a5";
-        } else {
-          e.currentTarget.style.background = "#f3f4f6";
-          e.currentTarget.style.borderColor = "#d1d5db";
-        }
-      }}
-      onMouseLeave={(e) => {
-        if (variant === "danger") {
-          e.currentTarget.style.background = "transparent";
-          e.currentTarget.style.borderColor = "#fecaca";
-        } else {
-          e.currentTarget.style.background = "transparent";
-          e.currentTarget.style.borderColor = "#e5e7eb";
-        }
-      }}
-    >
-      {children}
-    </button>
-  );
+export default function SuperAdminOrg() {
+  const { orgId } = useParams();
+  // Reset form and subscription state when a different society is opened.
+  return <SuperAdminOrgDetail key={orgId} orgId={orgId}/>;
 }
 
-export default function SuperAdminOrg() {
-  const nav = useNavigate();
-  const { orgId } = useParams();
-
+function SuperAdminOrgDetail({ orgId }) {
   const [org, setOrg] = useState(null);
   const [members, setMembers] = useState([]);
   const [msg, setMsg] = useState("");
+  const [orgReady, setOrgReady] = useState(false);
+  const [membersReady, setMembersReady] = useState(false);
+  const [orgError, setOrgError] = useState("");
+  const [membersError, setMembersError] = useState("");
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("all");
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -107,6 +55,10 @@ export default function SuperAdminOrg() {
   const [editId, setEditId] = useState(null); // docId (stari)
   const [editFullName, setEditFullName] = useState("");
   const [editEmail, setEditEmail] = useState("");
+  const editPanel = useRef(null);
+  useEffect(()=>{
+    if (editId) editPanel.current?.focus();
+  }, [editId]);
 
   const membersRef = useMemo(() => {
     if (!orgId) return null;
@@ -115,40 +67,39 @@ export default function SuperAdminOrg() {
 
   useEffect(() => {
     if (!orgId) {
-      setOrg(null);
-      setMsg("Greška: nema orgId u URL-u.");
+      setOrgError("Društvo nije odabrano.");
       return;
     }
-
-    (async () => {
-      try {
-        const snap = await getDoc(doc(db, "orgs", orgId));
-        setOrg(snap.exists() ? { id: snap.id, ...snap.data() } : null);
-        setMsg("");
-      } catch (e) {
-        console.error("[SuperAdminOrg] get org failed:", e);
-        setMsg(`Greška: ${e?.code || e?.message}`);
-      }
-    })();
+    let live = true;
+    getDoc(doc(db, "orgs", orgId)).then(snap => {
+      if (!live) return;
+      if (!snap.exists()) setOrgError("Društvo nije pronađeno.");
+      else setOrg({ ...snap.data(), id: snap.id });
+      setOrgReady(true);
+    }).catch(error => {
+      if (!live) return;
+      console.error("[SuperAdminOrg] get org failed:", error);
+      setOrgError("Podaci o društvu nisu dostupni.");
+    });
+    return () => { live = false; };
   }, [orgId]);
 
   useEffect(() => {
     if (!membersRef) return;
-
-    const unsub = onSnapshot(
-      membersRef,
-      (snap) => setMembers(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      (e) => {
-        console.error("[SuperAdminOrg] members onSnapshot error:", e);
-        setMsg(`Greška pri učitavanju članova: ${e?.code || e?.message}`);
-      }
-    );
-
-    return () => unsub();
+    return onSnapshot(membersRef, snap => {
+      setMembers(snap.docs.map(d => ({ ...d.data(), id: d.id })));
+      setMembersReady(true);
+      setMembersError("");
+    }, error => {
+      console.error("[SuperAdminOrg] members onSnapshot error:", error);
+      setMembersReady(false);
+      setMembersError("Popis korisnika nije dostupan.");
+    });
   }, [membersRef]);
 
   async function addMember(e) {
     e.preventDefault();
+    if (busy || !orgReady || !membersReady || !org) return;
     setMsg("");
 
     if (!orgId) {
@@ -188,11 +139,10 @@ export default function SuperAdminOrg() {
       setFullName("");
       setEmail("");
       setRole("admin");
-      setMsg("✅ Član dodan + userIndex upisan. Sad korisnik može napraviti račun na /registracija.");
+      setMsg("Korisnik je dodan. S ovom e-mail adresom može dovršiti registraciju računa.");
     } catch (err) {
       console.error("[SuperAdminOrg] addMember failed:", err);
       setMsg(`❌ Ne mogu dodati člana: ${err?.code || err?.message}`);
-      alert("Dodavanje nije uspjelo. Pogledaj Console (F12).");
     } finally {
       setBusy(false);
     }
@@ -212,7 +162,7 @@ export default function SuperAdminOrg() {
   }
 
   async function saveEdit(m) {
-    if (!orgId) return;
+    if (!orgId || busy || !membersReady) return;
 
     const newName = String(editFullName || "").trim();
     const newEmail = emailKey(editEmail);
@@ -241,7 +191,7 @@ export default function SuperAdminOrg() {
           updatedAt: serverTimestamp(),
         });
 
-        setMsg("✅ Ažurirano.");
+        setMsg("Podaci korisnika su spremljeni.");
         cancelEdit();
         return;
       }
@@ -255,7 +205,7 @@ export default function SuperAdminOrg() {
 
       const existsIndex = await getDoc(doc(db, "userIndex", newId));
       if (existsIndex.exists()) {
-        setMsg("❌ Taj email već postoji u userIndex (netko drugi).");
+        setMsg("❌ Ta e-mail adresa već je povezana s drugim korisnikom.");
         return;
       }
 
@@ -280,7 +230,7 @@ export default function SuperAdminOrg() {
       await deleteDoc(doc(db, "orgs", orgId, "members", oldId));
       await deleteDoc(doc(db, "userIndex", oldId));
 
-      setMsg("✅ Ažurirano (email promijenjen).");
+      setMsg("Podaci korisnika su spremljeni; e-mail adresa je promijenjena.");
       cancelEdit();
     } catch (err) {
       console.error("[SuperAdminOrg] saveEdit failed:", err);
@@ -291,8 +241,8 @@ export default function SuperAdminOrg() {
   }
 
   async function deleteMember(m) {
-    if (!orgId) return;
-    if (!window.confirm("Obrisati ovog člana?")) return;
+    if (!orgId || busy || !membersReady) return;
+    if (!window.confirm("Ukloniti korisnika "+(m.fullName || m.email)+" iz ovog društva? Izgubit će pristup društvu.")) return;
 
     const em = emailKey(m.email);
     const id = safeDocIdFromEmail(em);
@@ -304,7 +254,7 @@ export default function SuperAdminOrg() {
       await deleteDoc(doc(db, "userIndex", id));
 
       if (editId === id) cancelEdit();
-      setMsg("🗑️ Član obrisan.");
+      setMsg("Korisnik je uklonjen iz društva.");
     } catch (err) {
       console.error("[SuperAdminOrg] deleteMember failed:", err);
       setMsg(`❌ Ne mogu obrisati: ${err?.code || err?.message}`);
@@ -313,169 +263,53 @@ export default function SuperAdminOrg() {
     }
   }
 
-  if (!orgId) {
-    return (
-      <div className="sa-page">
-        <div className="sa-wrap">
-          <div className="sa-topbar">
-            <div className="sa-title">
-              <h1>Superadmin – društvo</h1>
-              <p>Nema orgId u URL-u. Otvori društvo kroz /superadmin.</p>
-            </div>
+  const counts = recordCounts(members, "user");
+  const rows = filterRecords(members, search, status, "user");
+  const editingMember = members.find(m=>m.id===editId);
+  const msgError = /^(❌|Greška|Upiši|Ne mogu)/.test(msg);
 
+  return <div className="sa-page">
+    <Link to="/superadmin" className="sa-back"><FireTrackIcon name="chevron" className="sa-back-arrow" size={16}/> Sva društva</Link>
+    <header className="sa-heading">
+      <div><h2>{org?.name || "DVD društvo"}</h2><p>Upravljanje korisničkim računima i pristupom društvu.</p></div>
+      {org && <AdminStatus active={isOrgActive(org)}/>}
+    </header>
+    {orgError ? <AdminNotice error>{orgError}</AdminNotice> : !orgReady ? <section className="sa-panel sa-empty">Učitavanje društva…</section> : <>
+      <AdminStats counts={counts} kind="user" ready={membersReady}/>
+      <section className="sa-panel sa-create">
+        <div className="sa-panel-head"><h3>Dodaj korisnika</h3></div>
+        <form className="sa-user-form" onSubmit={addMember}>
+          <label className="sa-field"><span>Ime i prezime</span><input value={fullName} onChange={e=>setFullName(e.target.value)} placeholder="Ime i prezime" required disabled={busy}/></label>
+          <label className="sa-field"><span>E-mail za prijavu</span><input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="ime@primjer.hr" required disabled={busy}/></label>
+          <label className="sa-field"><span>Uloga</span><select value={role} onChange={e=>setRole(e.target.value)} disabled={busy}><option value="admin">Administrator</option><option value="member">Član</option></select></label>
+          <button type="submit" className="sa-button sa-primary" disabled={busy || !membersReady}><FireTrackIcon name="plus"/>{busy ? "Pričekaj…" : "Dodaj korisnika"}</button>
+        </form>
+        <p className="sa-help">Nakon dodavanja korisnik može registrirati račun s upisanom e-mail adresom.</p>
+      </section>
+      {msg && <AdminNotice error={msgError}>{msg}</AdminNotice>}
+      {editingMember && <section className="sa-panel sa-create" ref={editPanel} tabIndex={-1} aria-label="Uredi korisnika">
+        <div className="sa-panel-head"><h3>Uredi korisnika</h3><span>{editingMember.email}</span></div>
+        <form className="sa-edit-form" onSubmit={e=>{e.preventDefault();saveEdit(editingMember);}}>
+          <label className="sa-field"><span>Ime i prezime</span><input value={editFullName} onChange={e=>setEditFullName(e.target.value)} required disabled={busy}/></label>
+          <label className="sa-field"><span>E-mail za prijavu</span><input type="email" value={editEmail} onChange={e=>setEditEmail(e.target.value)} required disabled={busy}/></label>
+          <div className="sa-actions"><button type="button" className="sa-button" onClick={cancelEdit} disabled={busy}>Odustani</button><button type="submit" className="sa-button sa-primary" disabled={busy || !membersReady}>Spremi</button></div>
+        </form>
+        <p className="sa-help">Ovdje se uređuju podaci pristupa društvu, ne lozinka ili e-mail postojećeg Firebase računa.</p>
+      </section>}
+      <section className="sa-panel">
+        <div className="sa-panel-head"><h3>Korisnici društva</h3><span>{membersReady ? rows.length+" od "+members.length+" korisnika" : ""}</span></div>
+        <AdminFilters search={search} setSearch={setSearch} status={status} setStatus={setStatus} user/>
+        {membersError ? <div className="sa-panel-message"><AdminNotice error>{membersError}</AdminNotice></div> : !membersReady ? <div className="sa-empty">Učitavanje korisnika…</div> : !rows.length ? <div className="sa-empty">{members.length ? "Nema rezultata pretrage." : "Još nema korisnika u društvu."}</div> :
+          <div className="sa-list">{rows.map(member=><article className="sa-row sa-user-row" key={member.id}>
+            <AdminIdentity name={member.fullName || "Bez imena"} detail={member.email || member.id} icon="users"/>
+            <span className={"sa-role "+(member.role==="admin"?"sa-role-admin":"")}>{roleLabel(member.role)}</span>
+            <AdminStatus active={isUserActive(member)} user/>
             <div className="sa-actions">
-              <SoftBtn onClick={() => nav("/superadmin")}>← Natrag</SoftBtn>
+              <button type="button" className="sa-button" onClick={()=>startEdit(member)} disabled={busy || editId===member.id}>Uredi</button>
+              <button type="button" className="sa-button sa-danger" onClick={()=>deleteMember(member)} disabled={busy}>Obriši</button>
             </div>
-          </div>
-
-          {msg ? <div className="sa-msg">{msg}</div> : null}
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="sa-page">
-      <div className="sa-wrap">
-        <div className="sa-topbar">
-          <div className="sa-title">
-            <h1>{org ? org.name : "Društvo"}</h1>
-            <p>Dodaj člana (email je login). Automatski se upisuje i userIndex.</p>
-          </div>
-
-          <div className="sa-actions">
-            <SoftBtn onClick={() => nav("/superadmin")}>← Natrag</SoftBtn>
-          </div>
-        </div>
-
-        <div className="sa-card">
-          <div className="sa-cardhead">
-            <h3>Dodaj člana</h3>
-          </div>
-
-          <form onSubmit={addMember} className="sa-form sa-form-3">
-            <input
-              className="sa-input"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="Ime i prezime (npr. Ivan Horvat)"
-              disabled={busy}
-            />
-            <input
-              className="sa-input"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="Email (login) npr. ivan@gmail.com"
-              disabled={busy}
-            />
-            <select
-              className="sa-input"
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-              disabled={busy}
-            >
-              <option value="admin">admin</option>
-              <option value="member">member</option>
-            </select>
-
-            <div className="sa-form-actions">
-              <button className="sa-btn" type="submit" disabled={busy}>
-                {busy ? "Spremam..." : "Dodaj člana"}
-              </button>
-            </div>
-          </form>
-
-          {msg ? <div className="sa-msg">{msg}</div> : null}
-        </div>
-
-        <div className="sa-card">
-          <div className="sa-cardhead">
-            <h3>Članovi</h3>
-            <span className="sa-pill">
-              Ukupno: <b>{members.length}</b>
-            </span>
-          </div>
-
-          <div className="sa-list">
-            {members.map((m) => {
-              const isEditing = editId === m.id;
-
-              return (
-                <div className="sa-row" key={m.id}>
-                  <div className="sa-orgbtn" style={{ cursor: "default" }}>
-                    <div className="sa-orgname">
-                      <span
-                        className="sa-dot"
-                        style={{ background: m.active ? "#128e16" : "#b3261e" }}
-                      />
-                      {isEditing ? (
-                        <input
-                          className="sa-input"
-                          value={editFullName}
-                          onChange={(e) => setEditFullName(e.target.value)}
-                          placeholder="Ime i prezime"
-                          disabled={busy}
-                          style={{ maxWidth: 360 }}
-                        />
-                      ) : (
-                        m.fullName || "(bez imena)"
-                      )}
-                    </div>
-
-                    <div className="sa-meta">
-                      {isEditing ? (
-                        <input
-                          className="sa-input"
-                          value={editEmail}
-                          onChange={(e) => setEditEmail(e.target.value)}
-                          placeholder="Email"
-                          disabled={busy}
-                          style={{ maxWidth: 360 }}
-                        />
-                      ) : (
-                        <>
-                          {m.email} • role: {m.role} • active: {String(m.active)}
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="sa-right" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span className="sa-meta">id: {m.id}</span>
-
-                    {isEditing ? (
-                      <>
-                        <button
-                          className="sa-btn"
-                          onClick={() => saveEdit(m)}
-                          disabled={busy}
-                          type="button"
-                        >
-                          Spremi
-                        </button>
-                        <SoftBtn onClick={cancelEdit} disabled={busy}>
-                          Odustani
-                        </SoftBtn>
-                      </>
-                    ) : (
-                      <>
-                        <SoftBtn onClick={() => startEdit(m)} disabled={busy}>
-                          Uredi
-                        </SoftBtn>
-                        <SoftBtn onClick={() => deleteMember(m)} disabled={busy} variant="danger">
-                          Obriši
-                        </SoftBtn>
-                      </>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-
-            {members.length === 0 ? <div className="sa-empty">Nema članova još.</div> : null}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+          </article>)}</div>}
+      </section>
+    </>}
+  </div>;
 }
