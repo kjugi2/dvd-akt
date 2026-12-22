@@ -520,3 +520,7 @@
  }
  .app-container .ft-theme-switch {display:none}
 }
+
+.ft-super-workspace { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 14px; margin:12px 16px 0; padding:10px 14px; border:1px solid var(--ft-border); background:var(--ft-muted-surface); border-radius:10px; font-size:13px; color:var(--ft-text); }
+.ft-super-workspace>span { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.ft-super-workspace a { color:var(--ft-red-text,#b3261e); font-weight:650; }

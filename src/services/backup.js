@@ -11,6 +11,11 @@ export async function exportOrgBackup({orgId,user,selected,format,onProgress,ass
   };
   const requireAdmin=async()=>{
     checkSession();
+    if(user.uid===import.meta.env.VITE_SUPERADMIN_UID){
+      const org=await firestore.getDocFromServer(firestore.doc(db,"orgs",orgId));
+      if(!org.exists()||org.metadata.fromCache||org.metadata.hasPendingWrites||(org.data().status??"active")!=="active")throw Error("Društvo nije aktivno ili nije dostupno.");
+      checkSession();return;
+    }
     const [index,member,org]=await Promise.all([
       firestore.getDocFromServer(firestore.doc(db,"userIndex",email)),
       firestore.getDocFromServer(firestore.doc(db,"orgs",orgId,"members",email)),

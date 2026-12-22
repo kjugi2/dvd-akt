@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { Link,useLocation } from "react-router-dom";
 import { useActiveOrg } from "../hooks/useActiveOrg";
 import Sidebar from "./Sidebar";
 import Footer from "./Footer";
@@ -24,7 +24,7 @@ export default function AppShell({ children, title, icon = "building" }) {
     media.addEventListener("change",resize);
     return()=>{document.removeEventListener("keydown",key);media.removeEventListener("change",resize);};
   },[menuOpen]);
-  const { orgName, user } = useActiveOrg();
+  const { orgName, user,isSuperAdmin,orgId } = useActiveOrg();
   const heading = title || orgName || "FireTrack";
   const themeKey=user?.uid?"firetrack:theme:"+user.uid:null;
   const [themeState,setThemeState]=useState({key:null,theme:"light"});
@@ -54,6 +54,7 @@ export default function AppShell({ children, title, icon = "building" }) {
         </div>
 
         <div className="content content--fluid" ref={contentRef}>
+          {isSuperAdmin&&orgId&&<div className="ft-super-workspace"><span><FireTrackIcon name="shield" size={18}/> Radiš kao SuperAdmin u društvu <strong>{orgName}</strong></span><Link to={"/superadmin/"+encodeURIComponent(orgId)}>Povratak u SuperAdmin</Link></div>}
           {children}
         </div>
 

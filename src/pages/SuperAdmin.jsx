@@ -83,6 +83,7 @@ export default function SuperAdmin() {
             <Link className="sa-org-link" to={"/superadmin/"+encodeURIComponent(org.id)}><AdminIdentity name={org.name || "Društvo bez naziva"} detail={"ID: "+org.id}/></Link>
             <AdminStatus active={isOrgActive(org)}/>
             <div className="sa-actions">
+              {isOrgActive(org)&&<Link className="sa-button sa-primary" to={"/app/"+encodeURIComponent(org.id)}><FireTrackIcon name="building"/>Ulaz u društvo</Link>}
               <Link className="sa-button" to={"/superadmin/"+encodeURIComponent(org.id)}><FireTrackIcon name="users"/>Korisnici<FireTrackIcon name="chevron" size={14}/></Link>
               <button type="button" className={"sa-button "+(isOrgActive(org)?"sa-danger":"sa-activate")} disabled={busy} onClick={()=>toggleOrg(org)}>{isOrgActive(org)?"Deaktiviraj":"Aktiviraj"}</button>
             </div>

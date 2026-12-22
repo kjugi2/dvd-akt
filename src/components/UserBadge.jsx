@@ -4,7 +4,7 @@ import LogoutButton from "./LogoutButton";
 const roleNames = { admin: "Administrator", member: "Član", superadmin: "Superadministrator" };
 
 export default function UserBadge({ showOrganization = true }) {
-  const { loading, role, orgName, user, fullName } = useActiveOrg();
+  const { loading, role, orgName, user, fullName,isSuperAdmin } = useActiveOrg();
   if (loading || !user) return null;
 
   const name = fullName?.trim() || user.displayName?.trim() || user.email || "Korisnik";
@@ -12,7 +12,7 @@ export default function UserBadge({ showOrganization = true }) {
   const initials = (parts.length > 1
     ? parts[0][0] + parts[parts.length - 1][0]
     : Array.from(name).slice(0, 2).join("")).toLocaleUpperCase("hr-HR");
-  const roleLabel = roleNames[role] || "Korisnik";
+  const roleLabel = isSuperAdmin?roleNames.superadmin:roleNames[role] || "Korisnik";
 
   return (
     <div className="ft-user-badge">

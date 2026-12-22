@@ -4,6 +4,7 @@ import { Routes, Route, Navigate, Outlet } from "react-router-dom";
 
 import AppShell from "./components/AppShell";
 import AuthGate from "./components/AuthGate";
+import SessionTimeout from "./components/SessionTimeout";
 
 import SuperAdminGate from "./components/SuperAdminGate";
 import SuperAdmin from "./pages/SuperAdmin";
@@ -168,4 +169,4 @@ function AppRouter() {
     </Routes>
   );
 }
-export default function App(){return <ActiveOrgProvider><AppRouter/></ActiveOrgProvider>;}
+export default function App(){return <ActiveOrgProvider><SessionTimeout><AppRouter/></SessionTimeout></ActiveOrgProvider>;}

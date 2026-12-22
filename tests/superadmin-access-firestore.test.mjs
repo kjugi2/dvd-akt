@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {initializeTestEnvironment,assertFails,assertSucceeds} from "@firebase/rules-unit-testing";
+import {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,serverTimestamp,writeBatch} from "firebase/firestore";
+import {saveAccountAccess,recordFirstLogin,recordWorkspaceEntry} from "../src/services/accountAccess.js";
+if(!process.env.FIRESTORE_EMULATOR_HOST)throw Error("Pokreni samo u emulatoru.");
+const SUPER="superadmin-test",rules=readFileSync("firestore.rules","utf8").replace(/request\.auth\.uid == '[^']+'/,"request.auth.uid == '"+SUPER+"'");
+const env=await initializeTestEnvironment({projectId:"demo-firetrack",firestore:{host:"127.0.0.1",port:8085,rules}});
+const actor=(id,superAdmin=false)=>({uid:id,email:id+"@example.test",isSuperAdmin:superAdmin});
+const dbFor=(id,verified=true)=>env.authenticatedContext(id,{email:id+"@example.test",email_verified:verified}).firestore();
+const account=(db,email)=>doc(db,"userIndex",email);
+const member=(db,org,email)=>doc(db,"orgs",org,"members",email);
+const form=(email,role="admin",clanId="")=>({email,fullName:email.split("@")[0],role,clanId,active:true,permissions:{dogadaji:2}});
+const get=async(db,org,email)=>({...((await getDoc(member(db,org,email))).data()),id:email});
+try{
+ await env.clearFirestore();
+ await env.withSecurityRulesDisabled(async c=>{
+  const db=c.firestore();
+  for(const id of ["a","b","inactive"])await setDoc(doc(db,"orgs",id),{name:id,status:id==="inactive"?"inactive":"active"});
+  await setDoc(doc(db,"orgs","a","clanovi","p"),{ime:"Član",prezime:"A"});
+  await setDoc(doc(db,"orgs","b","clanovi","q"),{ime:"Član",prezime:"B"});
+ });
+ const owner=dbFor(SUPER,false),admin=dbFor("admin"),normal=dbFor("member"),unverified=dbFor("member",false),ownerActor=actor(SUPER,true),adminActor=actor("admin");
+ const save=(db,who,org,f,original=null,bootstrap=false)=>saveAccountAccess(db,{actor:who,orgId:org,form:f,original,bootstrap});
+ await save(owner,ownerActor,"a",form("admin@example.test"),null,true);
+ assert.equal((await getDoc(account(owner,"admin@example.test"))).data().orgId,"a");
+ assert.equal((await getDoc(member(owner,"a","admin@example.test"))).data().role,"admin");
+ await assertSucceeds(getDocs(collection(admin,"orgs","a","clanovi")));
+ await assertFails(getDocs(collection(admin,"orgs","b","clanovi")));
+ await assertSucceeds(setDoc(doc(owner,"orgs","b","clanovi","super-added"),{ime:"Dodao SuperAdmin"}));
+ await assertSucceeds(getDocs(collection(owner,"orgs","a","clanovi")));
+ await assert.rejects(()=>save(owner,ownerActor,"b",form("admin@example.test"),null,true));
+ await assert.rejects(()=>save(admin,adminActor,"a",form("member@example.test","member"),null,true));
+ await assert.rejects(()=>save(admin,adminActor,"a",form("cross@example.test","member","q")));
+ await save(admin,adminActor,"a",form("member@example.test","member","p"));
+ const data=await get(owner,"a","member@example.test");
+ assert.equal(data.clanId,"p");
+ await assertFails(recordFirstLogin(unverified,"a","member@example.test"));
+ await recordFirstLogin(normal,"a","member@example.test");
+ const after=await get(owner,"a","member@example.test");
+ assert.ok(after.firstLoginAt);
+ await recordFirstLogin(normal,"a","member@example.test");
+ await assertFails(updateDoc(member(normal,"a","member@example.test"),{firstLoginAt:serverTimestamp()}));
+ await assertFails(updateDoc(member(normal,"a","member@example.test"),{permissions:{inventar:3}}));
+ await assertFails(recordFirstLogin(normal,"a","admin@example.test"));
+ // Changing the login email as SuperAdmin moves both records atomically, retaining roster link but requiring a new confirmed login.
+ await save(owner,ownerActor,"a",form("new@example.test","member","p"),after);
+ assert.equal((await getDoc(member(owner,"a","member@example.test"))).exists(),false);
+ assert.equal((await getDoc(account(owner,"member@example.test"))).exists(),false);
+ const renamed=await get(owner,"a","new@example.test");assert.equal(renamed.clanId,"p");assert.equal(renamed.firstLoginAt,undefined);
+ await assertFails(getDoc(doc(normal,"orgs","a","clanovi","p")));
+ await save(owner,ownerActor,"a",{...form("new@example.test","member","p"),active:false},renamed);
+ await assertFails(getDoc(doc(dbFor("new"),"orgs","a","dogadaji","x")));
+ await recordWorkspaceEntry(owner,"a",ownerActor);
+ await assertFails(recordWorkspaceEntry(owner,"inactive",ownerActor));
+ await assertFails(recordWorkspaceEntry(admin,"b",adminActor));
+ const logs=await getDocs(collection(admin,"orgs","a","accountAudit"));
+ assert.equal(logs.size,5);
+ assert.ok(logs.docs.some(d=>d.data().actorRole==="superadmin"&&d.data().action==="workspaceEntry"));
+ assert.ok(logs.docs.some(d=>d.data().actorRole==="admin"&&d.data().action==="accessGranted"));
+ await assertFails(deleteDoc(logs.docs[0].ref));
+ await assertFails(getDocs(collection(normal,"orgs","a","accountAudit")));
+ await assertFails(setDoc(doc(admin,"orgs","a","accountAudit","fake"),{actorUid:SUPER,actorEmail:ownerActor.email,actorRole:"superadmin",action:"workspaceEntry",accountEmail:"",previousEmail:"",at:serverTimestamp()}));
+ // SuperAdmin cannot create an orphaned account index or steal an existing global index.
+ await assertFails(setDoc(account(owner,"orphan@example.test"),{email:"orphan@example.test",fullName:"Orphan",orgId:"a",role:"admin",active:true,updatedAt:serverTimestamp()}));
+ console.log("PROLAZ: prvi administrator, pristup članova, granice DVD-a, prva prijava, promjena e-maila i zapisnik.");
+}finally{await env.cleanup();}

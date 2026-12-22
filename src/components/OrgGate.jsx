@@ -1,21 +1,21 @@
 // src/components/OrgGate.jsx
-import { Navigate, useParams } from "react-router-dom";
+import { Link,Navigate, useParams } from "react-router-dom";
 import { useActiveOrg } from "../hooks/useActiveOrg";
 
 export default function OrgGate({ children }) {
   const { orgId: routeOrgId } = useParams();
-  const { loading, role, orgId, active, error } = useActiveOrg();
+  const { loading, role, orgId, active, error,isSuperAdmin } = useActiveOrg();
 
   if (loading) return null;
 
-  if (role === "superadmin") return <Navigate to="/superadmin" replace />;
+  if (role === "superadmin" && !isSuperAdmin) return <Navigate to="/superadmin" replace />;
 
   if (error || !orgId || active !== true) {
     return (
       <div style={{ padding: 16 }}>
         <h2>Nemaš pristup</h2>
         <p>{error || "Nisi dodan u sustav ili ti je pristup ugašen."}</p>
-        <p>Javi se adminu.</p>
+        {isSuperAdmin?<Link to="/superadmin">Povratak u SuperAdmin panel</Link>:<p>Javi se adminu.</p>}
       </div>
     );
   }

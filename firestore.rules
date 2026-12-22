@@ -118,15 +118,15 @@ service cloud.firestore {
     match /userIndex/{accountEmail} {
       allow get: if isSuperAdmin() || (verifiedEmail() && accountEmail == emailId());
       allow list, delete: if isSuperAdmin();
-      allow create: if isSuperAdmin() || (
-        managedAccount(request.resource.data.orgId,accountEmail) &&
+      allow create: if (
+        (isSuperAdmin() || managedAccount(request.resource.data.orgId,accountEmail)) &&
         accountValid(request.resource.data,accountEmail) &&
         request.resource.data.keys().hasOnly(['email','fullName','role','active','orgId','updatedAt']) &&
         request.resource.data.updatedAt == request.time &&
         !exists(membershipPath(request.resource.data.orgId,accountEmail)) &&
         memberMirrorMatches(request.resource.data.orgId,accountEmail,request.resource.data));
-      allow update: if isSuperAdmin() || (
-        managedAccount(resource.data.orgId,accountEmail) &&
+      allow update: if (
+        (isSuperAdmin() || managedAccount(resource.data.orgId,accountEmail)) &&
         accountValid(request.resource.data,accountEmail) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName','role','active','updatedAt']) &&
         request.resource.data.updatedAt == request.time &&
@@ -138,7 +138,7 @@ service cloud.firestore {
       allow list, create, update, delete: if isSuperAdmin();
 
       function validLinkedClan(data) {
-        return data.clanId is string && data.clanId.size() > 0 &&
+        return "clanId" in data && data.clanId is string && data.clanId.size() > 0 &&
           exists(/databases/$(database)/documents/orgs/$(orgId)/clanovi/$(data.clanId));
       }
       match /members/{accountEmail} {
@@ -146,23 +146,52 @@ service cloud.firestore {
           (verifiedEmail() && accountEmail == emailId() && indexData().orgId == orgId);
         allow list: if canAdmin(orgId);
         allow delete: if isSuperAdmin();
-        allow create: if isSuperAdmin() || (
-          managedAccount(orgId,accountEmail) &&
+        allow create: if (
+          (isSuperAdmin() || managedAccount(orgId,accountEmail)) &&
           accountValid(request.resource.data,accountEmail) &&
           validPermissions(request.resource.data.permissions) &&
-          validLinkedClan(request.resource.data) &&
+          (validLinkedClan(request.resource.data) || (isSuperAdmin() && request.resource.data.role == "admin" && !("clanId" in request.resource.data))) &&
           request.resource.data.keys().hasOnly(['email','fullName','role','active','permissions','clanId','createdAt','updatedAt']) &&
           request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
           !exists(indexPath(accountEmail)) &&
           mirrorMatches(orgId,accountEmail,request.resource.data));
-        allow update: if isSuperAdmin() || (
-          managedAccount(orgId,accountEmail) &&
+        allow update: if (
+          (isSuperAdmin() || managedAccount(orgId,accountEmail)) &&
           accountValid(request.resource.data,accountEmail) &&
           validPermissions(request.resource.data.permissions) &&
           (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['clanId']) || validLinkedClan(request.resource.data)) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName','role','active','permissions','clanId','updatedAt']) &&
           request.resource.data.updatedAt == request.time &&
           mirrorMatches(orgId,accountEmail,request.resource.data));
+        // A verified, active user may record only their own first successful admission.
+        allow update: if verifiedEmail() && accountEmail == emailId() &&
+          matchingOrgRole(orgId, ['admin','member']) &&
+          !('firstLoginAt' in resource.data) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['firstLoginAt']) &&
+          request.resource.data.firstLoginAt == request.time;
+      }
+
+      // Append-only record of access management actions performed in the app.
+      match /accountAudit/{auditId} {
+        allow get, list: if canAdmin(orgId);
+        allow create: if canAdmin(orgId) &&
+          request.resource.data.keys().hasOnly(['actorUid','actorEmail','actorRole','action','accountEmail','previousEmail','at']) &&
+          request.resource.data.actorUid == request.auth.uid &&
+          request.resource.data.actorEmail == request.auth.token.get('email','').lower() &&
+          request.resource.data.actorRole == (isSuperAdmin() ? 'superadmin' : 'admin') &&
+          request.resource.data.at == request.time &&
+          request.resource.data.accountEmail is string &&
+          request.resource.data.previousEmail is string &&
+          ((request.resource.data.action == 'workspaceEntry' && isSuperAdmin() &&
+            activeOrg(orgId) && request.resource.data.accountEmail == '' && request.resource.data.previousEmail == '') ||
+           (request.resource.data.action in ['accessGranted','accessChanged','emailChanged'] &&
+            getAfter(membershipPath(orgId,request.resource.data.accountEmail)).data.updatedAt == request.time &&
+            getAfter(indexPath(request.resource.data.accountEmail)).data.orgId == orgId &&
+            (request.resource.data.action == 'emailChanged' ?
+              isSuperAdmin() && request.resource.data.previousEmail != '' &&
+              !existsAfter(indexPath(request.resource.data.previousEmail)) :
+              request.resource.data.previousEmail == '')));
+        allow update, delete: if false;
       }
 
       function knownModule(module) {

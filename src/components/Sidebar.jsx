@@ -8,7 +8,7 @@ import "./Sidebar.css";
 const shortLabels={oprema:"Oprema",aktivnosti:"Popis aktivnosti",vozila:"Popis vozila",posudbe:"Posudbe opreme",kontrolnaKnjiga:"Kontrolna knjiga"};
 const modules=Object.fromEntries(MODULES.map(([key,label,path])=>[key,{key,label,path}]));
 export default function Sidebar({onClose}){
-  const session=useActiveOrg(),{orgId,role,active}=session;
+  const session=useActiveOrg(),{orgId,role,active,isSuperAdmin}=session;
   const {pathname}=useLocation(),base="/app/"+orgId;
   const [expanded,setExpanded]=useState({events:true,vehicles:true,equipment:true,admin:false});
   const visible=key=>key==="podmladak"?mayViewYouth(session):mayView(session,key);
@@ -41,6 +41,7 @@ export default function Sidebar({onClose}){
     <div className="ft-sidebar-brand" aria-label="FireTrack"><span>Fire</span>Track</div>
     <nav onClick={e=>{if(e.target.closest("a"))onClose?.();}}>
       {role==="superadmin"?<NavLink to="/superadmin" className={linkClass(false)}><FireTrackIcon name="building"/><span>DVD društva</span></NavLink>:active&&orgId&&<>
+        {isSuperAdmin&&link("/superadmin","Povratak u SuperAdmin","shield")}
         {link(base+"/","Početna","home")}
         {NAV_GROUPS.map(group)}
         {role==="admin"&&<div className="ft-nav-group ft-nav-admin">

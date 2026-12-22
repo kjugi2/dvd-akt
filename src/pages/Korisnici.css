@@ -17,3 +17,9 @@
 .perm-group-heading{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,1fr);align-items:center;padding:11px 14px;gap:12px;background:var(--ft-muted-surface,#f1f5f9);border-bottom:1px solid var(--ft-border,#e2e8f0);color:var(--ft-text,#222b38)}
 .perm-group>label>span{padding-left:12px}
 @media(max-width:650px){.perm-group-heading{grid-template-columns:1fr}}
+.perm-page.perm-embedded { padding:0; max-width:none; width:100%; }
+.perm-account-actions { display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; }
+.perm-audit-row { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto; gap:10px; align-items:center; border-top:1px solid var(--ft-border,#e2e8f0); padding:12px 0; font-size:13px; overflow-wrap:anywhere; }
+.perm-audit-row small { display:block; color:var(--ft-muted,#64748b); margin-top:3px; }
+.perm-invitation { border-color:#bfdbfe; }
+@media(max-width:650px){.perm-audit-row {grid-template-columns:1fr;gap:4px}.perm-account-actions{justify-content:flex-start}}

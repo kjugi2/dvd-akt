@@ -89,6 +89,7 @@ export default function Registracija() {
         </div>
 
         <h1 className="login-title">Registracija</h1>
+        <p className="login-info">Registriraj se adresom e-maila kojoj je administrator dodijelio pristup. Nakon potvrde e-maila prijavi se u FireTrack.</p>
 
         <form onSubmit={onSubmit} className="login-form">
           <div className="login-field">
