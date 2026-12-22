@@ -7,6 +7,18 @@ import { normalizeCalendarDate } from "../pages/calendarDates.js";
 import {STATE_COLLECTIONS,currentOdometer} from "../pages/vehicleLedgerUtils.js";
 import {equipmentGroups,equipmentBySource,currentFault,faultStartPatch,faultClosePatch,tripStartPatch,tripReturnPatch} from "../pages/operativaUtils.js";
 
+// Query i transakcijski get mogu vratiti isti Firestore map s drugim
+// redoslijedom ključeva. Redoslijed zapisa u polju i stvarne vrijednosti
+// i dalje moraju biti jednaki prije upisa.
+export function sameBookValue(a,b){
+  if(a===b||Object.is(a,b))return true;
+  if(a==null||b==null||typeof a!=="object"||typeof b!=="object")return false;
+  if(Array.isArray(a)||Array.isArray(b))return Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((value,i)=>sameBookValue(value,b[i]));
+  if(typeof a.isEqual==="function")return a.constructor===b.constructor&&a.isEqual(b);
+  if(Object.getPrototypeOf(a)!==Object.prototype||Object.getPrototypeOf(b)!==Object.prototype)return false;
+  const keys=Object.keys(a);
+  return keys.length===Object.keys(b).length&&keys.every(key=>Object.hasOwn(b,key)&&sameBookValue(a[key],b[key]));
+}
 
 export function createBookService(db){
 const col=(org,name)=>collection(db,"orgs",org,name);
@@ -17,7 +29,6 @@ const version=snap=>snap.exists()?Number(snap.data().version)||0:0;
 const audit=()=>({updatedAt:serverTimestamp()});
 const createAudit=()=>({createdAt:serverTimestamp(),...audit()});
 const CONFLICT="BOOK_REVISION_CHANGED";
-const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 
 // Sve nove promjene knjiga prolaze kroz isti revizijski dokument. Ne predstavlja opremu,
 // nije vidljiv u zalihama, a nema createdAt pa ga ni stara sortirana evidencija ne prikazuje.
@@ -41,7 +52,7 @@ async function mutate(org,names,prepare){
           const currentDoc=await tx.get(ref(org,target.name,target.id));
           const currentData=currentDoc.exists()?currentDoc.data():null;
           if(target.missing){if(currentDoc.exists())throw Error(CONFLICT);continue;}
-          if(!currentData||!same(target.fields.map(k=>currentData[k]??null),target.fields.map(k=>target.row[k]??null)))throw Error(CONFLICT);
+          if(!currentData||!sameBookValue(target.fields.map(k=>currentData[k]??null),target.fields.map(k=>target.row[k]??null)))throw Error(CONFLICT);
         }
         for(const action of plan.writes){
           const document=ref(org,action.name,action.id);

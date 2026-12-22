@@ -8,6 +8,7 @@ import {doc,getDocFromServer,getDocsFromServer,collection,setDoc,serverTimestamp
 import {createBookService} from "../src/services/evidencijeCore.js";
 import {currentFault,currentTrip} from "../src/pages/operativaUtils.js";
 import {saveAsset} from "../src/services/inventar.js";
+import {operationalMileage} from "../src/pages/vehicleLedgerUtils.js";
 
 if(!process.env.FIRESTORE_EMULATOR_HOST)throw Error("Test pokreni samo kroz Firebase Emulator.");
 const env=await initializeTestEnvironment({projectId:"demo-firetrack",firestore:{host:"127.0.0.1",port:8085,rules:readFileSync("firestore.rules","utf8")}});
@@ -60,6 +61,23 @@ try{
  await sa.saveOperationalFault(org,"a",{module:"vozila",id:"v"},fault);
  await sb.saveVehicleTrip(org,"b","v",{tripId:currentTrip(v).id,povratak:"2026-12-20T13:00",kmDo:110},true);
  v=await read(a,"vozila","v");assert.equal(currentTrip(v),null);assert.ok(currentFault(v));assert.equal(v.kilometraza,"110");
+ // Povratak prethodno evidentiranog izlaska s različitim stanjem
+ // kilometarsata u vozilu i postojećim sažecima kilometar knjižice/servisa.
+ await env.withSecurityRulesDisabled(async context=>{
+   const db=context.firestore();
+   await setDoc(ref(db,"vozila","v2"),{model:"Drugo vozilo",status:"Operativno",kilometraza:"200",updatedAt:serverTimestamp(),operativniIzlasci:[{svrha:"Prijevoz",kmOd:240,id:"legacy-trip",povratak:"",izlazak:"2026-12-20T12:00",clanId:"c",clanNaziv:"Test Član"}]});
+   await setDoc(ref(db,"kilometrazaStanje","v2"),{version:1,lastKm:240});
+   await setDoc(ref(db,"odrzavanjeStanje","v2"),{version:1,lastKm:230});
+ });
+ await assert.rejects(()=>sb.saveVehicleTrip(org,"b","v2",{tripId:"legacy-trip",povratak:"2026-12-20T13:00",kmOd:0,kmDo:239},true),/početne/);
+ await sb.saveVehicleTrip(org,"b","v2",{tripId:"legacy-trip",povratak:"2026-12-20T13:00",kmOd:0,kmDo:252},true);
+ const returned={...await read(a,"vozila","v2"),id:"v2"};
+ assert.equal(currentTrip(returned),null);
+ assert.equal(returned.operativniIzlasci[0].kmOd,240);
+ assert.equal(returned.kilometraza,"252");
+ assert.deepEqual(operationalMileage(returned).map(t=>[t.fromKm,t.toKm,t.distance]),[[240,252,12]]);
+ await assert.rejects(()=>sb.saveVehicleTrip(org,"b","v2",{tripId:"legacy-trip",povratak:"2026-12-20T13:00",kmDo:252},true),/više nije aktivan/);
+ console.log("OK: Povratak postojećeg izlaska sa sažecima kilometraže, početno stanje sačuvano i jedna vožnja u knjižici");
  await assert.rejects(()=>sx.saveOperationalFault(org,"x",target,fault));
  console.log("OK: Istodobni izlasci, veza s događajem, zaseban kvar vozila i dozvole");
  console.log("PROLAZ: operativne Firestore provjere.");

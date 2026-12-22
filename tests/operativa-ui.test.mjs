@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import {equipmentGroups,equipmentFaultCount,currentFault,currentTrip,faultStartPatch,faultClosePatch,tripStartPatch,tripReturnPatch,vehicleAvailable,validLocalDateTime,operationFaultLabel} from "../src/pages/operativaUtils.js";
 import {equipmentCatalog} from "../src/pages/evidencijaUtils.js";
 import {filterVehicles} from "../src/pages/vozilaUtils.js";
+import {readFileSync} from "node:fs";
+import {Timestamp} from "firebase/firestore";
+import {sameBookValue} from "../src/services/evidencijeCore.js";
+import {operationalMileage} from "../src/pages/vehicleLedgerUtils.js";
 const person={id:"c",ime:"Test",prezime:"Član"};
 const asset={id:"MP001",inv:"MP001",naziv:"Pila",status:"Na skladištu",stanje:"Ispravno",kolicina:3,jedinica:"kom"};
 const vehicle={id:"v",status:"Operativno",model:"Test",kilometraza:"100"};
@@ -63,6 +67,31 @@ test("Povratak ne briše izlazak niti zatvara zasebnu prijavu kvara",()=>{
  assert.equal(currentTrip(returned),null);assert.equal(returned.operativniIzlasci.length,1);assert.equal(returned.kilometraza,"110");assert.equal(vehicleAvailable(returned),false);assert.ok(currentFault(returned));
  const fixed={...returned,...faultClosePatch(returned,"vozila",{...repair,faultId:"f"},"r","uid",person)};
  assert.equal(vehicleAvailable(fixed),true);assert.equal(fixed.operativniIzlasci.length,1);
+});
+test("Provjera promjena prepoznaje isti Firestore zapis bez obzira na redoslijed polja",()=>{
+ const onRoad={...vehicle,...tripStartPatch(vehicle,start,"t","uid",person,event)};
+ const updatedAt=new Timestamp(1797760800,123000);
+ const a=[updatedAt,onRoad.operativniIzlasci,[{id:"f",opis:"Kvar",clan:{id:"c",ime:"Test"}}]];
+ const reversed=Object.fromEntries(Object.entries(currentTrip(onRoad)).reverse());
+ const b=[new Timestamp(1797760800,123000),[reversed],[{clan:{ime:"Test",id:"c"},opis:"Kvar",id:"f"}]];
+ assert.notEqual(JSON.stringify(a),JSON.stringify(b));
+ assert.equal(sameBookValue(a,b),true);
+ assert.equal(sameBookValue(a,[b[0],[{...reversed,kmOd:101}],b[2]]),false);
+ assert.equal(sameBookValue(a,[new Timestamp(1797760800,124000),b[1],b[2]]),false);
+ assert.equal(sameBookValue([reversed,{id:"older"}],[{id:"older"},reversed]),false);
+ assert.equal(sameBookValue({a:null},{}),false);
+ assert.equal(sameBookValue({a:100},{a:"100"}),false);
+});
+test("Povratak koristi nepromjenjivu početnu kilometražu iz izlaska; knjižica prikazuje jednu vožnju",()=>{
+ const onRoad={...vehicle,...tripStartPatch(vehicle,{...start,kmOd:120},"t","uid",person,event)};
+ const form={tripId:"t",povratak:"2026-12-20T11:00",kmOd:5,kmDo:125};
+ assert.throws(()=>tripReturnPatch(onRoad,{...form,kmDo:119},"uid"),/početne/);
+ const returned={...onRoad,...tripReturnPatch(onRoad,form,"uid")};
+ assert.equal(returned.operativniIzlasci[0].kmOd,120);
+ assert.equal(returned.kilometraza,"125");
+ assert.deepEqual(operationalMileage(returned).map(t=>[t.fromKm,t.toKm,t.distance]),[[120,125,5]]);
+ const ui=readFileSync(new URL("../src/components/OperationalUI.jsx",import.meta.url),"utf8");
+ assert.match(ui,/closing&&<Field label="Početna kilometraža \(km\)"><input value=\{target\?\.trip\?\.kmOd\?\?""\} readOnly/);
 });
 test("Statistika operativnih zapisa ne zbraja podijeljene povrate i ne računa nepotpunu kilometražu",async()=>{
  const {operationalPeriodStats}=await import("../src/pages/operativaUtils.js");
