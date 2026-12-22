@@ -2,9 +2,9 @@ import {INTERVENTION_CATALOG_ID,interventionCatalogState,interventionChildren} f
 // Fixed allowlist: the caller can never supply an arbitrary Firestore path.
 export const BACKUP_GROUPS = Object.freeze([
   {key:"clanovi",label:"Članovi",description:"Osobni podaci, liječnički pregledi, dužnosti, podmladak i mladež.",collections:["clanovi"]},
-  {key:"dogadaji",label:"Događaji i intervencije",description:"Sve aktivnosti, sudionici i pojedinačna vremena.",collections:["dogadaji"]},
+  {key:"dogadaji",label:"Događaji i intervencije",description:"Sve aktivnosti, sudionici, pojedinačna vremena i fotografije.",collections:["dogadaji"]},
   {key:"katalozi",label:"Katalozi događaja",description:"Popis aktivnosti, kategorije i oprema za događaje.",collections:["aktivnostiKategorije","aktivnosti","oprema"]},
-  {key:"vozila",label:"Vozila",description:"Podaci, izlasci, servisi i kvarovi vozila.",collections:["vozila"]},
+  {key:"vozila",label:"Vozila",description:"Podaci, fotografije, izlasci, servisi i kvarovi vozila.",collections:["vozila"]},
   {key:"kilometraza",label:"Kilometar knjižica",description:"Ručni zapisi vožnji i sažeci kilometara. Operativni izlasci nalaze se u evidenciji vozila.",collections:["kilometraza","kilometrazaStanje"]},
   {key:"odrzavanje",label:"Održavanje vozila",description:"Servisi, troškovi, planovi održavanja i sažeci. Operativni popravci nalaze se u evidenciji vozila.",collections:["odrzavanjeVozila","odrzavanjeStanje"]},
   {key:"inventar",label:"Inventar i inventure",description:"Trenutna imovina, brojači, radne i zaključane inventure sa svim revizijama.",collections:["inventar","inventarBrojaci","inventure"]},
@@ -72,16 +72,16 @@ export async function collectBackup({orgId,selected,readOrg,readCollection,types
         return rec(checked(d),types);
       });
       collections[key]=rows;count+=rows.length;
-      if(key==="dogadaji"){
+      if(key==="dogadaji"||key==="vozila"){
         const photos=[];
-        for(const parent of rows.filter(r=>r.data.intervencijaFotoCount>0)){
+        for(const parent of rows.filter(r=>key==="dogadaji"?r.data.intervencijaFotoCount>0:!!r.data.voziloFotoId)){
           assertActive();
           const childPath=parent.path+"/prilozi/fotografije";
           const snap=checked(await readOrg(childPath));
-          if(!snap.exists()||snap.ref.path!==childPath||snap.data().images?.length!==parent.data.intervencijaFotoCount)throw Error("Fotografije događaja nisu potpune. Ponovi kopiranje bez istodobnih izmjena.");
+          if(!snap.exists()||snap.ref.path!==childPath||(key==="dogadaji"?snap.data().images?.length!==parent.data.intervencijaFotoCount:snap.data().images?.length!==1||snap.data().images[0]?.id!==parent.data.voziloFotoId))throw Error("Fotografski prilozi nisu potpuni. Ponovi kopiranje bez istodobnih izmjena.");
           photos.push(rec(snap,types));
         }
-        if(photos.length){collections.fotografije=photos;count+=photos.length;}
+        if(photos.length){collections.fotografije=[...(collections.fotografije||[]),...photos];count+=photos.length;}
       }
       if(key==="inventure"){
         const chunks=[];
@@ -121,7 +121,7 @@ const LABELS={
   naziv:"Naziv",opis:"Opis",datum:"Datum",date:"Datum",pocetak:"Početak",kraj:"Završetak",
   clanovi:"Sudionici",vozila:"Vozila",oprema:"Oprema",clanSudjelovanje:"Vremena članova",
   clanoviPodmlatka:"Podmladak",minutes:"Minute",kategorija:"Kategorija",kategorijaId:"ID kategorije",aktivnostId:"ID aktivnosti",
-  kolicinaVode:"Količina vode (l)",kolicinaPjenila:"Količina pjenila (l)",vrstaPumpe:"Vrsta pumpe",intervencijaPodvrstaId:"ID podvrste intervencije",intervencijaRucniNaziv:"Dodatni naziv intervencije",intervencijaDetalji:"Sredstva za gašenje i službe",intervencijaFotoCount:"Broj fotografija",intervencijaPodvrstaNaziv:"Podvrsta intervencije",
+  kolicinaVode:"Količina vode (l)",kolicinaPjenila:"Količina pjenila (l)",vrstaPumpe:"Vrsta pumpe",intervencijaPodvrstaId:"ID podvrste intervencije",brojDojavnice:"Broj dojavnice",intervencijaVrsta:"Oznaka intervencije",razlogUlaska:"Razlog ulaska",voziloFotoId:"ID fotografije vozila",intervencijaRucniNaziv:"Dodatni naziv intervencije",intervencijaDetalji:"Sredstva za gašenje i službe",intervencijaFotoCount:"Broj fotografija",intervencijaPodvrstaNaziv:"Podvrsta intervencije",
   vrstaDogadaja:"Skupina događaja",aktivnostKategorijaNaziv:"Kategorija aktivnosti",aktivnostNaziv:"Vrsta aktivnosti",aktivnostKategorijaId:"ID kategorije aktivnosti",voditelj:"Voditelj",vrsta:"Vrsta",tip:"Tip",model:"Model",registracija:"Registracija",oznaka:"Oznaka",
   inv:"Inventarni broj",inventarniBroj:"Inventarni broj",serijski:"Serijski broj",proizvodac:"Proizvođač",
   lokacija:"Lokacija",podlokacija:"Podlokacija",locationLabel:"Lokacija",kolicina:"Količina",jedinica:"Jedinica mjere",
@@ -173,7 +173,7 @@ export function backupSheets(backup){
   };
   for(const [key,records] of Object.entries(c)){
     if(key==="fotografije"){
-      fields("Fotografije (u JSON kopiji)",records.flatMap(r=>(r.data.images||[]).map(p=>({id:p.id,path:r.path,data:{eventId:r.path.split("/")[3],naziv:p.name,width:p.width,height:p.height}}))));
+      fields("Fotografije (u JSON kopiji)",records.flatMap(r=>(r.data.images||[]).map(p=>({id:p.id,path:r.path,data:{parentId:r.path.split("/")[3],evidencija:r.path.split("/")[2]==="vozila"?"Vozila":"Događaji",naziv:p.name,width:p.width,height:p.height}}))));
       continue;
     }
     if(key==="stavke"){
@@ -189,7 +189,7 @@ export function backupSheets(backup){
     const display=records.filter(r=>!(key==="skladiste"&&r.id==="__firetrack_book_revision")&&!(key==="aktivnostiKategorije"&&r.id===INTERVENTION_CATALOG_ID)).map(r=>{
       if(key!=="dogadaji")return r;
       const resolve=(v,map)=>Array.isArray(v)?v.map(id=>map.get(id)||id):v;
-      return {...r,data:{...r.data,clanovi:resolve(r.data.clanovi,people),vozila:resolve(r.data.vozila,vehicles),oprema:resolve(r.data.oprema,equipment)}};
+      return {...r,data:{...r.data,...(r.data.intervencijaVrsta?{intervencijaVrsta:({real:"Prava",internal:"Interna"}[r.data.intervencijaVrsta]||r.data.intervencijaVrsta)}:{}),clanovi:resolve(r.data.clanovi,people),vozila:resolve(r.data.vozila,vehicles),oprema:resolve(r.data.oprema,equipment)}};
     });
     fields(SHEET_NAMES[key]||key,display);
     if(key==="aktivnostiKategorije"){

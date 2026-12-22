@@ -8,7 +8,7 @@ import useBookData from "../hooks/useBookData";
 import {InsightHeader,Metric,Panel,Notice,Empty,Table,Tone} from "../components/InsightUI";
 import {BookModal,Field} from "../components/BookUI";
 import {CatalogPage,RowActions,LoadState,freshRows} from "../components/CatalogUI";
-import {EVENT_GROUPS,categoryGroup} from "./dogadajiUtils";
+import {EVENT_GROUPS,categoryGroup,withHouseEntryCategory,isHouseEntryCategory} from "./dogadajiUtils";
 import {activityGroups,catalogKey,cleanName,matches,references,uniqueNames} from "./catalogUtils";
 import InterventionCatalog from "../components/InterventionCatalog";
 import {INTERVENTION_CATALOG_ID,interventionCatalogState,regularCategories} from "./interventionCatalog";
@@ -20,7 +20,7 @@ function Activities({orgId}){
   const [query,setQuery]=useState(""),[expanded,setExpanded]=useState({}),[modal,setModal]=useState(null),[name,setName]=useState(""),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[formError,setFormError]=useState("");
   const [group,setGroup]=useState("activity");
   const refs=references(data.dogadaji);
-  const categories=regularCategories(data.aktivnostiKategorije);
+  const categories=withHouseEntryCategory(regularCategories(data.aktivnostiKategorije));
   const interventionCatalog=interventionCatalogState(data.aktivnostiKategorije.find(r=>r.id===INTERVENTION_CATALOG_ID));
   const groups=activityGroups(categories,data.aktivnosti).filter(g=>categoryGroup(g)!=="intervention");
   const visible=groups.map(g=>({...g,allItems:g.items,items:matches(query,g.naziv)?g.items:g.items.filter(a=>matches(query,a.naziv))})).filter(g=>matches(query,g.naziv)||g.items.length);
@@ -31,8 +31,8 @@ function Activities({orgId}){
     if(!value)return;setBusy(true);setFormError("");
     try{
       if(kind==="category"){
-        const latest=regularCategories(await freshRows(orgId,"aktivnostiKategorije"));
-        if(latest.some(a=>a.id!==row?.id&&catalogKey(a.naziv)===catalogKey(value)))throw new Error("Kategorija s tim nazivom već postoji.");
+        const latest=withHouseEntryCategory(regularCategories(await freshRows(orgId,"aktivnostiKategorije")));
+        if(isHouseEntryCategory({naziv:value})||latest.some(a=>a.id!==row?.id&&catalogKey(a.naziv)===catalogKey(value)))throw new Error("Kategorija s tim nazivom već postoji.");
         const payload={naziv:value,naziv_ci:catalogKey(value),vrstaDogadaja:group};
         if(row)await AktivnostiKategorijeAPI.update(orgId,row.id,payload);else await AktivnostiKategorijeAPI.create(orgId,payload);
       }else{
@@ -83,6 +83,7 @@ function Activities({orgId}){
   <InterventionCatalog orgId={orgId} catalog={interventionCatalog} ready={ready} canEdit={canEdit} canDelete={canDelete} query={query}/>
   {ready&&!visible.length&&<Panel title="Ostale aktivnosti"><Empty>Nema kategorija ili aktivnosti za prikaz.</Empty></Panel>}
   {ready&&EVENT_GROUPS.filter(([key])=>key!=="intervention").map(([key,label])=><div key={key} className="cat-kind-section"><div className="cat-kind-heading"><div><h3>{label==="Ostala aktivnost"?"Ostale aktivnosti":label}</h3><span>{groups.filter(g=>categoryGroup(g)===key).length} kategorija</span></div>{key!=="intervention"&&<button type="button" className="fi-quiet" disabled={!canEdit||busy} onClick={()=>open("category",null,null,key)}>+ Kategorija</button>}</div>{visible.filter(g=>categoryGroup(g)===key).map(g=>{
+    if(isHouseEntryCategory(g))return <section className="fi-panel cat-group" key={g.id}><div className="cat-group-head"><div><strong>{g.naziv}</strong><p className="cat-help">Razlog ulaska upisuje se slobodno pri dodavanju događaja.</p></div><Tone code="neutral">Ručni unos</Tone></div></section>;
     const isOpen=expanded[g.id]||!!query;
     const protectedGroup=refs.categories.has(g.id)||g.allItems.some(a=>refs.activities.has(a.id));
     return <section className="fi-panel cat-group" key={g.id??"uncategorized"}><div className="cat-group-head"><button className="cat-group-toggle" type="button" aria-expanded={isOpen} disabled={!!query} onClick={()=>setExpanded(x=>({...x,[g.id]:!x[g.id]}))}><span className="cat-chevron">{isOpen?"▾":"▸"}</span><span><strong>{g.naziv}</strong><small>{g.allItems.length} aktivnosti</small></span></button>{g.id&&<div className="fi-actions"><button className="fi-primary" disabled={!canEdit||busy} onClick={()=>open("activity",null,g.id)}>+ Aktivnost</button><RowActions canEdit={canEdit} canDelete={canDelete} edit={()=>open("category",g)} remove={()=>remove(g,true)} disabled={busy} protectedItem={protectedGroup}/></div>}</div>

@@ -122,3 +122,11 @@
 .ft-vehicles .vc-spec-field input:disabled {opacity:.7}
 .ft-vehicles .vc-spec-information {grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--vc-line)}
 @media(max-width:470px){.ft-vehicles .vc-spec-information {grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.ft-vehicles .vc-photo-cover{display:grid;place-items:center;min-height:110px;border-radius:12px;overflow:hidden;background:var(--ft-bg,#f0f2f4);margin-bottom:3px}
+.ft-vehicles .vc-photo-cover img{display:block;width:100%;height:clamp(170px,20vw,240px);object-fit:contain}
+.ft-vehicles .vc-photo-cover>span{padding:18px;color:var(--ft-muted,#68717c)}
+.ft-vehicles .vc-photo-editor{display:grid;justify-items:start;gap:10px}
+.ft-vehicles .vc-photo-editor img{display:block;width:min(100%,360px);max-height:230px;object-fit:contain;border-radius:10px;background:var(--ft-bg,#f0f2f4)}
+.ft-vehicles .vc-photo-input{display:grid;gap:8px;max-width:100%;padding:12px;border:1px dashed var(--ft-border,#ccd2d9);border-radius:8px}
+.ft-vehicles .vc-photo-input input{max-width:100%}

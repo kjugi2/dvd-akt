@@ -3,7 +3,7 @@ import useActiveOrg from "../hooks/useActiveOrg";
 import {mayDelete,mayView,mayEdit} from "./permissionsUtils";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { collection, doc, getDocsFromServer, query, where, limit, runTransaction, serverTimestamp } from "firebase/firestore";
+import { collection, getDocsFromServer, query, where, limit } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import { VozilaAPI, DogadajiAPI } from "../services/db";
 import { observeAssets } from "../services/inventar";
@@ -13,8 +13,10 @@ import {
   vehicleStatusTone, vehicleDeadlines, vehicleSummary, filterVehicles, vehicleReferences, vehicleRoute,
 } from "./vozilaUtils";
 import "./Vozila.css";
+import {VehicleCardPhoto,VehiclePhotoInput,useVehiclePhoto} from "../components/VehiclePhoto";
+import {saveVehicleInDb,deleteVehicleInDb} from "../services/vehiclePhotos";
 import {OperationalSection} from "../components/OperationalUI";
-import {currentFault,currentTrip,vehicleAvailable,vehicleFaultStatus} from "./operativaUtils";
+import {currentFault,currentTrip,vehicleAvailable} from "./operativaUtils";
 import {orgRoute} from "./insightsUtils";
 import useBookData from "../hooks/useBookData";
 import {STATE_COLLECTIONS,currentOdometer,serviceDeadline,numberLabel} from "./vehicleLedgerUtils";
@@ -36,10 +38,13 @@ function Field({ label, form, setForm, name, children, required = false, ...prop
   </label>;
 }
 
-function VehicleEditor({ vehicle, vehicles, close, save }) {
+function VehicleEditor({ orgId,vehicle, vehicles, close, save }) {
   const [form,setForm] = useState(() => vehicleForm(vehicle || {}));
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
+  const loadedPhoto=useVehiclePhoto(orgId,vehicle);
+  const [photoDraft,setPhotoDraft]=useState(undefined),[photoBusy,setPhotoBusy]=useState(false);
+  const photo=photoDraft===undefined?loadedPhoto.photo:photoDraft;
   const busyRef = useRef(false);
   const dialog = useRef(null);
   useEffect(() => {
@@ -60,24 +65,25 @@ function VehicleEditor({ vehicle, vehicles, close, save }) {
 
   async function submit(event) {
     event.preventDefault();
-    if (busyRef.current) return;
+    if (busyRef.current||photoBusy||loadedPhoto.status!=="ready") return;
     setError("");
     busyRef.current = true;
     setBusy(true);
     try {
       const payload = vehiclePayload(form,vehicle || {});
-      await save(payload);
+      await save(payload,photoDraft);
     } catch (e) {
       setError(e?.message || "Spremanje nije uspjelo. Provjeri vezu i pokušaj ponovno.");
       setBusy(false); busyRef.current=false;
     }
   }
-  const common={form,setForm,disabled:busy};
+  const common={form,setForm,disabled:busy||photoBusy};
+  const photoProcessing=value=>{busyRef.current=value;setPhotoBusy(value);};
   const types=uniqueOptions(VEHICLE_TYPES,vehicles,"tip");
   const statuses=uniqueOptions(VEHICLE_STATUSES,vehicles,"status");
   return <div className="vc-overlay" onMouseDown={e=>{if(e.target===e.currentTarget&&!busyRef.current)close();}}>
     <form className="vc-modal" role="dialog" aria-modal="true" aria-labelledby="vc-modal-title" ref={dialog} onSubmit={submit}>
-      <header className="vc-modal-header"><div><h3 id="vc-modal-title">{vehicle?"Uredi vozilo":"Dodaj vozilo"}</h3><p>Polja sa zvjezdicom su obavezna.</p></div><button className="vc-quiet vc-close" type="button" aria-label="Zatvori" disabled={busy} onClick={close}>×</button></header>
+      <header className="vc-modal-header"><div><h3 id="vc-modal-title">{vehicle?"Uredi vozilo":"Dodaj vozilo"}</h3><p>Polja sa zvjezdicom su obavezna.</p></div><button className="vc-quiet vc-close" type="button" aria-label="Zatvori" disabled={busy||photoBusy} onClick={close}>×</button></header>
       <div className="vc-modal-body">
         <section className="vc-form-section">
           <h4>Podaci o vozilu</h4>
@@ -91,6 +97,7 @@ function VehicleEditor({ vehicle, vehicles, close, save }) {
             <Field {...common} label="Kilometraža (km)" name="kilometraza" inputMode="numeric" placeholder="Stanje kilometarsata"/>
           </div>
         </section>
+        <section className="vc-form-section"><h4>Fotografija vozila</h4><VehiclePhotoInput photo={photo} status={loadedPhoto.status} retry={loadedPhoto.retry} disabled={busy} busy={photoBusy} onBusy={photoProcessing} onChange={setPhotoDraft}/></section>
         <section className="vc-form-section"><h4>Voda, pjenilo i pumpa</h4>
           <div className="vc-field-grid">
             {VEHICLE_SPEC_FIELDS.map(spec=>{
@@ -115,8 +122,8 @@ function VehicleEditor({ vehicle, vehicles, close, save }) {
         {error&&<div className="vc-error" role="alert">{error}</div>}
       </div>
       <footer className="vc-modal-footer">
-        <button type="button" className="vc-quiet" onClick={close} disabled={busy}>Odustani</button>
-        <button type="submit" className="vc-primary" disabled={busy||!vehicleRequiredOk(form)}>{busy?"Spremanje…":vehicle?"Spremi izmjene":"Dodaj vozilo"}</button>
+        <button type="button" className="vc-quiet" onClick={close} disabled={busy||photoBusy}>Odustani</button>
+        <button type="submit" className="vc-primary" disabled={busy||photoBusy||loadedPhoto.status!=="ready"||!vehicleRequiredOk(form)}>{busy?"Spremanje…":vehicle?"Spremi izmjene":"Dodaj vozilo"}</button>
       </footer>
     </form>
   </div>;
@@ -135,6 +142,7 @@ function VehicleCard({ vehicle, orgId, refs, eventsReady, assetsReady, onEdit, o
   const trip=currentTrip(vehicle),fault=currentFault(vehicle);
   const operation=kind=>orgRoute(orgId,"vozila",{vozilo:vehicle.id,operativa:kind,izvor:"vozila",stavka:vehicle.id});
   return <article className="vc-card">
+    <VehicleCardPhoto orgId={orgId} vehicle={vehicle}/>
     <header className="vc-card-header">
       <div className="vc-vehicle-title"><span>{display(vehicle.tip)}</span><h3>{vehicle.oznaka || vehicle.model || "Vozilo"}</h3>{vehicle.oznaka&&<p>{vehicle.model}</p>}<span className="vc-plate">{display(vehicle.registracija)}</span></div>
       <div className="vc-operation-badges"><Badge tone={vehicleStatusTone(vehicle.status)}>{vehicle.status || "Bez statusa"}</Badge>{trip&&<Badge tone="soon">Na terenu</Badge>}</div>
@@ -223,20 +231,8 @@ function VehicleWorkspace({ orgId }) {
   const filter=(key,value)=>setFilters(prev=>({...prev,[key]:value}));
   const clear=()=>{setFilters(emptyFilters);const next=new URLSearchParams(params);next.delete("vozilo");setParams(next,{replace:true});};
 
-  const save=async(payload)=>{
-    if(editor?.vehicle?.id){
-      const ref=doc(db,"orgs",orgId,"vozila",editor.vehicle.id);
-      await runTransaction(db,async tx=>{
-        const snap=await tx.get(ref);if(!snap.exists())throw Error("Vozilo više ne postoji.");
-        const row=snap.data();
-        if(currentFault(row)&&payload.status!==row.status)throw Error("Vozilo ima otvoren kvar. Evidentiraj popravak prije promjene statusa.");
-        if(vehicleFaultStatus(row)!==vehicleFaultStatus({...row,...payload}))throw Error("Promjenu neispravnosti evidentiraj kroz prijavu kvara ili popravka.");
-        if(currentTrip(row)&&String(payload.kilometraza??"")!==String(row.kilometraza??""))throw Error("Kilometražu ažuriraj pri povratku vozila.");
-        if(editor.vehicle.updatedAt&&row.updatedAt&&!row.updatedAt.isEqual(editor.vehicle.updatedAt))throw Error("Vozilo je u međuvremenu izmijenjeno. Ponovno otvori uređivanje.");
-        tx.update(ref,{...payload,updatedAt:serverTimestamp()});
-      });
-    }
-    else await VozilaAPI.create(orgId,payload);
+  const save=async(payload,photo)=>{
+    await saveVehicleInDb(db,orgId,editor?.vehicle,payload,photo);
     close();
   };
   async function remove(vehicle) {
@@ -252,12 +248,7 @@ function VehicleWorkspace({ orgId }) {
         getDocsFromServer(collection(db,"orgs",orgId,"kontrolnaKnjiga")),
       ]);
       if(!eventSnap.empty||!assetSnap.empty||!loanSnap.empty||controlSnap.docs.some(d=>{const r=d.data();return r.voziloId===vehicle.id||(Array.isArray(r.unosi)&&r.unosi.some(e=>e.voziloId===vehicle.id));})){setError("Vozilo je povezano s drugim zapisima. Promijeni status u Izvan uporabe.");return;}
-      const ref=doc(db,"orgs",orgId,"vozila",vehicle.id);
-      await runTransaction(db,async tx=>{
-        const snap=await tx.get(ref);if(!snap.exists())throw Error("Vozilo više ne postoji.");
-        if(snap.data().operativniIzlasci?.length||snap.data().operativniKvarovi?.length)throw Error("Vozilo ima operativnu povijest.");
-        tx.delete(ref);
-      });
+      await deleteVehicleInDb(db,orgId,vehicle.id);
     }catch{setError("Brisanje nije uspjelo ili veze nisu dostupne. Pokušaj ponovno.");}
     finally{deleteRef.current=false;setDeleting("");}
   }
@@ -288,7 +279,7 @@ function VehicleWorkspace({ orgId }) {
 </FilterDisclosure>
       {!loaded?<div className="vc-empty">Učitavanje vozila…</div>:!filtered.length?<div className="vc-empty"><strong>{vehicles.length?"Nema rezultata":"Još nema vozila"}</strong><p>{vehicles.length?"Promijeni kriterije ili očisti filtre.":"Dodaj prvo vozilo u evidenciju društva."}</p><button className="vc-quiet" onClick={vehicles.length?clear:()=>setEditor({vehicle:null})}>{vehicles.length?"Očisti filtre":"Dodaj vozilo"}</button></div>:<div className="vc-grid">{filtered.map(vehicle=><VehicleCard key={vehicle.id} vehicle={vehicle} orgId={orgId} refs={references.get(vehicle.id)||emptyRefs} eventsReady={eventsReady} assetsReady={assetsReady} onEdit={vehicle=>setEditor({vehicle})} onDelete={remove} deleting={deleting} today={today} ledgerReady={ledgerReady} mileageState={mileageFor(vehicle.id)} maintenanceState={maintenanceFor(vehicle.id)}/>)}</div>}
     </section>
-    {editor&&<VehicleEditor vehicle={editor.vehicle} vehicles={vehicles} close={close} save={save}/>}
+    {editor&&<VehicleEditor orgId={orgId} vehicle={editor.vehicle} vehicles={vehicles} close={close} save={save}/>}
   </div>;
 }
 

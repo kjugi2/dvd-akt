@@ -66,3 +66,7 @@ assert.equal(withPhotos.collections.fotografije.length,1);
 assert(backupSheets(withPhotos).find(s=>s.name==="Fotografije (u JSON kopiji)").rows[0].includes("prilog.jpg"));
 assert(!JSON.stringify(backupSheets(withPhotos)).includes("data:image"));
 assert(new TextDecoder().decode(createBackupFile(withPhotos,"zip").content).includes("Fotografije/1-p/1-prilog.jpg"));
+const vehiclePhoto={...photo,id:"v-photo",name:"vozilo.jpg"};
+const bothPhotos=await collectBackup({...options,selected:["dogadaji","vozila"],readCollection:async path=>({docs:path.endsWith("/dogadaji")?[doc(base+"/dogadaji/p",{naziv:"Požar",intervencijaFotoCount:1})]:[doc(base+"/vozila/v",{model:"MAN",voziloFotoId:vehiclePhoto.id})]}),readOrg:async path=>doc(path,path===base?{name:"DVD"}:{images:[path.includes("/vozila/")?vehiclePhoto:photo]})});
+assert.equal(bothPhotos.collections.fotografije.length,2);
+assert(new TextDecoder().decode(createBackupFile(bothPhotos,"zip").content).includes("Fotografije-vozila/2-v/1-vozilo.jpg"));

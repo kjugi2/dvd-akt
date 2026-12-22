@@ -70,7 +70,7 @@ export function makeWorkbook(sheets){
     ["xl/styles.xml",styles],...normalized.map((s,i)=>["xl/worksheets/sheet"+(i+1)+".xml",worksheet(s)])
   ];return zipFiles(files);
 }
-const readme=backup=>"FIRETRACK – SIGURNOSNA KOPIJA\r\nDruštvo: "+backup.orgName+"\r\nIzrađeno: "+backup.finishedAt+"\r\n\r\nExcel: pregled, filtriranje i ispis odabranih evidencija.\r\nJSON: originalna struktura podataka s ID-jevima i putovima za budući povrat.\r\nFotografije (ako su odabrani događaji): JPEG prilozi u ZIP-u i podaci u JSON-u. Excel sadrži samo popis priloga.\r\nAutomatski povrat još nije dostupan.\r\n"+backup.scope+"\r\nKopija nije šifrirana. Čuvajte je na zaštićenom disku.\r\n";
+const readme=backup=>"FIRETRACK – SIGURNOSNA KOPIJA\r\nDruštvo: "+backup.orgName+"\r\nIzrađeno: "+backup.finishedAt+"\r\n\r\nExcel: pregled, filtriranje i ispis odabranih evidencija.\r\nJSON: originalna struktura podataka s ID-jevima i putovima za budući povrat.\r\nFotografije (ako su odabrani događaji ili vozila): JPEG prilozi u ZIP-u i podaci u JSON-u. Excel sadrži samo popis priloga.\r\nAutomatski povrat još nije dostupan.\r\n"+backup.scope+"\r\nKopija nije šifrirana. Čuvajte je na zaštićenom disku.\r\n";
 export function createBackupFile(backup,format){
   if(!["zip","xlsx","json"].includes(format))throw Error("Nepoznat format.");
   const json=()=>JSON.stringify(backup,null,2);
@@ -80,7 +80,7 @@ export function createBackupFile(backup,format){
   const photoFiles=(backup.collections.fotografije||[]).flatMap((record,ri)=>validatePhotos(record.data.images).map((photo,i)=>{
     const event=record.path.split("/")[3].replace(/[^a-zA-Z0-9_-]/g,"_").slice(0,100);
     const name=photo.name.replace(/\.[^.]+$/,"").replace(/[^\p{L}\p{N}_-]/gu,"_").slice(0,80)||"slika";
-    return ["Fotografije/"+(ri+1)+"-"+event+"/"+(i+1)+"-"+name+".jpg",Uint8Array.from(atob(photo.dataUrl.split(",")[1]),c=>c.charCodeAt(0))];
+    return [(record.path.split("/")[2]==="vozila"?"Fotografije-vozila/":"Fotografije/")+(ri+1)+"-"+event+"/"+(i+1)+"-"+name+".jpg",Uint8Array.from(atob(photo.dataUrl.split(",")[1]),c=>c.charCodeAt(0))];
   }));
   return {name:backupFilename(backup,"zip"),type:"application/zip",content:zipFiles([["FireTrack-pregled.xlsx",workbook()],["FireTrack-podaci.json",json()],["PROCITAJ-ME.txt",readme(backup)],...photoFiles])};
 }

@@ -2,6 +2,27 @@
 export const foldText = (value) => String(value ?? "").toLocaleLowerCase("hr")
   .normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/đ/g, "d").trim();
 
+export const HOUSE_ENTRY_CATEGORY_ID="__firetrack_house_entry";
+export const HOUSE_ENTRY_CATEGORY_NAME="Ulazak u vatrogasni dom";
+export const isHouseEntryCategory=(category={})=>category.id===HOUSE_ENTRY_CATEGORY_ID||foldText(category.naziv)===foldText(HOUSE_ENTRY_CATEGORY_NAME);
+export function withHouseEntryCategory(categories=[]){
+  if(categories.some(c=>isHouseEntryCategory(c)&&categoryGroup(c)==="activity"))return categories;
+  return [...categories,{id:HOUSE_ENTRY_CATEGORY_ID,naziv:HOUSE_ENTRY_CATEGORY_NAME,vrstaDogadaja:"activity",builtin:true}];
+}
+export const INTERVENTION_KINDS=[["real","Prava intervencija"],["internal","Interna intervencija"]];
+export const interventionKind=event=>INTERVENTION_KINDS.some(([id])=>id===event?.intervencijaVrsta)?event.intervencijaVrsta:"";
+export const interventionKindLabel=event=>INTERVENTION_KINDS.find(([id])=>id===interventionKind(event))?.[1]||"Nije označeno";
+export function eventExtraFields(group,houseEntry,{brojDojavnice="",intervencijaVrsta="",razlogUlaska=""}={}){
+  const number=String(brojDojavnice).trim(),reason=String(razlogUlaska).trim();
+  if(group==="intervention"&&(number.length>100||intervencijaVrsta&&!INTERVENTION_KINDS.some(([id])=>id===intervencijaVrsta)))throw Error("Provjeri broj dojavnice i oznaku intervencije.");
+  if(houseEntry&&(!reason||reason.length>1000))throw Error("Upiši razlog ulaska u vatrogasni dom (do 1000 znakova).");
+  return {brojDojavnice:group==="intervention"?number:"",intervencijaVrsta:group==="intervention"?intervencijaVrsta:"",razlogUlaska:houseEntry?reason:""};
+}
+export function interventionBreakdown(events,categories=[],activities=[]){
+  const counts={real:0,internal:0,unmarked:0};
+  for(const event of events)if(eventGroup(event,categories,activities)==="intervention")counts[interventionKind(event)||"unmarked"]++;
+  return counts;
+}
 export const EVENT_GROUPS=[["intervention","Intervencija"],["activity","Ostala aktivnost"],["youth","Podmladak / mladež"]];
 export const eventGroupLabel=key=>EVENT_GROUPS.find(([id])=>id===key)?.[1]||"Aktivnost";
 export function categoryGroup(category={}){
@@ -60,7 +81,7 @@ export function categoryOptions(events, categories) {
   return [...options].map(([value,label]) => ({value,label})).sort((a,b) => a.label.localeCompare(b.label,"hr"));
 }
 
-export function filterEvents(events, {query="", year="", month="", category="", sort="newest", vehicleId="", group=""}, lookups = {}) {
+export function filterEvents(events, {query="", year="", month="", category="", sort="newest", vehicleId="", group="", interventionType=""}, lookups = {}) {
   const term = foldText(query);
   const names = lookups.members || new Map();
   const cars = lookups.vehicles || new Map();
@@ -70,6 +91,7 @@ export function filterEvents(events, {query="", year="", month="", category="", 
   const result = events.filter(event => {
     const date = eventDate(event.pocetak);
     if(group&&eventGroup(event,cats,activities)!==group)return false;
+    if(interventionType&&(eventGroup(event,cats,activities)!=="intervention"||(interventionKind(event)||"unmarked")!==interventionType))return false;
     if (year && (!date || String(date.getFullYear()) !== year)) return false;
     if (month && (!date || String(date.getMonth()+1) !== month)) return false;
     if (category && categoryKey(event) !== category) return false;
@@ -77,7 +99,7 @@ export function filterEvents(events, {query="", year="", month="", category="", 
     if (!term) return true;
     const search = [
       event.naziv, event.lokacija, event.aktivnostNaziv, event.intervencijaPodvrstaNaziv, event.intervencijaRucniNaziv, event.tip, categoryName(event,cats),
-      event.voditelj, event.opis,
+      event.voditelj, event.opis, event.brojDojavnice, event.razlogUlaska, eventGroup(event,cats,activities)==="intervention"?interventionKindLabel(event):"",
       ...memberIds(event).map(id => names.get(id)),
       ...(Array.isArray(event.vozila) ? event.vozila.map(id => cars.get(id)) : []),
       ...(Array.isArray(event.oprema) ? event.oprema.map(id => equipment.get(id)) : []),

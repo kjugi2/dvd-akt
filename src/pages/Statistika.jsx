@@ -4,7 +4,7 @@ import {useActiveOrg} from "../hooks/useActiveOrg";
 import useBookData from "../hooks/useBookData";
 import {InsightHeader,ActionLink,Notice,Metric,Panel,MonthChart,CategoryBars,PeriodControls,Table,number} from "../components/InsightUI";
 import {yearRange,rangeValid,selectEvents,activityStats,monthSeries,controlRows,controlSummary,orgRoute,KINDS} from "./insightsUtils";
-import {durationLabel} from "./dogadajiUtils";
+import {durationLabel,interventionBreakdown} from "./dogadajiUtils";
 import {csvDownload} from "./evidencijaUtils";
 import {operationalPeriodStats} from "./operativaUtils";
 const NAMES=["dogadaji","clanovi","vozila","aktivnostiKategorije","aktivnosti","kontrolnaKnjiga","inventar","skladiste","zaduzenja","posudbe"];
@@ -17,6 +17,7 @@ function Workspace({orgId}){
   const valid=rangeValid(period),available=ready&&valid;
   const {selected,future,undated}=selectEvents(data.dogadaji,period,data.aktivnostiKategorije,data.aktivnosti,now,kind);
   const {totals,people,vehicles,categories}=activityStats(selected,data.clanovi,data.vozila);
+  const types=interventionBreakdown(selected,data.aktivnostiKategorije,data.aktivnosti);
   const controls=controlSummary(controlRows(data.kontrolnaKnjiga,data.inventar,data.clanovi,data.vozila,period));
   const operational=operationalPeriodStats(data,period);
   const val=v=>available?v:"—";
@@ -29,7 +30,7 @@ function Workspace({orgId}){
     {error?<Notice error>{error}</Notice>:!ready?<Notice>Učitavanje evidencija…</Notice>:!valid?<Notice error>Ispravi odabrano razdoblje.</Notice>:null}
     <div className="fi-metrics">
       <Metric label="Ukupno aktivnosti" value={val(totals.events)} tone="blue"/>
-      <Metric label="Intervencije" value={val(totals.intervention)} tone="red" detail={available?totals.training+" vježbi / obuka · "+totals.youth+" podmladak":undefined}/>
+      <Metric label="Intervencije" value={val(totals.intervention)} tone="red" detail={available?types.real+" pravih · "+types.internal+" internih · "+types.unmarked+" neoznačeno":undefined}/>
       <Metric label="Sati članova" value={val(durationLabel(totals.memberMinutes))} detail="Samo evidentirano vrijeme"/>
       <Metric label="Sudjelovanja članova" value={val(totals.participations)} detail={available?totals.withoutTime+" bez upisanog vremena":undefined}/>
     </div>

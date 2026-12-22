@@ -2,7 +2,7 @@ import {jsPDF} from "jspdf";
 import regular from "../assets/reportFont-regular.js";
 import bold from "../assets/reportFont-bold.js";
 import {attendanceRange,attendanceRecords} from "../pages/attendanceUtils.js";
-import {eventDate,memberIds,durationLabel} from "../pages/dogadajiUtils.js";
+import {eventDate,memberIds,durationLabel,interventionKindLabel} from "../pages/dogadajiUtils.js";
 import {interventionPath} from "../pages/interventionCatalog.js";
 import {interventionDetailRows} from "../pages/interventionDetails.js";
 import {validatePhotos} from "./interventionPhotos.js";
@@ -64,6 +64,8 @@ export function createInterventionReport({event,orgName,clanovi=[],vozila=[],opr
   paragraph("Evidencijski ID: "+display(event.id),{size:8,color:muted,leading:4});
   section("Osnovni podaci");
   field("Klasifikacija intervencije",interventionPath({...event,vrstaDogadaja:"intervention"})||event.tip);
+  field("Oznaka intervencije",interventionKindLabel(event));
+  field("Broj dojavnice",event.brojDojavnice);
   field("Lokacija",event.lokacija);
   const range=attendanceRange(event.pocetak,event.kraj);
   table(["Početak","Završetak","Trajanje"],[[date(event.pocetak),date(event.kraj),range?durationLabel(range.minutes):"Nije evidentirano"]],[67,67,46]);

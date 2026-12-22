@@ -269,13 +269,44 @@ service cloud.firestore {
           getAfter(eventPath(eventId)).data.get('intervencijaFotoCount',0) == 0) ||
           (permitted(orgId,'dogadaji',3) && !existsAfter(eventPath(eventId)));
       }
+      // Jedna fotografija po vozilu, čuva se izvan operativnog dokumenta.
+      function vehiclePath(vehicleId) {
+        return /databases/$(database)/documents/orgs/$(orgId)/vozila/$(vehicleId);
+      }
+      function vehiclePhotoPath(vehicleId) {
+        return /databases/$(database)/documents/orgs/$(orgId)/vozila/$(vehicleId)/prilozi/fotografije;
+      }
+      function vehiclePhotoMarkerValid(vehicleId) {
+        let marker = request.resource.data.get('voziloFotoId','');
+        return marker is string && marker.size() <= 80 &&
+          ((marker == '' && !existsAfter(vehiclePhotoPath(vehicleId))) ||
+            (marker != '' && getAfter(vehiclePhotoPath(vehicleId)).data.images.size() == 1 &&
+              getAfter(vehiclePhotoPath(vehicleId)).data.images[0].id == marker));
+      }
+      function sameVehiclePhotoMarker() {
+        return request.resource.data.get('voziloFotoId','') == resource.data.get('voziloFotoId','');
+      }
+      match /vozila/{vehicleId}/prilozi/fotografije {
+        allow read: if permitted(orgId,'vozila',1) && exists(vehiclePath(vehicleId));
+        allow create,update: if permitted(orgId,'vozila',2) && validPhotos(request.resource.data) &&
+          request.resource.data.images.size() == 1 &&
+          getAfter(vehiclePath(vehicleId)).data.voziloFotoId == request.resource.data.images[0].id &&
+          getAfter(vehiclePath(vehicleId)).data.updatedAt == request.time;
+        allow delete: if (permitted(orgId,'vozila',2) && existsAfter(vehiclePath(vehicleId)) &&
+          getAfter(vehiclePath(vehicleId)).data.get('voziloFotoId','') == '') ||
+          (permitted(orgId,'vozila',3) && !existsAfter(vehiclePath(vehicleId)));
+      }
       match /{module}/{documentId} {
         allow read: if knownModule(module) && permitted(orgId,moduleKey(module),1);
-        allow create, update: if knownModule(module) && !isBookLock(module,documentId) && !isInterventionCatalog(module,documentId) &&
-          permitted(orgId,moduleKey(module),2) && (module != 'dogadaji' || eventPhotoCountValid(documentId));
+        allow create: if knownModule(module) && !isBookLock(module,documentId) && !isInterventionCatalog(module,documentId) &&
+          permitted(orgId,moduleKey(module),2) && (module != 'dogadaji' || eventPhotoCountValid(documentId)) &&
+          (module != 'vozila' || vehiclePhotoMarkerValid(documentId));
+        allow update: if knownModule(module) && !isBookLock(module,documentId) && !isInterventionCatalog(module,documentId) &&
+          permitted(orgId,moduleKey(module),2) && (module != 'dogadaji' || eventPhotoCountValid(documentId)) &&
+          (module != 'vozila' || sameVehiclePhotoMarker() || vehiclePhotoMarkerValid(documentId));
         allow delete: if knownModule(module) && !isBookLock(module,documentId) && !isInterventionCatalog(module,documentId) &&
           permitted(orgId,moduleKey(module),3) && (module != 'dogadaji' || !existsAfter(eventPhotoPath(documentId))) && (module != 'vozila' ||
-            (!existsAfter(ledgerStatePath('kilometraza',documentId)) && !existsAfter(ledgerStatePath('odrzavanjeVozila',documentId))));
+            (!existsAfter(vehiclePhotoPath(documentId)) && !existsAfter(ledgerStatePath('kilometraza',documentId)) && !existsAfter(ledgerStatePath('odrzavanjeVozila',documentId))));
         // Kvar opreme može se evidentirati iz kontrolne knjige. Ne daje pravo
         // na dodavanje/brisanje opreme niti izmjene njezinih inventarnih podataka.
         allow update: if module == 'skladiste' && !isBookLock(module,documentId) &&
