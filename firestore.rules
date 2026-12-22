@@ -35,6 +35,16 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/orgs/$(orgId)).data.get('status', 'active') == 'active';
     }
 
+    // Server deletion locks the entire DVD; client SuperAdmin rights must not
+    // recreate descendants or grants after the parent has been removed.
+    function superWorkspaceOpen(orgId) {
+      return isSuperAdmin() && get(/databases/$(database)/documents/orgs/$(orgId)).data.get('status','active') in ['active','inactive'];
+    }
+    match /orgDeletionJobs/{orgId} {
+      allow read: if isSuperAdmin();
+      allow write: if false;
+    }
+
     // Članstvo provjeravamo jednom po zahtjevu. Oba server-side
     // zapisa i dalje moraju biti aktivna, pripadati istom DVD-u i imati istu ulogu.
     function matchingOrgRole(orgId, roles) {
@@ -53,7 +63,7 @@ service cloud.firestore {
     }
 
     function canAdmin(orgId) {
-      return isSuperAdmin() || (verifiedEmail() && matchingOrgRole(orgId, ['admin']));
+      return superWorkspaceOpen(orgId) || (verifiedEmail() && matchingOrgRole(orgId, ['admin']));
     }
 
     // Stari i djelomično konfigurirani računi nemaju sve ključeve ovlasti.
@@ -74,7 +84,7 @@ service cloud.firestore {
     }
 
     function permitted(orgId, module, minimum) {
-      return isSuperAdmin() || (verifiedEmail() && may(orgId, module, minimum));
+      return superWorkspaceOpen(orgId) || (verifiedEmail() && may(orgId, module, minimum));
     }
 
     function moduleKey(module) {
@@ -117,16 +127,17 @@ service cloud.firestore {
 
     match /userIndex/{accountEmail} {
       allow get: if isSuperAdmin() || (verifiedEmail() && accountEmail == emailId());
-      allow list, delete: if isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow delete: if superWorkspaceOpen(resource.data.orgId);
       allow create: if (
-        (isSuperAdmin() || managedAccount(request.resource.data.orgId,accountEmail)) &&
+        (superWorkspaceOpen(request.resource.data.orgId) || managedAccount(request.resource.data.orgId,accountEmail)) &&
         accountValid(request.resource.data,accountEmail) &&
         request.resource.data.keys().hasOnly(['email','fullName','role','active','orgId','updatedAt']) &&
         request.resource.data.updatedAt == request.time &&
         !exists(membershipPath(request.resource.data.orgId,accountEmail)) &&
         memberMirrorMatches(request.resource.data.orgId,accountEmail,request.resource.data));
       allow update: if (
-        (isSuperAdmin() || managedAccount(resource.data.orgId,accountEmail)) &&
+        (superWorkspaceOpen(resource.data.orgId) || managedAccount(resource.data.orgId,accountEmail)) &&
         accountValid(request.resource.data,accountEmail) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName','role','active','updatedAt']) &&
         request.resource.data.updatedAt == request.time &&
@@ -135,7 +146,15 @@ service cloud.firestore {
 
     match /orgs/{orgId} {
       allow get: if canAccess(orgId);
-      allow list, create, update, delete: if isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() &&
+        request.resource.data.get('status','active') in ['active','inactive'] &&
+        !exists(/databases/$(database)/documents/orgDeletionJobs/$(orgId));
+      allow update: if isSuperAdmin() &&
+        resource.data.get('status','active') in ['active','inactive'] &&
+        request.resource.data.get('status','active') in ['active','inactive'];
+      // Only the server recursive deletion may remove the parent.
+      allow delete: if false;
 
       function validLinkedClan(data) {
         return "clanId" in data && data.clanId is string && data.clanId.size() > 0 &&
@@ -145,9 +164,9 @@ service cloud.firestore {
         allow get: if canAdmin(orgId) ||
           (verifiedEmail() && accountEmail == emailId() && indexData().orgId == orgId);
         allow list: if canAdmin(orgId);
-        allow delete: if isSuperAdmin();
+        allow delete: if superWorkspaceOpen(orgId);
         allow create: if (
-          (isSuperAdmin() || managedAccount(orgId,accountEmail)) &&
+          (superWorkspaceOpen(orgId) || managedAccount(orgId,accountEmail)) &&
           accountValid(request.resource.data,accountEmail) &&
           validPermissions(request.resource.data.permissions) &&
           (validLinkedClan(request.resource.data) || (isSuperAdmin() && request.resource.data.role == "admin" && !("clanId" in request.resource.data))) &&
@@ -156,7 +175,7 @@ service cloud.firestore {
           !exists(indexPath(accountEmail)) &&
           mirrorMatches(orgId,accountEmail,request.resource.data));
         allow update: if (
-          (isSuperAdmin() || managedAccount(orgId,accountEmail)) &&
+          (superWorkspaceOpen(orgId) || managedAccount(orgId,accountEmail)) &&
           accountValid(request.resource.data,accountEmail) &&
           validPermissions(request.resource.data.permissions) &&
           (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['clanId']) || validLinkedClan(request.resource.data)) &&

@@ -15,14 +15,14 @@ export const BACKUP_GROUPS = Object.freeze([
   {key:"kontrolna",label:"Kontrolna knjiga opreme",description:"Kontrole, probni rad i evidencija neispravnosti.",collections:["kontrolnaKnjiga"]},
   {key:"atesti",label:"Atesti opreme",description:"Evidencija atesta i rokovi valjanosti.",collections:["atesti"]},
   {key:"izvjestaji",label:"Izvještaji sjednica",description:"Spremljeni zapisi izvještaja.",collections:["izvjestajiSjednica"]},
-  {key:"postavke",label:"Postavke društva i dozvole",description:"Postavke DVD-a i članstva korisničkih računa, bez lozinki.",collections:["members"],org:true},
+  {key:"postavke",label:"Postavke društva i dozvole",description:"Postavke DVD-a, članstva korisničkih računa i dnevnik pristupa, bez lozinki.",collections:["members","accountAudit"],org:true},
 ]);
 export const SHEET_NAMES = {
   org:"Društvo",clanovi:"Članovi",dogadaji:"Događaji",aktivnostiKategorije:"Kategorije aktivnosti",
   aktivnosti:"Vrste aktivnosti",oprema:"Oprema za događaje",vozila:"Vozila",kilometraza:"Kilometar knjižica",kilometrazaStanje:"Stanje kilometara",odrzavanjeVozila:"Održavanje vozila",odrzavanjeStanje:"Servisni rokovi",inventar:"Inventar",
   inventarBrojaci:"Brojači inventara",inventure:"Inventure",stavke:"Stavke inventura",
   zaduzenja:"Zaduženja",skladiste:"Skladište",posudbe:"Posudbe",kontrolnaKnjiga:"Kontrolna knjiga",
-  atesti:"Atesti",izvjestajiSjednica:"Izvještaji sjednica",members:"Korisnici i dozvole"
+  atesti:"Atesti",izvjestajiSjednica:"Izvještaji sjednica",members:"Korisnici i dozvole",accountAudit:"Dnevnik pristupa"
 };
 export function backupPlan(selected){
   if(!Array.isArray(selected)||selected.some(key=>!BACKUP_GROUPS.some(g=>g.key===key)))throw Error("Nepoznata evidencija.");

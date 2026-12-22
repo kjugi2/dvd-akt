@@ -5,7 +5,7 @@ import {COLLECTIONS} from "../src/pages/permissionsUtils.js";
 import {createBackupFile,makeWorkbook} from "../src/services/backupFiles.js";
 
 const all=BACKUP_GROUPS.map(g=>g.key);
-assert.deepEqual(new Set(backupPlan(all).flatMap(g=>g.collections)),new Set([...COLLECTIONS,"members"]));
+assert.deepEqual(new Set(backupPlan(all).flatMap(g=>g.collections)),new Set([...COLLECTIONS,"members","accountAudit"]));
 assert.throws(()=>backupPlan([]),/Odaberi/);
 assert.throws(()=>backupPlan(["../userIndex"]),/Nepoznata/);
 class Timestamp {constructor(seconds,nanoseconds){this.seconds=seconds;this.nanoseconds=nanoseconds;}}

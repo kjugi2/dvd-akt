@@ -28,8 +28,8 @@ function SuperAdminOrgDetail({orgId}){
       {isWorkspaceActive(org)&&<Link className="sa-button sa-primary" to={"/app/"+encodeURIComponent(orgId)}><FireTrackIcon name="building"/>Ulaz u društvo</Link>}
     </div></header>
     {error?<AdminNotice error>{error}</AdminNotice>:!ready?<section className="sa-panel sa-empty">Učitavanje društva…</section>:org&&<>
-      {!isWorkspaceActive(org)&&<AdminNotice>Društvo nije aktivno. Možeš urediti korisničke račune, ali za ulaz u radni prostor prvo aktiviraj društvo.</AdminNotice>}
-      <Korisnici orgId={orgId} key={orgId} embedded/>
+      {org.status!=="deleting"&&!isWorkspaceActive(org)&&<AdminNotice>Društvo nije aktivno. Možeš urediti korisničke račune, ali za ulaz u radni prostor prvo aktiviraj društvo.</AdminNotice>}
+      {org.status==="deleting"?<AdminNotice error>Društvo je zaključano za trajno brisanje. Vrati se na popis društava.</AdminNotice>:<Korisnici orgId={orgId} key={orgId} embedded/>}
     </>}
   </div>;
 }

@@ -4,10 +4,14 @@ import { db } from "../lib/firebase";
 import { Link } from "react-router-dom";
 import FireTrackIcon from "../components/FireTrackIcon";
 import { AdminStats, AdminStatus, AdminFilters, AdminNotice, AdminIdentity } from "../components/SuperAdminUI";
-import { isOrgActive, filterRecords, recordCounts } from "./superAdminUtils";
+import { isOrgActive, filterRecords, recordCounts, mergeDeletionJobs, canStartDeletion } from "./superAdminUtils";
+import DeleteOrgDialog from "../components/DeleteOrgDialog";
+import useActiveOrg from "../hooks/useActiveOrg";
 import "./SuperAdmin.css";
 
 export default function SuperAdmin() {
+  const {user}=useActiveOrg();
+  const [deleteTarget,setDeleteTarget]=useState(null),[jobs,setJobs]=useState([]),[jobsReady,setJobsReady]=useState(false),[jobLoadError,setJobLoadError]=useState(false);
   const [name, setName] = useState("");
   const [orgs, setOrgs] = useState([]);
   const [ready, setReady] = useState(false);
@@ -28,8 +32,13 @@ export default function SuperAdmin() {
     setLoadError("Popis društava nije dostupan. Provjeri vezu ili pristup.");
   }), []);
 
-  const stats = recordCounts(orgs);
-  const rows = filterRecords(orgs, search, status);
+  useEffect(()=>onSnapshot(collection(db,"orgDeletionJobs"),{includeMetadataChanges:true},snap=>{
+    if(snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
+    setJobs(snap.docs.map(d=>({...d.data(),id:d.id})));setJobsReady(true);setJobLoadError(false);
+  },()=>{setJobsReady(false);setJobLoadError(true);}),[]);
+  const merged=mergeDeletionJobs(orgs,jobs);
+  const stats = recordCounts(merged);
+  const rows = filterRecords(merged, search, status);
 
   async function createOrg(e) {
     e.preventDefault();
@@ -49,7 +58,7 @@ export default function SuperAdmin() {
   }
 
   async function toggleOrg(org) {
-    if (busy) return;
+    if (busy||org.status==="deleting") return;
     const active = isOrgActive(org);
     if (active && !window.confirm("Deaktivirati društvo "+org.name+"? Korisnici više neće imati pristup društvu dok ga ponovno ne aktiviraš.")) return;
     setBusy(true);
@@ -75,20 +84,23 @@ export default function SuperAdmin() {
     </section>
     {message && <AdminNotice error={message.error}>{message.text}</AdminNotice>}
     <section className="sa-panel">
-      <div className="sa-panel-head"><h3>Popis društava</h3><span>{ready ? rows.length+" od "+orgs.length+" društava" : ""}</span></div>
+      <div className="sa-panel-head"><h3>Popis društava</h3><span>{ready ? rows.length+" od "+merged.length+" društava" : ""}</span></div>
       <AdminFilters search={search} setSearch={setSearch} status={status} setStatus={setStatus}/>
+      {jobLoadError&&<div className="sa-panel-message"><AdminNotice>Trajno brisanje još nije dostupno. Potrebna su nova sigurnosna pravila i Firebase funkcija.</AdminNotice></div>}
       {loadError ? <div className="sa-panel-message"><AdminNotice error>{loadError}</AdminNotice></div> : !ready ? <div className="sa-empty">Učitavanje društava…</div> : !rows.length ? <div className="sa-empty">{orgs.length ? "Nema rezultata pretrage." : "Još nema društava."}</div> :
         <div className="sa-list">
           {rows.map(org=><article className="sa-row sa-org-row" key={org.id}>
-            <Link className="sa-org-link" to={"/superadmin/"+encodeURIComponent(org.id)}><AdminIdentity name={org.name || "Društvo bez naziva"} detail={"ID: "+org.id}/></Link>
-            <AdminStatus active={isOrgActive(org)}/>
+            {org.status==="deleting"?<AdminIdentity name={org.name||"Društvo"} detail={"ID: "+org.id}/>:<Link className="sa-org-link" to={"/superadmin/"+encodeURIComponent(org.id)}><AdminIdentity name={org.name || "Društvo bez naziva"} detail={"ID: "+org.id}/></Link>}
+            {org.status==="deleting"?<span className="sa-status sa-red">{org.deletionJob?.state==="failed"?"Brisanje prekinuto":"Brisanje u tijeku"}</span>:<AdminStatus active={isOrgActive(org)}/>}
             <div className="sa-actions">
-              {isOrgActive(org)&&<Link className="sa-button sa-primary" to={"/app/"+encodeURIComponent(org.id)}><FireTrackIcon name="building"/>Ulaz u društvo</Link>}
+              {org.status!=="deleting"&&<>{isOrgActive(org)&&<Link className="sa-button sa-primary" to={"/app/"+encodeURIComponent(org.id)}><FireTrackIcon name="building"/>Ulaz u društvo</Link>}
               <Link className="sa-button" to={"/superadmin/"+encodeURIComponent(org.id)}><FireTrackIcon name="users"/>Korisnici<FireTrackIcon name="chevron" size={14}/></Link>
-              <button type="button" className={"sa-button "+(isOrgActive(org)?"sa-danger":"sa-activate")} disabled={busy} onClick={()=>toggleOrg(org)}>{isOrgActive(org)?"Deaktiviraj":"Aktiviraj"}</button>
+              <button type="button" className={"sa-button "+(isOrgActive(org)?"sa-danger":"sa-activate")} disabled={busy} onClick={()=>toggleOrg(org)}>{isOrgActive(org)?"Deaktiviraj":"Aktiviraj"}</button></>}
+              {!isOrgActive(org)&&<button type="button" className="sa-button sa-danger" disabled={busy||!jobsReady||!canStartDeletion(org)} onClick={()=>setDeleteTarget(org)}><FireTrackIcon name="warning" size={15}/>{org.status==="deleting"?"Nastavi brisanje":"Obriši društvo"}</button>}
             </div>
           </article>)}
         </div>}
     </section>
+    {deleteTarget&&<DeleteOrgDialog org={deleteTarget} user={user} onClose={()=>setDeleteTarget(null)} onDeleted={org=>{setDeleteTarget(null);setMessage({text:org.name+" – društvo je trajno obrisano."});}}/>}
   </div>;
 }

@@ -14,7 +14,8 @@ import "./Dogadaji.css";
 import useActiveOrg from "../hooks/useActiveOrg";
 import {mayEdit,mayDelete} from "./permissionsUtils";
 import {removeOperationalEvent} from "../services/evidencije";
-import {isYouthMember,memberParticipantLabel,compareMembers} from "./clanoviUtils";
+import {compareMembers} from "./clanoviUtils";
+import {participationCounts,participantGroups} from "./participantUtils";
 import {youthIdsForSave} from "./youthUtils";
 import {formatLocalDateTime} from "./operativaUtils";
 import useBookData from "../hooks/useBookData";
@@ -24,7 +25,7 @@ import {loadEventPhotos} from "../services/interventionPhotos";
 import {PhotoEditor,PhotoGallery} from "../components/InterventionPhotos";
 import {EXTINGUISHING_FIELDS,INTERVENTION_TEXT_FIELDS,interventionDetailsDraft,normalizeInterventionDetails,interventionDetailRows} from "./interventionDetails";
 import {
-  foldText, eventDate, eventDuration, memberIds, durationLabel,
+  eventDate, eventDuration, memberIds, durationLabel,
   categoryName, categoryOptions, filterEvents, isHouseEntryCategory, HOUSE_ENTRY_CATEGORY_ID, HOUSE_ENTRY_CATEGORY_NAME, eventExtraFields, INTERVENTION_KINDS, interventionKind, interventionKindLabel, interventionBreakdown, eventSummary, activityTone, EVENT_GROUPS, categoryGroup, eventGroup, eventGroupLabel,
 } from "./dogadajiUtils";
 
@@ -72,6 +73,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   const [group,setGroup]=useState("activity");
   const [defaultFull,setDefaultFull]=useState(true);
   const [showOtherMembers,setShowOtherMembers]=useState(false);
+  const [participantSort,setParticipantSort]=useState("activity");
   const [pocetak, setPocetak] = useState(null);
   const [kraj, setKraj] = useState(null);
   const [timePickerOpen, setTimePickerOpen] = useState("");
@@ -194,18 +196,8 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     [opremaList, qOpr]
   );
 
-  const fltClan = useMemo(
-    () =>
-      (clanovi || [])
-        .filter(c=>selClanovi.includes(c.id)||(group==="youth"?isYouthMember(c)||showOtherMembers:!isYouthMember(c)||(group!=="intervention"&&showOtherMembers)))
-        .filter(
-          (c) =>
-            (c.ime + " " + c.prezime).toLowerCase().includes(qClan.toLowerCase()) ||
-            foldText(memberParticipantLabel(c)).includes(foldText(qClan))
-        )
-        .sort(compareMembers),
-    [clanovi, qClan, group,selClanovi,showOtherMembers]
-  );
+  const counts=useMemo(()=>participationCounts(dogadaji||[],new Date(),editId),[dogadaji,editId,showForm]);
+  const groupedMembers=useMemo(()=>participantGroups(clanovi||[],{query:qClan,group,selectedIds:selClanovi,showOtherMembers,sort:participantSort,counts}),[clanovi,qClan,group,selClanovi,showOtherMembers,participantSort,counts]);
 
   // === toggleri (chips) ===
   const toggleSelMember = (id) => {
@@ -595,28 +587,12 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
 
                 <div className="ev-member-options">{group!=="intervention"&&<label><input type="checkbox" checked={showOtherMembers} onChange={e=>setShowOtherMembers(e.target.checked)}/> {group==="youth"?"Prikaži i odrasle članove / voditelje":"Prikaži i podmladak / mladež"}</label>}
                   <label><input type="checkbox" checked={defaultFull} onChange={e=>setDefaultFull(e.target.checked)}/> Novo odabranim članovima upiši puno trajanje</label><small>Trajanje se automatski upisuje kad su početak i kraj poznati. Pojedinačna vremena možeš naknadno urediti.</small></div>
-                <div className="chips-grid">
-                  {fltClan.map((c) => {
-                    const selected = selClanovi.includes(c.id);
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        className={`chip ${selected ? "is-selected" : ""}`}
-                        onClick={() => toggleSelMember(c.id)}
-                        aria-pressed={selected}
-                        title={[`${c.ime} ${c.prezime}`,memberParticipantLabel(c)].filter(Boolean).join(" · ")}
-                      >
-                        {c.ime} {c.prezime}
-                        {memberParticipantLabel(c)&&<span className="chip-sub"> · {memberParticipantLabel(c)}</span>}
-                      </button>
-                    );
-                  })}
-                  {fltClan.length === 0 && (
-                    <div className="picker-empty" style={{ width: "100%" }}>
-                      Nema rezultata.
-                    </div>
-                  )}
+                <div className="ev-participant-sort"><label htmlFor="ev-participant-sort">Sortiraj sudionike</label><select id="ev-participant-sort" value={participantSort} onChange={e=>setParticipantSort(e.target.value)}><option value="activity">Najaktivniji (broj sudjelovanja)</option><option value="name">Abecedno po imenu (A–Ž)</option></select><span>{selClanovi.length} odabrano</span></div>
+                <div className="ev-participant-groups">
+                  {groupedMembers.map(({id,label,members})=><section className="ev-participant-group" key={id}><h4>{label} <small>{members.length}</small></h4><div className="chips-grid">
+                    {members.map(c=><button key={c.id} type="button" className={`chip ${selClanovi.includes(c.id)?"is-selected":""}`} aria-pressed={selClanovi.includes(c.id)} onClick={()=>toggleSelMember(c.id)}>{c.ime} {c.prezime}</button>)}
+                  </div></section>)}
+                  {!groupedMembers.length&&<div className="picker-empty">Nema rezultata.</div>}
                 </div>
 
                 <div style={{ marginTop: 6, fontSize: 12, color: "var(--ft-muted,#666)" }}>

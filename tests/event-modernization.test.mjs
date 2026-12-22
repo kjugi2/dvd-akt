@@ -40,8 +40,8 @@ test("Članovi se sortiraju po prezimenu i imenu, dužnosti i specijalnosti osta
  const legacy={id:"1",ime:"Ana",prezime:"Žagar",uloga:"Izvršni (djelatni) član",duznosti:["Spremištar","Član zapovjedništva"],specijalnosti:["Stara specijalnost"]};
  const people=[legacy,{id:"2",ime:"Ivo",prezime:"Horvat",uloga:"Operativni član",duznosti:["Zapovjednik"]},{id:"3",ime:"Ana",prezime:"Horvat",uloga:"Operativni član"}];
  assert.deepEqual(people.slice().sort(compareMembers).map(p=>p.id),["3","2","1"]);
- assert.equal(displayMemberRole(legacy.uloga),"Izvršni član");
- assert.deepEqual(memberOptions(people,"uloga"),["Izvršni član","Operativni član"]);
+ assert.equal(displayMemberRole(legacy.uloga),"Neoperativni");
+ assert.deepEqual(memberOptions(people,"uloga"),["Neoperativni","Operativni"]);
  assert.equal(filterMembers(people,{role:"Izvršni član"})[0].id,"1");
  assert.equal(memberParticipantLabel(people[1]),"Operativni · Zapovjednik");
  const spec=toggleChoice(legacy.specijalnosti,SPECIALTY_OPTIONS[0].label);

@@ -3,7 +3,7 @@ import {auth,db} from "../lib/firebase";
 import {collectBackup} from "./backupData.js";
 import {createBackupFile} from "./backupFiles.js";
 
-export async function exportOrgBackup({orgId,user,selected,format,onProgress,assertActive}){
+export async function exportOrgBackup({orgId,user,selected,format,onProgress,assertActive,allowInactive=false}){
   const email=user?.email?.trim().toLowerCase();
   const checkSession=()=>{
     assertActive();
@@ -13,7 +13,7 @@ export async function exportOrgBackup({orgId,user,selected,format,onProgress,ass
     checkSession();
     if(user.uid===import.meta.env.VITE_SUPERADMIN_UID){
       const org=await firestore.getDocFromServer(firestore.doc(db,"orgs",orgId));
-      if(!org.exists()||org.metadata.fromCache||org.metadata.hasPendingWrites||(org.data().status??"active")!=="active")throw Error("Društvo nije aktivno ili nije dostupno.");
+      if(!org.exists()||org.metadata.fromCache||org.metadata.hasPendingWrites||!((org.data().status??"active")==="active"||allowInactive&&org.data().status==="inactive"))throw Error("Društvo nije aktivno ili nije dostupno.");
       checkSession();return;
     }
     const [index,member,org]=await Promise.all([

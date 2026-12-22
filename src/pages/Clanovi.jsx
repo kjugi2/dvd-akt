@@ -5,7 +5,7 @@ import { ClanoviAPI } from "../services/db";
 import {
   filterMembers, memberForm, memberPayload, memberRequiredOk, memberOptions,
   memberSummary, medicalStatus, formatMemberDate, normalizeSpecialties,
-  MEDICAL_FILTERS, MEDICAL_WARNING_DAYS, YOUTH_ROLES, isYouthMember, MEMBER_ROLES, DUTY_OPTIONS, SPECIALTY_OPTIONS, specialtyIcon, hasChoice, toggleChoice, displayMemberRole,
+  MEDICAL_FILTERS, MEDICAL_WARNING_DAYS, isYouthMember, MEMBER_ROLES, DUTY_OPTIONS, SPECIALTY_OPTIONS, specialtyIcon, hasChoice, toggleChoice, displayMemberRole,
 } from "./clanoviUtils";
 import MemberImport from "../components/MemberImport";
 import "./Clanovi.css";
@@ -28,15 +28,14 @@ function MemberField({ label, name, form, setForm, required = false, ...props })
 }
 
 function MemberEditor({ member, members, onClose, onSave, medicalEditable,initialRole="" }) {
-  const [form, setForm] = useState(() => memberForm(member || {uloga:initialRole}));
+  const [form, setForm] = useState(() => {const draft=memberForm(member || {uloga:initialRole});return {...draft,uloga:MEMBER_ROLES.includes(draft.uloga)?draft.uloga:""};});
   const [specialty, setSpecialty] = useState("");
-  const [dutiesText,setDutiesText]=useState(()=>normalizeSpecialties(member?.duznosti).join(", "));
+  const [dutiesText,setDutiesText]=useState(()=>normalizeSpecialties([...normalizeSpecialties(member?.duznosti),...(!MEMBER_ROLES.includes(displayMemberRole(member?.uloga))&&DUTY_OPTIONS.includes(member?.uloga)?[member.uloga]:[])]).join(", "));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const dialogRef = useRef(null);
   const savingRef = useRef(false);
   const options = useMemo(() => ({
-    roles: [...new Set([...MEMBER_ROLES,...YOUTH_ROLES,...memberOptions(members, "uloga")])],
     ranks: memberOptions(members, "cin"),
     specialties: normalizeSpecialties(members.flatMap((item) => normalizeSpecialties(item.specijalnosti))),
   }), [members]);
@@ -100,8 +99,7 @@ function MemberEditor({ member, members, onClose, onSave, medicalEditable,initia
             <div className="cm-field-grid">
               <MemberField {...common} label="Ime" name="ime" required autoComplete="given-name" />
               <MemberField {...common} label="Prezime" name="prezime" required autoComplete="family-name" />
-              <MemberField {...common} label="Vrsta članstva / uloga" name="uloga" required list="cm-roles" placeholder="Upiši ili odaberi ulogu" />
-              <datalist id="cm-roles">{options.roles.map((role) => <option key={role} value={role} />)}</datalist>
+              <label className="cm-field"><span>Vrsta članstva <span className="cm-required">*</span></span><select name="uloga" required disabled={saving} value={form.uloga} onChange={e=>setForm(prev=>({...prev,uloga:e.target.value}))}><option value="">Odaberi vrstu članstva</option>{MEMBER_ROLES.map(role=><option key={role}>{role}</option>)}</select>{member?.uloga&&!MEMBER_ROLES.includes(displayMemberRole(member.uloga))&&<small className="cm-help">Dosadašnja uloga: {member.uloga}. Odaberi vrstu članstva; dužnosti se vode zasebno.</small>}</label>
               <MemberField {...common} label="Čin" name="cin" list="cm-ranks" placeholder="Upiši ili odaberi čin" />
               <datalist id="cm-ranks">{options.ranks.map((rank) => <option key={rank} value={rank} />)}</datalist>
               <MemberField {...common} label="Ime roditelja" name="imeRoditelja" />
@@ -254,6 +252,7 @@ function MemberList({ orgId }) {
   const [error, setError] = useState("");
   const [filters, setFilters] = useState(emptyFilters);
   const [page, setPage] = useState(1);
+  const [sort,setSort]=useState("name");
   const [showDetails,setShowDetails]=useState(false);
   const [editor, setEditor] = useState(null);
   const [profileId,setProfileId]=useState("");
@@ -293,7 +292,7 @@ function MemberList({ orgId }) {
   const summary = memberSummary(members, today);
   const roles = useMemo(() => [...new Set([...memberOptions(members, "uloga"),...memberOptions(members,"duznosti")])].sort((a,b)=>a.localeCompare(b,"hr")), [members]);
   const ranks = useMemo(() => memberOptions(members, "cin"), [members]);
-  const filtered = filterMembers(members, filters, today).filter(c=>!linkedMember||c.id===linkedMember);
+  const filtered = filterMembers(members, {...filters,sort}, today).filter(c=>!linkedMember||c.id===linkedMember);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const activePage = Math.min(page, pages);
   const visible = filtered.slice((activePage - 1) * PAGE_SIZE, activePage * PAGE_SIZE);
@@ -347,12 +346,12 @@ function MemberList({ orgId }) {
       {importNotice&&<div className="cm-success" role="status">{importNotice}</div>}
       <section className="cm-panel">
         <div className="cm-panel-header">
-          <div className="cm-panel-heading"><h3>Popis članova</h3><span>{loading ? "Učitavanje…" : `${filtered.length} od ${members.length}`}</span></div><button type="button" className="cm-quiet cm-details-toggle" aria-pressed={showDetails} onClick={()=>setShowDetails(v=>!v)}>{showDetails?"Sakrij dodatne podatke":"Prikaži dodatne podatke"}</button>
+          <div className="cm-panel-heading"><h3>Popis članova</h3><span>{loading ? "Učitavanje…" : `${filtered.length} od ${members.length}`}</span></div><div className="cm-list-controls"><label className="cm-sort"><span>Sortiraj</span><select aria-label="Sortiraj članove" value={sort} onChange={e=>{setSort(e.target.value);setPage(1);}}><option value="name">Ime A–Ž</option><option value="surname">Prezime A–Ž</option></select></label><button type="button" className="cm-quiet cm-details-toggle" aria-pressed={showDetails} onClick={()=>setShowDetails(v=>!v)}>{showDetails?"Sakrij dodatne podatke":"Prikaži dodatne podatke"}</button></div>
         </div>
 <FilterDisclosure active={[...Object.values(filters),linkedMember].filter(Boolean).length} onClear={clearFilters}>
         <div className="cm-filters">
           <label className="cm-search"><span>Pretraži</span><input type="search" value={filters.search} placeholder="Ime, prezime, telefon, specijalnost…" onChange={(event) => setFilter("search", event.target.value)} /></label>
-          <label><span>Skupina</span><select value={filters.group} onChange={e=>setFilter("group",e.target.value)}><option value="">Svi članovi</option><option value="other">Ostali članovi</option><option value="youth">Podmladak / mladež</option></select></label>
+          <label><span>Skupina</span><select value={filters.group} onChange={e=>setFilter("group",e.target.value)}><option value="">Svi članovi</option><option value="operational">Operativni</option><option value="nonoperational">Neoperativni</option><option value="youth">Podmladak / mladež</option></select></label>
           <label><span>Članstvo / dužnost</span><select value={filters.role} onChange={(event) => setFilter("role", event.target.value)}><option value="">Sve uloge</option>{roles.map((role) => <option key={role}>{role}</option>)}</select></label>
           <label><span>Čin</span><select value={filters.rank} onChange={(event) => setFilter("rank", event.target.value)}><option value="">Svi činovi</option>{ranks.map((rank) => <option key={rank}>{rank}</option>)}</select></label>
           <label><span>Liječnički</span><select value={filters.medical} onChange={(event) => setFilter("medical", event.target.value)}><option value="">Svi statusi</option>{MEDICAL_FILTERS.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></label>
