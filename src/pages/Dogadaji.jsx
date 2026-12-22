@@ -5,7 +5,7 @@ import { Link,useParams, useSearchParams } from "react-router-dom";
 import EventDateTimePicker from "../components/EventDateTimePicker";
 import {attendanceRange,attendanceRecords,attendanceProgress,defaultAttendance} from "./attendanceUtils";
 import AttendanceEditor from "../components/AttendanceEditor";
-import {saveEventAttendance,saveEventDetails} from "../services/attendance";
+import {saveEventAttendance,saveEventDetails,createEventWithPhotos} from "../services/attendance";
 import { format, parseISO, isValid, differenceInMinutes } from "date-fns";
 import hr from "date-fns/locale/hr";
 import "./Dogadaji.css";
@@ -16,7 +16,11 @@ import {isYouthMember} from "./clanoviUtils";
 import {youthIdsForSave} from "./youthUtils";
 import {formatLocalDateTime} from "./operativaUtils";
 import useBookData from "../hooks/useBookData";
-import {INTERVENTION_CATALOG_ID,interventionCatalogState,interventionChildren,isInterventionNodeId,regularCategories,interventionSelection,interventionPath} from "./interventionCatalog";
+import {INTERVENTION_CATALOG_ID,interventionCatalogState,interventionChildren,isInterventionNodeId,regularCategories,interventionSelection,interventionPath,manualInterventionAllowed} from "./interventionCatalog";
+import {db} from "../lib/firebase";
+import {loadEventPhotos} from "../services/interventionPhotos";
+import {PhotoEditor,PhotoGallery} from "../components/InterventionPhotos";
+import {EXTINGUISHING_FIELDS,INTERVENTION_TEXT_FIELDS,interventionDetailsDraft,normalizeInterventionDetails,interventionDetailRows} from "./interventionDetails";
 import {
   foldText, eventDate, eventDuration, memberIds, durationLabel,
   categoryName, categoryOptions, filterEvents, eventSummary, activityTone, EVENT_GROUPS, categoryGroup, eventGroup, eventGroupLabel,
@@ -73,6 +77,10 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   const [katId, setKatId] = useState("");
   const [vrstaId, setVrstaId] = useState("");
   const [subId,setSubId]=useState("");
+  const [manualName,setManualName]=useState("");
+  const [details,setDetails]=useState(()=>interventionDetailsDraft());
+  const [photos,setPhotos]=useState([]),[photosDirty,setPhotosDirty]=useState(false),[photoBusy,setPhotoBusy]=useState(false),[photoStatus,setPhotoStatus]=useState("ready");
+  const photoRequest=useRef(0),editingSnapshot=useRef(null);
   const [voditelj, setVoditelj] = useState("");
   const [opis, setOpis] = useState("");
 
@@ -112,7 +120,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   },[orgId]);
   const newIntervention=group==="intervention"&&isInterventionNodeId(katId);
   const interventionRoots=interventionChildren(interventionNodes);
-  const vrsteList = newIntervention?interventionChildren(interventionNodes,katId):activityList.filter(r => r.kategorijaId===katId).map(r=>({id:r.id,naziv:r.naziv||""}));
+  const vrsteList = newIntervention?interventionChildren(interventionNodes,katId):group==="intervention"?[]:activityList.filter(r => r.kategorijaId===katId).map(r=>({id:r.id,naziv:r.naziv||""}));
   const subTypes=newIntervention&&vrstaId?interventionChildren(interventionNodes,vrstaId):[];
 
   /* === helpers === */
@@ -135,7 +143,8 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     setLokacija("");
     setKatId("");
     setVrstaId("");
-    setSubId("");
+    setSubId("");setManualName("");setDetails(interventionDetailsDraft());
+    photoRequest.current++;editingSnapshot.current=null;setPhotos([]);setPhotosDirty(false);setPhotoStatus("ready");setPhotoBusy(false);
     setVoditelj("");
     setOpis("");
     setSelVozila([]);
@@ -228,10 +237,10 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
 
   /* === CRUD (ONLINE) === */
   const requiredOk = naziv.trim();
-  const editingEvent = editId ? (dogadaji || []).find(d => d.id === editId) : null;
+  const editingEvent = editId ? editingSnapshot.current : null;
 
   const saveEvent = async (editAttendance = false) => {
-    if (!requiredOk || !orgId || saving || timePickerOpen) return;
+    if (!requiredOk || !orgId || saving || timePickerOpen || photoBusy || photoStatus!=="ready") return;
     if (kraj && pocetak && kraj < pocetak) {
       setFormError("Kraj događaja ne može biti prije početka.");
       return;
@@ -240,13 +249,14 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
       (editingEvent?.aktivnostKategorijaId === katId ? editingEvent.aktivnostKategorijaNaziv || "" : "") : "";
     let aktivnostNaziv = vrstaId ? vrstaNazivById(vrstaId) ||
       (editingEvent?.aktivnostId === vrstaId ? editingEvent.aktivnostNaziv || editingEvent.tip || "" : "") : "";
-    let subName="";
+    let subName="",manual="",normalizedDetails;
     if(group==="intervention"){
       if(!catalogReady||interventionCatalog.error){setFormError(catalogLoadError||interventionCatalog.error||"Pričekaj učitavanje kataloga intervencija.");return;}
       try{
-        if(newIntervention)[kategorijaNaziv,aktivnostNaziv,subName]=interventionSelection(interventionNodes,[katId,vrstaId,subId],editingEvent);
-        else if(!katId&&!(editingEvent&&eventGroup(editingEvent,katList,activityList)==="intervention"&&!editingEvent.aktivnostKategorijaId))throw Error("Odaberi skupinu intervencije.");
-        else if(katId&&!katList.some(k=>k.id===katId&&categoryGroup(k)==="intervention")&&editingEvent?.aktivnostKategorijaId!==katId)throw Error("Odaberi dostupnu skupinu intervencije.");
+        manual=newIntervention&&manualInterventionAllowed(katId,vrstaId)?manualName.trim():"";
+        if(newIntervention)[kategorijaNaziv,aktivnostNaziv,subName]=interventionSelection(interventionNodes,[katId,vrstaId,subId],editingEvent,manual);
+        else if(!(editingEvent&&eventGroup(editingEvent,katList,activityList)==="intervention"&&(editingEvent.aktivnostKategorijaId||"")===katId&&(editingEvent.aktivnostId||"")===vrstaId))throw Error("Odaberi skupinu iz novog kataloga intervencija.");
+        normalizedDetails=normalizeInterventionDetails(details);
       }catch(e){setFormError(e.message);return;}
     }
     const payload = {
@@ -255,17 +265,18 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
       aktivnostKategorijaId: katId || "", aktivnostKategorijaNaziv: kategorijaNaziv,
       aktivnostId: vrstaId || "", aktivnostNaziv, voditelj, opis,
       ...(group==="intervention"||editingEvent?.intervencijaPodvrstaId||editingEvent?.intervencijaPodvrstaNaziv?{intervencijaPodvrstaId:newIntervention?subId:"",intervencijaPodvrstaNaziv:newIntervention?subName:""}:{}),
+      ...(group==="intervention"?{intervencijaRucniNaziv:manual,intervencijaDetalji:normalizedDetails}:{}),
       clanovi: selClanovi.slice(), clanoviPodmlatka:group==="youth"?youthIdsForSave(selClanovi,clanovi||[],editingEvent):[], vozila: selVozila.slice(), oprema: selOprema.slice(),
       // Zadrži evidentirana vremena za članove koji i dalje sudjeluju.
       clanSudjelovanje: defaultAttendance(editingEvent,selClanovi,pocetak,kraj,defaultFull),
-      tip: subName || aktivnostNaziv || kategorijaNaziv || (editingEvent && !editingEvent.aktivnostKategorijaId && !editingEvent.aktivnostId && !katId && !vrstaId ? editingEvent.tip || "" : ""),
+      tip: subName || aktivnostNaziv || manual || kategorijaNaziv || (editingEvent && !editingEvent.aktivnostKategorijaId && !editingEvent.aktivnostId && !katId && !vrstaId ? editingEvent.tip || "" : ""),
     };
     setSaving(true); setFormError("");
     try {
       let savedId = editId;
-      if (editId) await saveEventDetails(orgId,editingEvent,payload);
+      if (editId) await saveEventDetails(orgId,editingEvent,payload,photosDirty?photos:undefined);
       else {
-        savedId = await DogadajiAPI.create(orgId, payload);
+        savedId = photos.length?await createEventWithPhotos(orgId,payload,photos):await DogadajiAPI.create(orgId,payload);
         setFilters({ query: "", year: "", month: "", category: "", sort: "newest" });
         setPage(1);
         if(groupFilter&&groupFilter!==group)setGroupFilter(group);
@@ -287,7 +298,11 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     if(!canEdit)return;
     const d = (dogadaji || []).find((x) => x.id === id);
     if (!d) return;
-    setEditId(id);
+    editingSnapshot.current=d;setEditId(id);
+    setManualName(d.intervencijaRucniNaziv||"");setDetails(interventionDetailsDraft(d.intervencijaDetalji));setPhotos([]);setPhotosDirty(false);
+    const request=++photoRequest.current;
+    setPhotoStatus(d.intervencijaFotoCount?"loading":"ready");
+    if(d.intervencijaFotoCount)loadEventPhotos(db,orgId,d).then(images=>{if(photoRequest.current===request){setPhotos(images);setPhotoStatus("ready");}}).catch(()=>{if(photoRequest.current===request)setPhotoStatus("error");});
     setGroup(eventGroup(d,katList,activityList));setDefaultFull(true);setShowOtherMembers(false);
 
     setNaziv(d.naziv || "");
@@ -324,7 +339,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
 
   // ESC zatvara modal
   useEffect(() => {
-    if (!showForm || saving) return;
+    if (!showForm || saving || photoBusy) return;
     const onKey = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -334,7 +349,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showForm, saving, timePickerOpen]);
+  }, [showForm, saving, timePickerOpen,photoBusy]);
 
   const allEvents = useMemo(() => Array.isArray(dogadaji) ? dogadaji : [], [dogadaji]);
   const filterLookups = useMemo(() => ({
@@ -370,7 +385,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     setPage(1); setExpandedId(null);
   };
   const newEvent = (type) => { if(!canEdit)return;resetForm();setGroup(EVENT_GROUPS.some(([id])=>id===type)?type:groupFilter||"activity");setShowForm(true); };
-  const changeGroup=type=>{if(type===group)return;setGroup(type);setKatId("");setVrstaId("");setSubId("");setShowOtherMembers(false);};
+  const changeGroup=type=>{if(type===group)return;setGroup(type);setKatId("");setVrstaId("");setSubId("");setManualName("");setShowOtherMembers(false);};
   useEffect(()=>{
     if(linkedEvent){setExpandedId(linkedEvent);setPage(1);}
   },[linkedEvent]);
@@ -403,6 +418,13 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   /* === PDF IZVJEŠTAJ (ostaje isto kao tvoj) === */
   const generatePdf = async (evt) => {
     try {
+      if(eventGroup(evt,katList,activityList)==="intervention"){
+        const {createInterventionReport}=await import("../services/interventionReport.js");
+        const photos=await loadEventPhotos(db,orgId,evt);
+        const pdf=createInterventionReport({event:evt,orgName:session.orgName,clanovi,vozila,oprema:opremaList,photos});
+        pdf.save("Intervencija-"+(evt.naziv||"izvjestaj").replace(/[^\p{L}\p{N}]+/gu,"-")+".pdf");
+        return;
+      }
       const mod = await import("jspdf");
       const jsPDF = mod.jsPDF || mod.default;
       const doc = new jsPDF({ unit: "pt", format: "a4" });
@@ -549,7 +571,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
 
       {/* MODAL: unos/uredi */}
       {showForm && (
-        <div className="modal-overlay ev-overlay" onClick={() => { if (!saving) closeModal(); }}>
+        <div className="modal-overlay ev-overlay" onClick={() => { if (!saving&&!photoBusy) closeModal(); }}>
           <div
             className="modal ev-modal"
             onClick={(e) => e.stopPropagation()}
@@ -561,7 +583,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
             <div className="modal-header ev-modal-header">
               <div><h3 id="ev-form-title">{editId ? "Uredi događaj" : "Novi događaj"}</h3><p>Osnovni podaci, sudionici i resursi</p></div>
               {pocetak && kraj && <span className="ev-duration-pill">{durationLabel(totalMinutes)}</span>}
-              <button type="button" className="ev-icon-button" aria-label="Zatvori" disabled={saving} onClick={closeModal}>×</button>
+              <button type="button" className="ev-icon-button" aria-label="Zatvori" disabled={saving||photoBusy} onClick={closeModal}>×</button>
             </div>
 
             <div className="modal-body modal-scroll ev-modal-body">
@@ -594,17 +616,17 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
                 <div className="grid-2">
                   <div className="form-col">
                     <label htmlFor="ev-category">{group==="intervention"?"Skupina intervencije":"Kategorija aktivnosti"}</label>
-                    <select id="ev-category" value={katId} disabled={group==="intervention"&&(!catalogReady||!!interventionCatalog.error)} onChange={(e) => { setKatId(e.target.value); setVrstaId("");setSubId(""); }}>
+                    <select id="ev-category" value={katId} disabled={group==="intervention"&&(!catalogReady||!!interventionCatalog.error)} onChange={(e) => { setKatId(e.target.value); setVrstaId("");setSubId("");setManualName(""); }}>
                       <option value="">— Odaberi {group==="intervention"?"skupinu":"kategoriju"} —</option>
-                      {katId && !katList.some(k => k.id===katId) && !interventionRoots.some(k=>k.id===katId) && <option value={katId}>{editingEvent?.aktivnostKategorijaNaziv || "Prethodna kategorija"}</option>}
+                      {katId && !interventionRoots.some(k=>k.id===katId) && (group==="intervention"||!katList.some(k=>k.id===katId)) && <option value={katId}>Prethodno evidentirano: {editingEvent?.aktivnostKategorijaNaziv || "Prethodna kategorija"}</option>}
                       {group==="intervention"&&interventionRoots.map(k=><option key={k.id} value={k.id}>{k.naziv}</option>)}
-                      {group==="intervention"?katList.some(k=>categoryGroup(k)==="intervention"||k.id===katId)&&<optgroup label="Dosadašnji katalog">{katList.filter(k=>categoryGroup(k)==="intervention"||k.id===katId).map(k=><option key={k.id} value={k.id}>{k.naziv}</option>)}</optgroup>:katList.filter(k=>categoryGroup(k)===group||k.id===katId).map((k) => <option key={k.id} value={k.id}>{k.naziv}</option>)}
+                      {group!=="intervention"&&katList.filter(k=>categoryGroup(k)===group||k.id===katId).map(k=><option key={k.id} value={k.id}>{k.naziv}</option>)}
                     </select>
                   </div>
                   <div className="form-col">
                     <label htmlFor="ev-type">{group==="intervention"?"Vrsta intervencije":"Vrsta"}</label>
-                    <select id="ev-type" value={vrstaId} onChange={(e) => {setVrstaId(e.target.value);setSubId("");}} disabled={!katId||newIntervention&&!vrsteList.length&&!vrstaId}>
-                      <option value="">{katId?(newIntervention&&!vrsteList.length?"Nema dodatnih vrsta":"— Odaberi vrstu —"):group==="intervention"?"Prvo odaberi skupinu":"Prvo odaberi kategoriju"}</option>
+                    <select id="ev-type" value={vrstaId} onChange={(e) => {setVrstaId(e.target.value);setSubId("");setManualName("");}} disabled={!katId||group==="intervention"&&!newIntervention||newIntervention&&!vrsteList.length&&!vrstaId&&katId!=="int_ostale"}>
+                      <option value="">{katId==="int_ostale"?"Ručni unos naziva":katId?(newIntervention&&!vrsteList.length?"Nema dodatnih vrsta":"— Odaberi vrstu —"):group==="intervention"?"Prvo odaberi skupinu":"Prvo odaberi kategoriju"}</option>
                       {vrstaId && !vrsteList.some(v => v.id===vrstaId) && <option value={vrstaId}>{editingEvent?.aktivnostNaziv || "Prethodna vrsta"}</option>}
                       {vrsteList.map((v) => <option key={v.id} value={v.id}>{v.naziv}</option>)}
                     </select>
@@ -617,6 +639,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
                       {subTypes.map(v=><option key={v.id} value={v.id}>{v.naziv}</option>)}
                     </select>
                   </div>}
+                  {newIntervention&&manualInterventionAllowed(katId,vrstaId)&&<div className="form-col"><label htmlFor="ev-manual-type">Dodatni naziv / podvrsta {katId==="int_ostale"&&!vrstaId?"*":""}</label><input id="ev-manual-type" maxLength={200} value={manualName} placeholder="Upiši naziv intervencije" onChange={e=>setManualName(e.target.value)}/></div>}
                 </div>
                 <div className="grid-2">
                   <div className="form-col">
@@ -766,14 +789,22 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
                   </div>
                 )}
               </section>
+              {group==="intervention"&&<section className="card ev-form-card">
+                <div className="card-title">Utrošena sredstva za gašenje</div>
+                <div className="ev-extinguishing-grid">{EXTINGUISHING_FIELDS.map(([key,label,unit])=><div key={key} className="form-col"><label htmlFor={"ev-"+key}>{label} ({unit})</label><input id={"ev-"+key} inputMode="decimal" value={details[key]} placeholder="Nije evidentirano" onChange={e=>setDetails(d=>({...d,[key]:e.target.value}))}/></div>)}</div>
+                <p className="ev-muted">Upiši stvarno utrošenu količinu. Prazno = nije evidentirano; 0 = ništa utrošeno.</p>
+                <div className="form-col"><label htmlFor="ev-other-agents">Ostala sredstva za gašenje</label><textarea id="ev-other-agents" maxLength={3000} value={details.ostalaSredstva} onChange={e=>setDetails(d=>({...d,ostalaSredstva:e.target.value}))}/></div>
+              </section>}
+              {group==="intervention"&&<section className="card ev-form-card"><div className="card-title">Druge postrojbe i žurne službe</div><div className="grid-2">{INTERVENTION_TEXT_FIELDS.slice(1).map(([key,label])=><div key={key} className="form-col"><label htmlFor={"ev-"+key}>{label}</label><textarea id={"ev-"+key} maxLength={3000} value={details[key]} placeholder={key==="drugePostrojbe"?"Npr. DVD, JVP, broj ljudi / vozila ili Nema":"Npr. policija, hitna pomoć ili Nema"} onChange={e=>setDetails(d=>({...d,[key]:e.target.value}))}/></div>)}</div></section>}
+              {(group==="intervention"||photos.length>0||photoStatus!=="ready")&&<section className="card ev-form-card"><div className="card-title">Fotografije</div>{photoStatus==="ready"?<PhotoEditor images={photos} onChange={next=>{setPhotos(next);setPhotosDirty(true);}} busy={photoBusy} onBusy={setPhotoBusy} disabled={saving}/>:<p role="status">{photoStatus==="loading"?"Učitavanje fotografija…":"Fotografije nisu dostupne. Zatvori i ponovno otvori događaj prije uređivanja."}</p>}</section>}
             </div>
 
             {timePickerOpen && <p className="etp-save-hint" role="status">Potvrdi ili odustani od odabira vremena prije spremanja.</p>}
             {formError && <p className="ev-form-error" role="alert">{formError}</p>}
             <div className="modal-footer ev-modal-footer">
-              <button type="button" className="ev-quiet" onClick={closeModal} disabled={saving}>Odustani</button>
-              {selClanovi.length>0&&<button type="button" className="ev-quiet ev-save-attendance" disabled={!requiredOk||saving||!!timePickerOpen} onClick={()=>saveEvent(true)}>Spremi i unesi vremena</button>}
-              <button type="button" className="ev-primary" onClick={() => saveEvent(false)} disabled={!requiredOk || saving || !!timePickerOpen}>{saving ? "Spremanje…" : editId ? "Spremi izmjene" : "Spremi događaj"}</button>
+              <button type="button" className="ev-quiet" onClick={closeModal} disabled={saving||photoBusy}>Odustani</button>
+              {selClanovi.length>0&&<button type="button" className="ev-quiet ev-save-attendance" disabled={!requiredOk||saving||!!timePickerOpen||photoBusy||photoStatus!=="ready"} onClick={()=>saveEvent(true)}>Spremi i unesi vremena</button>}
+              <button type="button" className="ev-primary" onClick={() => saveEvent(false)} disabled={!requiredOk || saving || !!timePickerOpen||photoBusy||photoStatus!=="ready"}>{saving ? "Spremanje…" : editId ? "Spremi izmjene" : "Spremi događaj"}</button>
             </div>
           </div>
         </div>
@@ -825,7 +856,7 @@ function EventRow({
     <article className={"ev-event" + (expanded ? " ev-expanded" : "")}>
       <div className="ev-row-grid ev-row">
         <div className="ev-event-name"><button type="button" className="ev-title-button" onClick={toggle} aria-expanded={expanded}>{d.naziv || "Događaj bez naziva"}</button>{d.voditelj && <small>{d.voditelj}</small>}</div>
-        <div className="ev-activity"><span className={"ev-activity-badge ev-tone-"+(group==="intervention"?"red":group==="youth"?"green":activityTone(d))}>{group==="intervention"?"Intervencija":group==="youth"?"Podmladak / mladež":activity}</span>{(group==="intervention"||group==="youth")&&activity!==eventGroupLabel(group)&&<small>{activity}</small>}{d.intervencijaPodvrstaNaziv&&group==="intervention"&&<small>{d.intervencijaPodvrstaNaziv}</small>}{category !== activity && <small>{category}</small>}</div>
+        <div className="ev-activity"><span className={"ev-activity-badge ev-tone-"+(group==="intervention"?"red":group==="youth"?"green":activityTone(d))}>{group==="intervention"?"Intervencija":group==="youth"?"Podmladak / mladež":activity}</span>{(group==="intervention"||group==="youth")&&activity!==eventGroupLabel(group)&&<small>{activity}</small>}{d.intervencijaPodvrstaNaziv&&group==="intervention"&&<small>{d.intervencijaPodvrstaNaziv}</small>}{d.intervencijaRucniNaziv&&group==="intervention"&&d.intervencijaRucniNaziv!==activity&&<small>{d.intervencijaRucniNaziv}</small>}{category !== activity && <small>{category}</small>}</div>
         <div className="ev-date">{start ? <><strong>{format(start,"dd.MM.yyyy.")}</strong><small>{format(start,"HH:mm")}{d.kraj ? " · " + durationLabel(duration) : ""}</small></> : <span className="ev-muted">Bez datuma</span>}</div>
         <div className="ev-location"><span className="ev-mobile-label">Lokacija</span><span>{d.lokacija || "—"}</span></div>
         <div className="ev-participants"><span className="ev-mobile-label">Članovi</span><strong>{members.length}</strong>{members.length>0&&<small className={progress.missing?"ev-attention-text":""}>{progress.recorded}/{progress.total} s vremenom</small>}</div>
@@ -850,6 +881,8 @@ function EventRow({
           <section className="ev-detail-card"><h4>Vozila <span>{vehicleNames.length}</span></h4>{vehicleNames.length ? <div className="ev-tags">{vehicleNames.map((name,i) => <span key={i}>{name}</span>)}</div> : <p>Nema odabranih vozila.</p>}</section>
           {connectedTrips.length>0&&<section className="ev-detail-card"><h4>Povezani izlasci vozila <span>{connectedTrips.length}</span></h4><div className="ev-tags">{connectedTrips.map(({v,t})=><Link key={v.id+":"+t.id} to={`/app/${encodeURIComponent(orgId)}/vozila?vozilo=${encodeURIComponent(v.id)}&dogadaj=${encodeURIComponent(d.id)}&operativa=history`}>{v.oznaka||v.model} · {formatLocalDateTime(t.izlazak)} · {t.povratak?"Vraćeno":"Na terenu"}</Link>)}</div></section>}
           <section className="ev-detail-card"><h4>Oprema <span>{equipmentNames.length}</span></h4>{equipmentNames.length ? <div className="ev-tags">{equipmentNames.map((name,i) => <span key={i}>{name}</span>)}</div> : <p>Nema odabrane opreme.</p>}</section>
+          {group==="intervention"&&<section className="ev-detail-card"><h4>Sredstva za gašenje i dodatne službe</h4><dl>{interventionDetailRows(d.intervencijaDetalji).map(([label,value])=><div key={label}><dt>{label}</dt><dd style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{value}</dd></div>)}</dl></section>}
+          {!!d.intervencijaFotoCount&&<section className="ev-detail-card ev-detail-description"><h4>Fotografije <span>{d.intervencijaFotoCount}</span></h4><PhotoGallery orgId={orgId} event={d}/></section>}
         </div>
         <div className="ev-detail-footer">
           <button type="button" className="ev-quiet" onClick={() => onPrintPDF(d)}>Izvještaj (PDF)</button>

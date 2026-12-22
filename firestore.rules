@@ -230,12 +230,51 @@ service cloud.firestore {
             permitted(orgId,'aktivnosti',3));
         allow delete: if false;
       }
+      // Fotografije nisu dio popisa događaja. Čitanje i izmjene su ograničeni
+      // na isto društvo i iste ovlasti kao događaj, uključujući atomsko brisanje.
+      function eventPath(eventId) {
+        return /databases/$(database)/documents/orgs/$(orgId)/dogadaji/$(eventId);
+      }
+      function eventPhotoPath(eventId) {
+        return /databases/$(database)/documents/orgs/$(orgId)/dogadaji/$(eventId)/prilozi/fotografije;
+      }
+      function validPhoto(p) {
+        return p is map && p.keys().hasOnly(['id','name','width','height','dataUrl']) &&
+          p.id is string && p.id.size() > 0 && p.id.size() <= 80 &&
+          p.name is string && p.name.size() > 0 && p.name.size() <= 180 &&
+          p.width is int && p.width > 0 && p.width <= 1280 &&
+          p.height is int && p.height > 0 && p.height <= 1280 &&
+          p.dataUrl is string && p.dataUrl.size() <= 180000 &&
+          p.dataUrl.matches('data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}');
+      }
+      function validPhotos(data) {
+        let images = data.images;
+        return data.keys().hasOnly(['images','updatedAt']) && data.updatedAt == request.time &&
+          images is list && images.size() >= 1 && images.size() <= 4 &&
+          validPhoto(images[0]) && (images.size() < 2 || validPhoto(images[1])) &&
+          (images.size() < 3 || validPhoto(images[2])) &&
+          (images.size() < 4 || validPhoto(images[3]));
+      }
+      function eventPhotoCountValid(eventId) {
+        let count = request.resource.data.get('intervencijaFotoCount',0);
+        return count is int && count >= 0 && count <= 4 &&
+          ((count == 0 && !existsAfter(eventPhotoPath(eventId))) ||
+            (count > 0 && getAfter(eventPhotoPath(eventId)).data.images.size() == count));
+      }
+      match /dogadaji/{eventId}/prilozi/fotografije {
+        allow read: if permitted(orgId,'dogadaji',1) && exists(eventPath(eventId));
+        allow create,update: if permitted(orgId,'dogadaji',2) && validPhotos(request.resource.data) &&
+          getAfter(eventPath(eventId)).data.intervencijaFotoCount == request.resource.data.images.size();
+        allow delete: if (permitted(orgId,'dogadaji',2) && existsAfter(eventPath(eventId)) &&
+          getAfter(eventPath(eventId)).data.get('intervencijaFotoCount',0) == 0) ||
+          (permitted(orgId,'dogadaji',3) && !existsAfter(eventPath(eventId)));
+      }
       match /{module}/{documentId} {
         allow read: if knownModule(module) && permitted(orgId,moduleKey(module),1);
         allow create, update: if knownModule(module) && !isBookLock(module,documentId) && !isInterventionCatalog(module,documentId) &&
-          permitted(orgId,moduleKey(module),2);
+          permitted(orgId,moduleKey(module),2) && (module != 'dogadaji' || eventPhotoCountValid(documentId));
         allow delete: if knownModule(module) && !isBookLock(module,documentId) && !isInterventionCatalog(module,documentId) &&
-          permitted(orgId,moduleKey(module),3) && (module != 'vozila' ||
+          permitted(orgId,moduleKey(module),3) && (module != 'dogadaji' || !existsAfter(eventPhotoPath(documentId))) && (module != 'vozila' ||
             (!existsAfter(ledgerStatePath('kilometraza',documentId)) && !existsAfter(ledgerStatePath('odrzavanjeVozila',documentId))));
         // Kvar opreme može se evidentirati iz kontrolne knjige. Ne daje pravo
         // na dodavanje/brisanje opreme niti izmjene njezinih inventarnih podataka.

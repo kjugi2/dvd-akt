@@ -72,6 +72,17 @@ export async function collectBackup({orgId,selected,readOrg,readCollection,types
         return rec(checked(d),types);
       });
       collections[key]=rows;count+=rows.length;
+      if(key==="dogadaji"){
+        const photos=[];
+        for(const parent of rows.filter(r=>r.data.intervencijaFotoCount>0)){
+          assertActive();
+          const childPath=parent.path+"/prilozi/fotografije";
+          const snap=checked(await readOrg(childPath));
+          if(!snap.exists()||snap.ref.path!==childPath||snap.data().images?.length!==parent.data.intervencijaFotoCount)throw Error("Fotografije događaja nisu potpune. Ponovi kopiranje bez istodobnih izmjena.");
+          photos.push(rec(snap,types));
+        }
+        if(photos.length){collections.fotografije=photos;count+=photos.length;}
+      }
       if(key==="inventure"){
         const chunks=[];
         for(const parent of rows){
@@ -110,7 +121,7 @@ const LABELS={
   naziv:"Naziv",opis:"Opis",datum:"Datum",date:"Datum",pocetak:"Početak",kraj:"Završetak",
   clanovi:"Sudionici",vozila:"Vozila",oprema:"Oprema",clanSudjelovanje:"Vremena članova",
   clanoviPodmlatka:"Podmladak",minutes:"Minute",kategorija:"Kategorija",kategorijaId:"ID kategorije",aktivnostId:"ID aktivnosti",
-  kolicinaVode:"Količina vode (l)",kolicinaPjenila:"Količina pjenila (l)",vrstaPumpe:"Vrsta pumpe",intervencijaPodvrstaId:"ID podvrste intervencije",intervencijaPodvrstaNaziv:"Podvrsta intervencije",
+  kolicinaVode:"Količina vode (l)",kolicinaPjenila:"Količina pjenila (l)",vrstaPumpe:"Vrsta pumpe",intervencijaPodvrstaId:"ID podvrste intervencije",intervencijaRucniNaziv:"Dodatni naziv intervencije",intervencijaDetalji:"Sredstva za gašenje i službe",intervencijaFotoCount:"Broj fotografija",intervencijaPodvrstaNaziv:"Podvrsta intervencije",
   vrstaDogadaja:"Skupina događaja",aktivnostKategorijaNaziv:"Kategorija aktivnosti",aktivnostNaziv:"Vrsta aktivnosti",aktivnostKategorijaId:"ID kategorije aktivnosti",voditelj:"Voditelj",vrsta:"Vrsta",tip:"Tip",model:"Model",registracija:"Registracija",oznaka:"Oznaka",
   inv:"Inventarni broj",inventarniBroj:"Inventarni broj",serijski:"Serijski broj",proizvodac:"Proizvođač",
   lokacija:"Lokacija",podlokacija:"Podlokacija",locationLabel:"Lokacija",kolicina:"Količina",jedinica:"Jedinica mjere",
@@ -161,6 +172,10 @@ export function backupSheets(backup){
     sheets.push({name,headers:["ID dokumenta",...headers,"Put dokumenta"],rows:records.map(r=>[r.id,...keys.map(k=>k==="costCents"&&typeof r.data[k]==="number"?r.data[k]/100:readable(r.data[k])),r.path])});
   };
   for(const [key,records] of Object.entries(c)){
+    if(key==="fotografije"){
+      fields("Fotografije (u JSON kopiji)",records.flatMap(r=>(r.data.images||[]).map(p=>({id:p.id,path:r.path,data:{eventId:r.path.split("/")[3],naziv:p.name,width:p.width,height:p.height}}))));
+      continue;
+    }
     if(key==="stavke"){
       const parents=new Map((c.inventure||[]).map(r=>[r.id,r.data]));
       const flattened=records.flatMap(r=>{

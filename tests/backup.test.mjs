@@ -60,3 +60,9 @@ if(process.env.FIRETRACK_TEST_ZIP){
   writeFileSync(process.env.FIRETRACK_TEST_ZIP+".edge.xlsx",makeWorkbook([{name:"List",headers:["Vrijednost"],rows:[["=SUM(1,2)"],["0123"],["Čća & < > \" _x0001_"],["x".repeat(40000)]]},{name:"LIST",headers:["Š"],rows:[]}]));
 }
 console.log("PROLAZ: odabir, ograničenje na DVD, arhiva, tipovi, pregled, ZIP/XLSX/JSON i odbijanje nepotpune kopije.");
+const photo={id:"p",name:"prilog.jpg",width:20,height:30,dataUrl:"data:image/jpeg;base64,AAAA"};
+const withPhotos=await collectBackup({...options,selected:["dogadaji"],readCollection:async()=>({docs:[doc(base+"/dogadaji/p",{naziv:"Požar",intervencijaFotoCount:1})]}),readOrg:async path=>doc(path,path===base?{name:"DVD"}:{images:[photo]})});
+assert.equal(withPhotos.collections.fotografije.length,1);
+assert(backupSheets(withPhotos).find(s=>s.name==="Fotografije (u JSON kopiji)").rows[0].includes("prilog.jpg"));
+assert(!JSON.stringify(backupSheets(withPhotos)).includes("data:image"));
+assert(new TextDecoder().decode(createBackupFile(withPhotos,"zip").content).includes("Fotografije/1-p/1-prilog.jpg"));

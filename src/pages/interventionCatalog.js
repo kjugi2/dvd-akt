@@ -105,21 +105,24 @@ export function changeInterventionNodes(nodes,change){
   }else throw Error("Nepoznata promjena kataloga.");
   return validateInterventionNodes(next);
 }
+export function manualInterventionAllowed(rootId,typeId){return rootId==="int_ostale"||["int_pozar_ostalo","int_tehnicke_ostalo"].includes(typeId);}
 export function interventionPath(event){
   if(event?.vrstaDogadaja!=="intervention")return "";
-  return [event.aktivnostKategorijaNaziv,event.aktivnostNaziv,event.intervencijaPodvrstaNaziv].filter(Boolean).join(" › ");
+  return [event.aktivnostKategorijaNaziv,event.aktivnostNaziv,event.intervencijaPodvrstaNaziv,event.intervencijaRucniNaziv].filter(Boolean).join(" › ");
 }
 // Na novim / izmijenjenim odabirima prihvaćamo samo stvarne veze roditelj–dijete.
 // Povijesne oznake (čak i obrisane iz kataloga) mogu ostati pri uređivanju događaja.
-export function interventionSelection(nodes,ids,original=null){
+export function interventionSelection(nodes,ids,original=null,manualName=""){
   const [rootId="",typeId="",subId=""]=ids;
+  if(manualName.length>200)throw Error("Dodatni naziv može imati najviše 200 znakova.");
+  if(rootId==="int_ostale"&&!typeId&&!manualName.trim())throw Error("Upiši naziv ostale intervencije ili odaberi vrstu.");
   const previous=[original?.aktivnostKategorijaId||"",original?.aktivnostId||"",original?.intervencijaPodvrstaId||""];
   if(original?.vrstaDogadaja==="intervention"&&ids.every((id,i)=>id===previous[i])){
     return [original.aktivnostKategorijaNaziv||"",original.aktivnostNaziv||"",original.intervencijaPodvrstaNaziv||""];
   }
   if(!rootId||!Object.hasOwn(nodes,rootId)||nodes[rootId].parentId!=="")throw Error("Odaberi skupinu intervencije.");
   const types=interventionChildren(nodes,rootId);
-  if(types.length&&(!typeId||!Object.hasOwn(nodes,typeId)||nodes[typeId].parentId!==rootId))throw Error("Odaberi vrstu intervencije.");
+  if(types.length&&!(rootId==="int_ostale"&&!typeId&&manualName.trim())&&(!typeId||!Object.hasOwn(nodes,typeId)||nodes[typeId].parentId!==rootId))throw Error("Odaberi vrstu intervencije.");
   if(typeId&&(!Object.hasOwn(nodes,typeId)||nodes[typeId].parentId!==rootId))throw Error("Vrsta ne pripada odabranoj skupini.");
   const subs=typeId?interventionChildren(nodes,typeId):[];
   if(subs.length&&(!subId||!Object.hasOwn(nodes,subId)||nodes[subId].parentId!==typeId))throw Error("Odaberi podvrstu intervencije.");

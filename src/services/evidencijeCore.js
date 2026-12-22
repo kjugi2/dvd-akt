@@ -56,7 +56,7 @@ async function mutate(org,names,prepare){
         }
         for(const action of plan.writes){
           const document=ref(org,action.name,action.id);
-          if(action.remove)tx.delete(document);
+          if(action.remove){tx.delete(document);if(action.removePhotos)tx.delete(doc(document,"prilozi","fotografije"));}
           else if(action.create)tx.set(document,{...action.data,...createAudit()});
           else tx.update(document,{...action.data,...audit(),...(action.name==="inventar"?{updatedBy:action.uid}:{})});
         }
@@ -247,7 +247,7 @@ function removeOperationalEvent(org,id){
     const row=data.dogadaji.find(e=>e.id===id);
     if(!row)throw Error("Događaj više nije dostupan.");
     if(data.vozila.some(v=>(v.operativniIzlasci||[]).some(t=>t.eventId===id)))throw Error("Događaj ima povezanu povijest izlazaka vozila i ne može se obrisati.");
-    return {checks:[docCheck("dogadaji",row)],writes:[{name:"dogadaji",id,remove:true}]};
+    return {checks:[docCheck("dogadaji",row)],writes:[{name:"dogadaji",id,remove:true,removePhotos:!!row.intervencijaFotoCount}]};
   });
 }
 const saveTemporaryLoan=(org,form,id="")=>saveLoans(org,form,id,true);
