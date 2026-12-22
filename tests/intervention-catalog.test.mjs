@@ -1,0 +1,52 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {INTERVENTION_CATALOG_ID,defaultInterventionNodes,interventionCatalogState,interventionChildren,changeInterventionNodes,interventionSelection,interventionPath,regularCategories} from "../src/pages/interventionCatalog.js";
+import {filterEvents,eventGroup} from "../src/pages/dogadajiUtils.js";
+import {activityStats,eventClass,selectEvents} from "../src/pages/insightsUtils.js";
+
+test("Zadani katalog ima 3 skupine, 23 vrste i 41 podvrstu u zadanom redoslijedu",()=>{
+ const nodes=defaultInterventionNodes(),roots=interventionChildren(nodes);
+ assert.deepEqual(roots.map(n=>n.naziv),["Požarne intervencije","Tehničke intervencije","Ostale intervencije"]);
+ assert.equal(Object.keys(nodes).length,67);
+ assert.deepEqual(roots.map(r=>interventionChildren(nodes,r.id).length),[10,10,3]);
+ assert.deepEqual(interventionChildren(nodes,"int_pozar_stambeni").map(n=>n.naziv),["Obiteljska kuća","Pomoćni objekt","Stambena zgrada","Turistički objekt ili vikendica"]);
+ assert.deepEqual(interventionChildren(nodes,"int_ostale").map(n=>n.naziv),["Prijevoz vode po nalogu","Lažna dojava","Izvid"]);
+ assert.notEqual(interventionChildren(nodes,"int_pozar_eksplozija")[0].id,interventionChildren(nodes,"int_tehnicke_eksplozija")[0].id);
+ const rules=readFileSync("firestore.rules","utf8");
+ for(const id of Object.keys(nodes))assert.ok(rules.includes("'"+id+"'"),"Pravila prvog spremanja: "+id);
+});
+test("Dodavanje, preimenovanje, brisanje grane i trajno prazni katalog; duplikati i četvrta razina odbijeni",()=>{
+ const old=defaultInterventionNodes();
+ const added=changeInterventionNodes(old,{kind:"add",parentId:"int_pozar",id:"int_new",naziv:"Požar test"});
+ const renamed=changeInterventionNodes(added,{kind:"rename",id:"int_new",naziv:"Novi naziv"});
+ assert.equal(renamed.int_new.naziv,"Novi naziv");
+ assert.equal(old.int_new,undefined);
+ assert.throws(()=>changeInterventionNodes(renamed,{kind:"add",parentId:"int_pozar",id:"int_bad",naziv:"NOVI NAZIV"}),/već postoji/);
+ assert.throws(()=>changeInterventionNodes(old,{kind:"add",parentId:"int_pozar_stambeni_kuca",id:"int_bad",naziv:"Četvrta razina"}));
+ const deleted=changeInterventionNodes(renamed,{kind:"delete",id:"int_pozar_stambeni"});
+ assert.equal(deleted.int_pozar_stambeni_kuca,undefined);
+ assert.equal(deleted.int_tehnicke_prometna.naziv,"Prometna nezgoda");
+ assert.equal(defaultInterventionNodes().int_pozar_stambeni_kuca.naziv,"Obiteljska kuća");
+ assert.deepEqual(interventionCatalogState({version:4,nodes:{}}).nodes,{});
+ assert.ok(interventionCatalogState({version:1,nodes:null}).error);
+ assert.deepEqual(regularCategories([{id:INTERVENTION_CATALOG_ID},{id:"existing"}]),[{id:"existing"}]);
+});
+test("Samo intervencija traži povezanu skupinu, vrstu i podvrstu; povijesne oznake ostaju",()=>{
+ const nodes=defaultInterventionNodes(),selection=["int_pozar","int_pozar_stambeni","int_pozar_stambeni_kuca"];
+ const [category,activity,sub]=interventionSelection(nodes,selection);
+ assert.deepEqual([category,activity,sub],["Požarne intervencije","Požar stambenog objekta","Obiteljska kuća"]);
+ assert.throws(()=>interventionSelection(nodes,["int_pozar","int_pozar_stambeni",""]),/podvrstu/);
+ assert.throws(()=>interventionSelection(nodes,["int_pozar","int_tehnicke_prometna",""]),/vrstu/);
+ assert.deepEqual(interventionSelection(nodes,["int_ostale","int_ostale_lazna",""]),["Ostale intervencije","Lažna dojava",""]);
+ const event={id:"e",vrstaDogadaja:"intervention",aktivnostKategorijaId:selection[0],aktivnostKategorijaNaziv:category,aktivnostId:selection[1],aktivnostNaziv:activity,intervencijaPodvrstaId:selection[2],intervencijaPodvrstaNaziv:sub,pocetak:"2026-12-20T08:00:00Z"};
+ const changed=changeInterventionNodes(nodes,{kind:"delete",id:selection[0]});
+ assert.deepEqual(interventionSelection(changed,selection,event),[category,activity,sub]);
+ assert.equal(interventionPath(event),"Požarne intervencije › Požar stambenog objekta › Obiteljska kuća");
+ assert.equal(eventClass(event).activity,"Požar stambenog objekta › Obiteljska kuća");
+ assert.equal(eventGroup(event),"intervention");
+ assert.equal(filterEvents([event],{query:"obiteljska kuca"}).length,1);
+ assert.equal(activityStats(selectEvents([event],{},[],[],new Date("2026-12-21")).selected).totals.intervention,1);
+ assert.equal(interventionPath({...event,vrstaDogadaja:"activity"}),"");
+ assert.equal(eventClass({...event,vrstaDogadaja:"activity"}).activity,activity);
+});

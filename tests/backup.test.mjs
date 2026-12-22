@@ -39,6 +39,7 @@ assert.equal(backup.collections.skladiste[0].data.bookGuard,true);
 assert.equal(backup.collections.inventar[0].data.createdAt.nanoseconds,123456000);
 const sheets=backupSheets(backup);
 assert.equal(sheets.find(s=>s.name==="Sudjelovanje članova").rows.length,2);
+assert.equal(sheets.find(s=>s.name==="Vrste intervencija").rows.length,67);
 assert(sheets.find(s=>s.name==="Događaji").rows[0].some(v=>String(v).includes("Željko Šerek")));
 assert.equal(sheets.find(s=>s.name==="Stavke inventura").rows.length,2);
 assert.equal(sheets.find(s=>s.name==="Skladište").rows.length,0);

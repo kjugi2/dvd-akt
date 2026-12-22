@@ -9,7 +9,7 @@ import { VozilaAPI, DogadajiAPI } from "../services/db";
 import { observeAssets } from "../services/inventar";
 import { DEFAULT_WARNING_DAYS, formatCalendarDate } from "./calendarDates";
 import {
-  VEHICLE_TYPES, VEHICLE_STATUSES, vehicleForm, vehiclePayload, vehicleRequiredOk, vehicleLabel,
+  VEHICLE_TYPES, VEHICLE_STATUSES, VEHICLE_SPEC_FIELDS, VEHICLE_SPEC_ABSENT, vehicleSpecDisplay, vehicleForm, vehiclePayload, vehicleRequiredOk, vehicleLabel,
   vehicleStatusTone, vehicleDeadlines, vehicleSummary, filterVehicles, vehicleReferences, vehicleRoute,
 } from "./vozilaUtils";
 import "./Vozila.css";
@@ -91,6 +91,17 @@ function VehicleEditor({ vehicle, vehicles, close, save }) {
             <Field {...common} label="Kilometraža (km)" name="kilometraza" inputMode="numeric" placeholder="Stanje kilometarsata"/>
           </div>
         </section>
+        <section className="vc-form-section"><h4>Voda, pjenilo i pumpa</h4>
+          <div className="vc-field-grid">
+            {VEHICLE_SPEC_FIELDS.map(spec=>{
+              const absent=form[spec.key]===VEHICLE_SPEC_ABSENT;
+              return <div key={spec.key} className="vc-spec-field">
+                <Field {...common} label={spec.label} name={spec.key} placeholder={spec.placeholder} disabled={busy||absent} maxLength={140}/>
+                <label className="vc-spec-absent"><input type="checkbox" checked={absent} disabled={busy} onChange={e=>setForm(prev=>({...prev,[spec.key]:e.target.checked?VEHICLE_SPEC_ABSENT:""}))}/>{spec.absentLabel}</label>
+              </div>;
+            })}
+          </div>
+        </section>
         <section className="vc-form-section"><h4>Registracija i održavanje</h4>
           <div className="vc-field-grid">
             <Field {...common} label="Datum tehničkog pregleda" name="tehnicki" type="date"/>
@@ -133,6 +144,9 @@ function VehicleCard({ vehicle, orgId, refs, eventsReady, assetsReady, onEdit, o
       <div><span>Kilometraža</span><strong>{odometer!==null?numberLabel(odometer)+" km":"—"}</strong></div>
       <div><span>Tehnički pregled</span><strong>{formatCalendarDate(vehicle.tehnicki)}</strong></div>
       <div><span>Datum servisa</span><strong>{formatCalendarDate(vehicle.servis)}</strong></div>
+    </div>
+    <div className="vc-information vc-spec-information">
+      {VEHICLE_SPEC_FIELDS.map(spec=><div key={spec.key}><span>{spec.label}</span><strong>{vehicleSpecDisplay(vehicle[spec.key])}</strong></div>)}
     </div>
     <div className="vc-deadlines">{deadlines.map(d=><Deadline key={d.key} deadline={d}/>)}</div>
     <div className="vc-links">

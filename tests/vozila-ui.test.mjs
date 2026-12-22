@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { vehicleForm, vehiclePayload, vehicleRequiredOk, vehicleDeadlines, vehicleSummary, filterVehicles, vehicleReferences, vehicleRoute } from "../src/pages/vozilaUtils.js";
+import { vehicleForm, vehiclePayload, vehicleRequiredOk, vehicleDeadlines, vehicleSummary, filterVehicles, vehicleReferences, vehicleRoute, vehicleSpecDisplay, VEHICLE_SPEC_ABSENT } from "../src/pages/vozilaUtils.js";
 import { filterEvents } from "../src/pages/dogadajiUtils.js";
 
 test("Stara polja vozila ostaju sačuvana, a nova su neobavezna", () => {
@@ -9,7 +9,7 @@ test("Stara polja vozila ostaju sačuvana, a nova su neobavezna", () => {
   assert.equal(vehicleRequiredOk(form),true);
   assert.equal(vehicleRequiredOk({...form,registracija:" "}),false);
   assert.deepEqual(vehiclePayload(form,original),{
-    ...original,registracija:"KR 100 AA",oznaka:"",godina:"",kilometraza:"",napomena:"",registracijaVrijediDo:"",sljedeciServis:"",
+    ...original,registracija:"KR 100 AA",oznaka:"",godina:"",kilometraza:"",napomena:"",registracijaVrijediDo:"",sljedeciServis:"",kolicinaVode:"",kolicinaPjenila:"",vrstaPumpe:"",
   });
   assert.throws(()=>vehiclePayload({...form,status:""}));
   assert.equal("servis" in vehiclePayload(vehicleForm({...original,servis:"nepoznato"}),{...original,servis:"nepoznato"}),false);
@@ -45,4 +45,16 @@ test("Poveznice koriste ID vozila, a broj zapisa ne zbraja duplikate",()=>{
   assert.deepEqual(filterEvents(events,{vehicleId:"nepoznato"}),[]);
   assert.equal(vehicleRoute("dvd a","inventura","v/1"),"/app/dvd%20a/inventura?vozilo=v%2F1");
   assert.equal(vehicleRoute("dvd","dogadaji","v1"),"/app/dvd/dogadaji?vozilo=v1");
+});
+
+test("Tehnički podaci vozila su neobavezni, ručni unos i izričito Nema ostaju odvojeni",()=>{
+ const original={tip:"Navalno vozilo",model:"MAN",registracija:"KR 100 AA",status:"Operativno",kolicinaVode:" 2000 ",kolicinaPjenila:VEHICLE_SPEC_ABSENT,vrstaPumpe:"16/8"};
+ const payload=vehiclePayload(vehicleForm(original),original);
+ assert.equal(payload.kolicinaVode,"2000");
+ assert.equal(payload.kolicinaPjenila,"Nema");
+ assert.equal(payload.vrstaPumpe,"16/8");
+ assert.equal(vehicleSpecDisplay(undefined),"Nije upisano");
+ assert.equal(vehicleSpecDisplay(payload.kolicinaPjenila),"Nema");
+ assert.equal(vehicleSpecDisplay(0),"0");
+ assert.equal(filterVehicles([payload],{search:"16/8"}).length,1);
 });

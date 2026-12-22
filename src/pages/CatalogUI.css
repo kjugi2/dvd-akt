@@ -28,3 +28,15 @@
 .cat-kind-heading h3{margin:0 0 3px;color:var(--ft-text-243143,#243143);font-size:17px}
 .cat-kind-heading span,.cat-kind-empty{font-size:12px;color:var(--ft-text-637083,#637083)}
 .cat-kind-empty{padding:8px 2px}
+
+.ft-catalog .int-catalog-tree {display:grid;gap:8px}
+.ft-catalog .int-catalog-node {min-width:0;border:1px solid var(--fi-line);border-radius:8px;background:var(--ft-bg-ffffff,white);overflow:hidden}
+.ft-catalog .int-catalog-row {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;flex-wrap:wrap}
+.ft-catalog .int-catalog-label {flex:1;min-width:150px;overflow-wrap:anywhere;font-size:13px;font-weight:600}
+.ft-catalog .int-depth-1>.int-catalog-row {background:var(--ft-bg-f8fafc,#f8fafc)}
+.ft-catalog .int-depth-1>.int-catalog-row .int-catalog-label {font-size:15px;font-weight:700}
+.ft-catalog .int-catalog-actions {display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.ft-catalog .int-catalog-children {display:grid;gap:6px;padding:8px 10px 10px 17px;border-top:1px solid var(--fi-line)}
+.ft-catalog .int-depth-3 {border-color:transparent;background:transparent}
+.ft-catalog .int-depth-3+.int-depth-3 {border-top:1px solid var(--fi-line);border-radius:0}
+@media(max-width:680px){.ft-catalog .int-catalog-actions{width:100%;justify-content:flex-end}.ft-catalog .int-catalog-children{padding:7px}.ft-catalog .int-catalog-row{padding:8px}}

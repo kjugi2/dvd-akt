@@ -9,7 +9,14 @@ export const VEHICLE_TYPES = [
 export const VEHICLE_STATUSES = ["Operativno", "U servisu", "Neispravno", "Izvan uporabe"];
 const string = (v) => v == null ? "" : String(v).trim();
 const fold = (v) => string(v).toLocaleLowerCase("hr").normalize("NFD").replace(/\p{Diacritic}/gu,"").replace(/đ/g,"d");
-const TEXT_FIELDS = ["tip","model","registracija","status","oznaka","godina","kilometraza","napomena"];
+export const VEHICLE_SPEC_FIELDS=[
+  {key:"kolicinaVode",label:"Količina vode (l)",placeholder:"Npr. 2000",absentLabel:"Nema vode"},
+  {key:"kolicinaPjenila",label:"Količina pjenila (l)",placeholder:"Npr. 200",absentLabel:"Nema pjenila"},
+  {key:"vrstaPumpe",label:"Vrsta pumpe",placeholder:"Npr. 16/8",absentLabel:"Nema pumpe"},
+];
+export const VEHICLE_SPEC_ABSENT="Nema";
+export const vehicleSpecDisplay=value=>string(value)||"Nije upisano";
+const TEXT_FIELDS = ["tip","model","registracija","status","oznaka","godina","kilometraza","napomena",...VEHICLE_SPEC_FIELDS.map(f=>f.key)];
 const DATE_FIELDS = ["tehnicki","servis","registracijaVrijediDo","sljedeciServis"];
 export const deadlineFields = [
   { key:"registracijaVrijediDo", label:"Registracija vrijedi do" },

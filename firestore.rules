@@ -188,11 +188,53 @@ service cloud.firestore {
         allow update: if bookEditor() && bookLockValid() && request.resource.data.version == resource.data.version + 1;
         allow delete: if false;
       }
+      function isInterventionCatalog(module,documentId) {
+        return module == 'aktivnostiKategorije' && documentId == '__firetrack_intervention_catalog';
+      }
+      function interventionCatalogValid() {
+        let data = request.resource.data;
+        return data.keys().hasOnly(['nodes','version','updatedAt']) &&
+          data.nodes is map && data.nodes.size() <= 250 &&
+          data.version is int && data.version > 0 && data.updatedAt == request.time;
+      }
+      // Prvi upis urednika mora sačuvati zadane ID-eve. Urednik može
+      // dodavati i preimenovati; uklanjanje stavki zahtijeva punu ovlast.
+      function interventionDefaultsPresent() {
+        return request.resource.data.nodes.keys().hasAll([
+          'int_pozar', 'int_pozar_stambeni', 'int_pozar_stambeni_kuca', 'int_pozar_stambeni_pomocni',
+          'int_pozar_stambeni_zgrada', 'int_pozar_stambeni_turisticki', 'int_pozar_poslovni', 'int_pozar_poslovni_samostojeci',
+          'int_pozar_poslovni_unutar', 'int_pozar_javni', 'int_pozar_gospodarski', 'int_pozar_gospodarski_industrija',
+          'int_pozar_gospodarski_stala', 'int_pozar_gospodarski_skladiste', 'int_pozar_gospodarski_energetika', 'int_pozar_gospodarski_spremnik',
+          'int_pozar_komunalni', 'int_pozar_promet', 'int_pozar_promet_cesta', 'int_pozar_promet_vlak',
+          'int_pozar_promet_brod', 'int_pozar_promet_zrakoplov', 'int_pozar_otvoreno', 'int_pozar_otvoreno_poljoprivreda',
+          'int_pozar_otvoreno_suma', 'int_pozar_otvoreno_zapusteno', 'int_pozar_dimnjak', 'int_pozar_eksplozija',
+          'int_pozar_eksplozija_tehnoloska', 'int_pozar_eksplozija_tvari', 'int_pozar_eksplozija_tlak', 'int_pozar_eksplozija_ostale',
+          'int_pozar_ostalo', 'int_tehnicke', 'int_tehnicke_prometna', 'int_tehnicke_prometna_spasavanje',
+          'int_tehnicke_prometna_uklanjanje', 'int_tehnicke_prometna_ciscenje', 'int_tehnicke_visina', 'int_tehnicke_potraga',
+          'int_tehnicke_spasavanje_voda', 'int_tehnicke_spasavanje_voda_utopljenici', 'int_tehnicke_spasavanje_voda_zivotinje', 'int_tehnicke_spasavanje_voda_pomoc',
+          'int_tehnicke_poplave', 'int_tehnicke_poplave_rad', 'int_tehnicke_poplave_nasip', 'int_tehnicke_poplave_ispumpavanje',
+          'int_tehnicke_rusevine', 'int_tehnicke_objekt', 'int_tehnicke_objekt_vrata', 'int_tehnicke_objekt_zatvaranje',
+          'int_tehnicke_objekt_uklanjanje', 'int_tehnicke_opasne', 'int_tehnicke_opasne_proizvodnja', 'int_tehnicke_opasne_transport',
+          'int_tehnicke_opasne_skladistenje', 'int_tehnicke_eksplozija', 'int_tehnicke_eksplozija_tehnoloska', 'int_tehnicke_eksplozija_tvari',
+          'int_tehnicke_eksplozija_tlak', 'int_tehnicke_eksplozija_ostale', 'int_tehnicke_ostalo', 'int_ostale',
+          'int_ostale_voda', 'int_ostale_lazna', 'int_ostale_izvid'
+        ]);
+      }
+      match /aktivnostiKategorije/__firetrack_intervention_catalog {
+        allow create: if permitted(orgId,'aktivnosti',2) && interventionCatalogValid() &&
+          request.resource.data.version == 1 &&
+          (interventionDefaultsPresent() || permitted(orgId,'aktivnosti',3));
+        allow update: if permitted(orgId,'aktivnosti',2) && interventionCatalogValid() &&
+          request.resource.data.version == resource.data.version + 1 &&
+          (request.resource.data.nodes.diff(resource.data.nodes).removedKeys().size() == 0 ||
+            permitted(orgId,'aktivnosti',3));
+        allow delete: if false;
+      }
       match /{module}/{documentId} {
         allow read: if knownModule(module) && permitted(orgId,moduleKey(module),1);
-        allow create, update: if knownModule(module) && !isBookLock(module,documentId) &&
+        allow create, update: if knownModule(module) && !isBookLock(module,documentId) && !isInterventionCatalog(module,documentId) &&
           permitted(orgId,moduleKey(module),2);
-        allow delete: if knownModule(module) && !isBookLock(module,documentId) &&
+        allow delete: if knownModule(module) && !isBookLock(module,documentId) && !isInterventionCatalog(module,documentId) &&
           permitted(orgId,moduleKey(module),3) && (module != 'vozila' ||
             (!existsAfter(ledgerStatePath('kilometraza',documentId)) && !existsAfter(ledgerStatePath('odrzavanjeVozila',documentId))));
         // Kvar opreme može se evidentirati iz kontrolne knjige. Ne daje pravo

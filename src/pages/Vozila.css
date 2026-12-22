@@ -115,3 +115,10 @@
 .ft-vehicles .vc-operation-links a:hover {text-decoration:underline}
 
 @media (min-width:1200px){.ft-vehicles .vc-stats{grid-template-columns:repeat(5,minmax(0,1fr))}}
+
+.ft-vehicles .vc-spec-field {display:grid;gap:8px;align-content:start;min-width:0}
+.ft-vehicles .vc-spec-absent {display:flex;align-items:center;gap:8px;font-size:12px;color:var(--vc-muted)}
+.ft-vehicles .vc-spec-absent input[type="checkbox"] {width:17px;height:17px;flex:0 0 17px;margin:0;padding:0;accent-color:var(--vc-red)}
+.ft-vehicles .vc-spec-field input:disabled {opacity:.7}
+.ft-vehicles .vc-spec-information {grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--vc-line)}
+@media(max-width:470px){.ft-vehicles .vc-spec-information {grid-template-columns:repeat(2,minmax(0,1fr))}}

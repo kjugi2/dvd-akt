@@ -1,3 +1,4 @@
+import {INTERVENTION_CATALOG_ID,interventionCatalogState,interventionChildren} from "../pages/interventionCatalog.js";
 // Fixed allowlist: the caller can never supply an arbitrary Firestore path.
 export const BACKUP_GROUPS = Object.freeze([
   {key:"clanovi",label:"Članovi",description:"Osobni podaci, liječnički pregledi, dužnosti, podmladak i mladež.",collections:["clanovi"]},
@@ -109,6 +110,7 @@ const LABELS={
   naziv:"Naziv",opis:"Opis",datum:"Datum",date:"Datum",pocetak:"Početak",kraj:"Završetak",
   clanovi:"Sudionici",vozila:"Vozila",oprema:"Oprema",clanSudjelovanje:"Vremena članova",
   clanoviPodmlatka:"Podmladak",minutes:"Minute",kategorija:"Kategorija",kategorijaId:"ID kategorije",aktivnostId:"ID aktivnosti",
+  kolicinaVode:"Količina vode (l)",kolicinaPjenila:"Količina pjenila (l)",vrstaPumpe:"Vrsta pumpe",intervencijaPodvrstaId:"ID podvrste intervencije",intervencijaPodvrstaNaziv:"Podvrsta intervencije",
   vrstaDogadaja:"Skupina događaja",aktivnostKategorijaNaziv:"Kategorija aktivnosti",aktivnostNaziv:"Vrsta aktivnosti",aktivnostKategorijaId:"ID kategorije aktivnosti",voditelj:"Voditelj",vrsta:"Vrsta",tip:"Tip",model:"Model",registracija:"Registracija",oznaka:"Oznaka",
   inv:"Inventarni broj",inventarniBroj:"Inventarni broj",serijski:"Serijski broj",proizvodac:"Proizvođač",
   lokacija:"Lokacija",podlokacija:"Podlokacija",locationLabel:"Lokacija",kolicina:"Količina",jedinica:"Jedinica mjere",
@@ -169,12 +171,28 @@ export function backupSheets(backup){
       fields(SHEET_NAMES[key],flattened);
       continue;
     }
-    const display=records.filter(r=>!(key==="skladiste"&&r.id==="__firetrack_book_revision")).map(r=>{
+    const display=records.filter(r=>!(key==="skladiste"&&r.id==="__firetrack_book_revision")&&!(key==="aktivnostiKategorije"&&r.id===INTERVENTION_CATALOG_ID)).map(r=>{
       if(key!=="dogadaji")return r;
       const resolve=(v,map)=>Array.isArray(v)?v.map(id=>map.get(id)||id):v;
       return {...r,data:{...r.data,clanovi:resolve(r.data.clanovi,people),vozila:resolve(r.data.vozila,vehicles),oprema:resolve(r.data.oprema,equipment)}};
     });
     fields(SHEET_NAMES[key]||key,display);
+    if(key==="aktivnostiKategorije"){
+      const saved=records.find(r=>r.id===INTERVENTION_CATALOG_ID);
+      const catalog=interventionCatalogState(saved?.data);
+      const rows=[];
+      if(!catalog.error){
+        function add(parentId="",ancestors=[]){
+          for(const node of interventionChildren(catalog.nodes,parentId)){
+            const path=[...ancestors,node.naziv];
+            rows.push([node.id,...[0,1,2].map(i=>path[i]||""),saved?"Prilagođeno DVD-u":"Zadani katalog"]);
+            add(node.id,path);
+          }
+        }
+        add();
+      }else rows.push(["","","","",catalog.error+" – izvorni zapis u JSON kopiji"]);
+      sheets.push({name:"Vrste intervencija",headers:["ID stavke","Skupina","Vrsta","Podvrsta","Izvor"],rows});
+    }
     if(key==="dogadaji"){
       const attendance=records.flatMap(event=>{
         const r=event.data,details=Array.isArray(r.clanSudjelovanje)?r.clanSudjelovanje:[];
