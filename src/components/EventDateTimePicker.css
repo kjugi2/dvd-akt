@@ -57,3 +57,7 @@
 .etp-field.etp-field.etp-field.etp-field button.etp-step {min-width:0;min-height:26px;padding:0;border:1px solid var(--ft-line-dce1e8,#dce1e8)!important;background:var(--ft-bg-f4f6f8,#f4f6f8)!important;color:var(--ft-text-344054,#344054)!important;box-shadow:none;border-radius:6px;line-height:1;font-size:13px;font-weight:700;touch-action:manipulation}
 .etp-field.etp-field.etp-field.etp-field button.etp-step:hover {background:var(--ft-bg-e8edf2,#e8edf2)!important}
 @media(max-width:800px){.etp-field .etp-stepper{grid-template-columns:minmax(0,1fr) 39px}.etp-field.etp-field.etp-field.etp-field button.etp-step{min-height:33px}.etp-field.etp-field.etp-field.etp-field.etp-field .etp-clock-inputs input{height:69px;font-size:27px!important}.etp-field .etp-clock-inputs>span{line-height:69px}}
+
+.etp-shortcuts { display:grid; gap:7px; margin:12px 0; font-size:12px; }
+.etp-shortcuts > div { display:flex; flex-wrap:wrap; gap:6px; }
+.etp-shortcuts .etp-now { flex:1 0 auto; padding:8px 10px; white-space:nowrap; }

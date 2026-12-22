@@ -3,6 +3,7 @@ import EventDateTimePicker from "./EventDateTimePicker";
 import {eventDate,eventDuration,foldText,durationLabel,memberIds} from "../pages/dogadajiUtils";
 import {attendanceDrafts,attendanceRange,draftAttendanceMinutes,formatAttendanceMinutes} from "../pages/attendanceUtils";
 import {format} from "date-fns";
+import {compareMembers,memberParticipantLabel} from "../pages/clanoviUtils";
 
 const dateLabel=date=>date?format(date,"dd.MM.yyyy. HH:mm"):"—";
 const rangeText=range=>range?dateLabel(eventDate(range.pocetak))+" – "+dateLabel(eventDate(range.kraj)):"";
@@ -27,7 +28,7 @@ function MemberRange({event,draft,id,onApply,onClose}) {
     <div className="ev-range-fields">
       <EventDateTimePicker id={"attendance-from-"+id} label="Dolazak" value={start} onChange={setStart} fallback={eventStart}
         open={clock==="start"} blocked={clock==="end"} onOpen={()=>setClock("start")} onClose={()=>setClock("")}/>
-      <EventDateTimePicker id={"attendance-to-"+id} label="Odlazak" value={end} onChange={setEnd} fallback={start||eventEnd} minDate={start}
+      <EventDateTimePicker id={"attendance-to-"+id} label="Odlazak" value={end} onChange={setEnd} fallback={start||eventEnd} minDate={start} durationFrom={start}
         open={clock==="end"} blocked={clock==="start"} onOpen={()=>setClock("end")} onClose={()=>setClock("")}/>
     </div>
     <div className="ev-range-footer">
@@ -49,8 +50,8 @@ export default function AttendanceEditor({event,selectedIds,onClose,onSave,clano
   const saveRef=useRef(false);
   const ids=selectedIds||memberIds(event);
   const people=useMemo(()=>ids.map(id=>(clanovi||[]).find(c=>c.id===id)||{id,ime:"Član nije u evidenciji",prezime:"",uloga:""})
-    .sort((a,b)=>String(a.prezime||"").localeCompare(String(b.prezime||""),"hr")||String(a.ime||"").localeCompare(String(b.ime||""),"hr")),[ids,clanovi]);
-  const list=people.filter(c=>foldText([c.ime,c.prezime,c.uloga].join(" ")).includes(foldText(query)));
+    .sort(compareMembers),[ids,clanovi]);
+  const list=people.filter(c=>foldText([c.ime,c.prezime,memberParticipantLabel(c)].join(" ")).includes(foldText(query)));
   const totalEvt=eventDuration(event),knownRange=attendanceRange(event.pocetak,event.kraj);
   const recorded=ids.filter(id=>draftAttendanceMinutes(drafts[id])!==null).length;
   const total=ids.reduce((sum,id)=>sum+(draftAttendanceMinutes(drafts[id])??0),0);
@@ -105,7 +106,7 @@ export default function AttendanceEditor({event,selectedIds,onClose,onSave,clano
             return <div className="ev-time-row ev-attendance-row" key={c.id}>
               <div className="ev-attendance-person">
                 <span className="ev-avatar" aria-hidden="true">{(c.ime||"?").charAt(0)}{(c.prezime||"").charAt(0)}</span>
-                <div><strong>{c.ime} {c.prezime}</strong><small>{draft.range?rangeText(draft.range):c.uloga||"Sudionik"}</small></div>
+                <div><strong>{c.ime} {c.prezime}</strong><small>{draft.range?rangeText(draft.range):memberParticipantLabel(c)||"Sudionik"}</small></div>
               </div>
               <span className={"ev-attendance-badge "+(n!==null?"ev-attendance-done":"ev-attendance-missing")}>{n!==null?"Evidentirano":"Bez vremena"}</span>
               <div className="ev-time-actions">

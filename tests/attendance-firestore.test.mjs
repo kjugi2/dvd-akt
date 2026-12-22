@@ -7,6 +7,8 @@ import {initializeTestEnvironment} from "@firebase/rules-unit-testing";
 import {doc,getDocFromServer,setDoc,serverTimestamp} from "firebase/firestore";
 import {saveEventAttendanceInDb,saveEventDetailsInDb} from "../src/services/attendanceCore.js";
 import {attendanceDrafts,attendanceRange} from "../src/pages/attendanceUtils.js";
+import {descriptionPayload,descriptionDraft} from "../src/pages/descriptionUtils.js";
+import {eventGroup} from "../src/pages/dogadajiUtils.js";
 import {activityStats} from "../src/pages/insightsUtils.js";
 
 if(!process.env.FIRESTORE_EMULATOR_HOST)throw Error("Test pokreni samo kroz Firebase Emulator.");
@@ -53,5 +55,11 @@ try{
   await saveEventDetailsInDb(a,org,saved,{naziv:"Uređen naziv",vrstaDogadaja:"youth",clanoviPodmlatka:["a","b"]});
   saved=await read();assert.equal(saved.vrstaDogadaja,"youth");assert.deepEqual(saved.clanoviPodmlatka,["a","b"]);assert.equal(activityStats([saved]).totals.memberMinutes,197);
   await assert.rejects(()=>saveEventDetailsInDb(outsider,org,saved,{naziv:"Nedopušteno"}));
+  const formatted=descriptionPayload("** Vježba ** i __opis__");
+  await saveEventDetailsInDb(a,org,saved,{vrstaDogadaja:"training",vrstaDogadajaVersion:2,...formatted});
+  saved=await read();assert.equal(eventGroup(saved),"training");assert.equal(descriptionDraft(saved),formatted.opisRich);
+  await saveEventDetailsInDb(a,org,saved,{vrstaDogadaja:"houseEntry",vrstaDogadajaVersion:2,razlogUlaska:"Pregled opreme"});
+  saved=await read();assert.equal(eventGroup(saved),"houseEntry");assert.equal(saved.razlogUlaska,"Pregled opreme");assert.equal(saved.opisRich,formatted.opisRich);
+  assert.equal(activityStats([saved]).totals.memberMinutes,197);
   console.log("PROLAZ: individualna vremena, zaštita od istodobnog prepisivanja i dozvole društva.");
 }finally{await env.cleanup();}

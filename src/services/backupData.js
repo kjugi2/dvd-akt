@@ -1,3 +1,5 @@
+import {eventGroup,eventGroupLabel} from "../pages/dogadajiUtils.js";
+import {displayMemberRole} from "../pages/clanoviUtils.js";
 import {INTERVENTION_CATALOG_ID,interventionCatalogState,interventionChildren} from "../pages/interventionCatalog.js";
 // Fixed allowlist: the caller can never supply an arbitrary Firestore path.
 export const BACKUP_GROUPS = Object.freeze([
@@ -118,7 +120,7 @@ const LABELS={
   ime:"Ime",prezime:"Prezime",imeOca:"Ime oca",uloga:"Uloga",datumRodjenja:"Datum rođenja",datumRodenja:"Datum rođenja",
   oib:"OIB",OIB:"OIB",email:"E-mail",telefon:"Telefon",mobitel:"Mobitel",cin:"Čin",specijalnosti:"Specijalnosti",
   lijecnickiDatum:"Datum liječničkog",lijecnicki:"Liječnički vrijedi do",duznosti:"Dužnosti",
-  naziv:"Naziv",opis:"Opis",datum:"Datum",date:"Datum",pocetak:"Početak",kraj:"Završetak",
+  naziv:"Naziv",opis:"Opis",opisRich:"Oblikovani opis (izvor)",vrstaDogadajaVersion:"Verzija razvrstavanja",datum:"Datum",date:"Datum",pocetak:"Početak",kraj:"Završetak",
   clanovi:"Sudionici",vozila:"Vozila",oprema:"Oprema",clanSudjelovanje:"Vremena članova",
   clanoviPodmlatka:"Podmladak",minutes:"Minute",kategorija:"Kategorija",kategorijaId:"ID kategorije",aktivnostId:"ID aktivnosti",
   kolicinaVode:"Količina vode (l)",kolicinaPjenila:"Količina pjenila (l)",vrstaPumpe:"Vrsta pumpe",intervencijaPodvrstaId:"ID podvrste intervencije",brojDojavnice:"Broj dojavnice",intervencijaVrsta:"Oznaka intervencije",razlogUlaska:"Razlog ulaska",voziloFotoId:"ID fotografije vozila",intervencijaRucniNaziv:"Dodatni naziv intervencije",intervencijaDetalji:"Sredstva za gašenje i službe",intervencijaFotoCount:"Broj fotografija",intervencijaPodvrstaNaziv:"Podvrsta intervencije",
@@ -187,9 +189,10 @@ export function backupSheets(backup){
       continue;
     }
     const display=records.filter(r=>!(key==="skladiste"&&r.id==="__firetrack_book_revision")&&!(key==="aktivnostiKategorije"&&r.id===INTERVENTION_CATALOG_ID)).map(r=>{
+      if(key==="clanovi")return {...r,data:{...r.data,uloga:displayMemberRole(r.data.uloga)}};
       if(key!=="dogadaji")return r;
       const resolve=(v,map)=>Array.isArray(v)?v.map(id=>map.get(id)||id):v;
-      return {...r,data:{...r.data,...(r.data.intervencijaVrsta?{intervencijaVrsta:({real:"Prava",internal:"Interna"}[r.data.intervencijaVrsta]||r.data.intervencijaVrsta)}:{}),clanovi:resolve(r.data.clanovi,people),vozila:resolve(r.data.vozila,vehicles),oprema:resolve(r.data.oprema,equipment)}};
+      return {...r,data:{...r.data,vrstaDogadaja:eventGroupLabel(eventGroup(r.data,(c.aktivnostiKategorije||[]).map(x=>({...x.data,id:x.id})),(c.aktivnosti||[]).map(x=>({...x.data,id:x.id})))),...(r.data.intervencijaVrsta?{intervencijaVrsta:({real:"Prava",internal:"Interna"}[r.data.intervencijaVrsta]||r.data.intervencijaVrsta)}:{}),clanovi:resolve(r.data.clanovi,people),vozila:resolve(r.data.vozila,vehicles),oprema:resolve(r.data.oprema,equipment)}};
     });
     fields(SHEET_NAMES[key]||key,display);
     if(key==="aktivnostiKategorije"){

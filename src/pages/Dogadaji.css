@@ -302,3 +302,12 @@
 .ev-photo-upload{display:grid;gap:8px;padding:12px;border:1px dashed var(--ft-border,#ccd2d9);border-radius:8px;max-width:100%;margin-bottom:8px}
 .ev-photo-upload input{max-width:100%}
 @media(max-width:600px){.ev-extinguishing-grid{grid-template-columns:1fr}}
+
+.ev-location-shortcut { align-self:flex-start; font-size:12px; padding:5px 10px; }
+.ev-description-editor { display:grid; gap:8px; min-width:0; }
+.ev-description-editor textarea,.ev-form-card textarea { font-family:inherit; font-size:inherit; line-height:1.55; }
+.ev-description-tools { display:flex; flex-wrap:wrap; gap:6px; }
+.ev-description-tools button { font-size:12px; padding:6px 10px; }
+.ev-description-preview { border:1px solid var(--ft-border,#dce1e6); border-radius:8px; padding:10px; display:grid; gap:5px; }
+.ev-description-preview small { color:var(--ft-muted,#64748b); }
+.ev-formatted-description { white-space:pre-wrap; overflow-wrap:anywhere; }

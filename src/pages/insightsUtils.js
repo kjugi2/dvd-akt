@@ -1,5 +1,5 @@
 import {normalizeCalendarDate,formatCalendarDate,deadlineStatus} from "./calendarDates.js";
-import {foldText,eventDate,eventDuration,memberIds,memberTimeMap,eventGroup} from "./dogadajiUtils.js";
+import {eventDate,eventDuration,memberIds,memberTimeMap,eventGroup} from "./dogadajiUtils.js";
 import {vehicleDeadlines,vehicleLabel} from "./vozilaUtils.js";
 import {activeLoan,loanDisplay,loanTarget,stockRows,memberName,inventoryNumber,durationMinutes} from "./evidencijaUtils.js";
 
@@ -30,9 +30,8 @@ export function eventDay(event){return normalizeCalendarDate(eventStart(event));
 export function eventClass(event,categories=[],activities=[]){
   const category=categories.find(c=>c.id===event.aktivnostKategorijaId)?.naziv||event.aktivnostKategorijaNaziv||"";
   const activity=activities.find(a=>a.id===event.aktivnostId)?.naziv||event.aktivnostNaziv||event.tip||event.vrsta||"";
-  const value=foldText([category,activity,event.tip,event.vrsta,event.category].filter(Boolean).join(" "));
   const group=eventGroup(event,categories,activities);
-  const kind=group==="intervention"?"intervention":group==="youth"?"youth":/\b(vjezb|uvjezb|osposoblj|obuk|usavrsav)/.test(value)?"training":"other";
+  const kind=group==="intervention"?"intervention":group==="youth"?"youth":group==="training"?"training":"other";
   return {category:category||"Bez kategorije",activity:[...new Set([activity,kind==="intervention"?event.intervencijaPodvrstaNaziv:"",kind==="intervention"?event.intervencijaRucniNaziv:""].filter(Boolean))].join(" › ")||"Bez vrste",kind};
 }
 export function selectEvents(events,period={},categories=[],activities=[],now=new Date(),kind=""){

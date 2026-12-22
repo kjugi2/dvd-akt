@@ -6,8 +6,8 @@ export const HOUSE_ENTRY_CATEGORY_ID="__firetrack_house_entry";
 export const HOUSE_ENTRY_CATEGORY_NAME="Ulazak u vatrogasni dom";
 export const isHouseEntryCategory=(category={})=>category.id===HOUSE_ENTRY_CATEGORY_ID||foldText(category.naziv)===foldText(HOUSE_ENTRY_CATEGORY_NAME);
 export function withHouseEntryCategory(categories=[]){
-  if(categories.some(c=>isHouseEntryCategory(c)&&categoryGroup(c)==="activity"))return categories;
-  return [...categories,{id:HOUSE_ENTRY_CATEGORY_ID,naziv:HOUSE_ENTRY_CATEGORY_NAME,vrstaDogadaja:"activity",builtin:true}];
+  if(categories.some(c=>isHouseEntryCategory(c)))return categories;
+  return [...categories,{id:HOUSE_ENTRY_CATEGORY_ID,naziv:HOUSE_ENTRY_CATEGORY_NAME,vrstaDogadaja:"houseEntry",builtin:true}];
 }
 export const INTERVENTION_KINDS=[["real","Prava intervencija"],["internal","Interna intervencija"]];
 export const interventionKind=event=>INTERVENTION_KINDS.some(([id])=>id===event?.intervencijaVrsta)?event.intervencijaVrsta:"";
@@ -23,18 +23,31 @@ export function interventionBreakdown(events,categories=[],activities=[]){
   for(const event of events)if(eventGroup(event,categories,activities)==="intervention")counts[interventionKind(event)||"unmarked"]++;
   return counts;
 }
-export const EVENT_GROUPS=[["intervention","Intervencija"],["activity","Ostala aktivnost"],["youth","Podmladak / mladež"]];
+export const EVENT_GROUPS=[["intervention","Intervencija"],["activity","Ostala aktivnost"],["training","Vježba"],["youth","Podmladak / mladež"],["houseEntry",HOUSE_ENTRY_CATEGORY_NAME]];
 export const eventGroupLabel=key=>EVENT_GROUPS.find(([id])=>id===key)?.[1]||"Aktivnost";
+const trainingText=value=>/\b(vjezb|uvjezb|osposoblj|obuk|usavrsav)/.test(foldText(value));
 export function categoryGroup(category={}){
-  if(EVENT_GROUPS.some(([id])=>id===category.vrstaDogadaja))return category.vrstaDogadaja;
+  const explicit=category.vrstaDogadaja;
+  if(explicit&&explicit!=="activity"&&EVENT_GROUPS.some(([id])=>id===explicit))return explicit;
+  if(isHouseEntryCategory(category))return "houseEntry";
   const text=foldText(category.naziv);
-  return /\bintervenc/.test(text)?"intervention":/\b(podmla|mladez|djece|djeca|djecj|djecu)/.test(text)?"youth":"activity";
+  if(!explicit&&/\bintervenc/.test(text)&&!trainingText(text))return "intervention";
+  if(!explicit&&/\b(podmla|mladez|djece|djeca|djecj|djecu)/.test(text))return "youth";
+  if(trainingText(text))return "training";
+  return "activity";
 }
 export function eventGroup(event={},categories=[],activities=[]){
-  if(EVENT_GROUPS.some(([id])=>id===event.vrstaDogadaja))return event.vrstaDogadaja;
+  const explicit=event.vrstaDogadaja;
+  if(explicit&&EVENT_GROUPS.some(([id])=>id===explicit)&&(explicit!=="activity"||event.vrstaDogadajaVersion===2))return explicit;
   const cat=categories.find(c=>c.id===event.aktivnostKategorijaId);
-  if(cat?.vrstaDogadaja)return categoryGroup(cat);
   const a=activities.find(r=>r.id===event.aktivnostId);
+  if(event.razlogUlaska||isHouseEntryCategory({id:event.aktivnostKategorijaId,naziv:event.aktivnostKategorijaNaziv})||isHouseEntryCategory(cat)||isHouseEntryCategory({naziv:event.aktivnostNaziv||event.tip}))return "houseEntry";
+  // Stari događaji i kategorije vježbi ranije su pripadali ostalim aktivnostima.
+  if(explicit==="activity"){
+    if(categoryGroup(cat)==="training"||trainingText([event.aktivnostKategorijaNaziv,a?.naziv,event.aktivnostNaziv,event.tip].join(" ")))return "training";
+    return "activity";
+  }
+  if(cat?.vrstaDogadaja)return categoryGroup(cat);
   return categoryGroup({naziv:[cat?.naziv||event.aktivnostKategorijaNaziv,a?.naziv||event.aktivnostNaziv,event.tip,event.vrsta,event.category].filter(Boolean).join(" ")});
 }
 
@@ -138,6 +151,7 @@ export function activityTone(event) {
   const group=eventGroup(event);
   if(group==="intervention")return "red";
   if(group==="youth")return "green";
+  if(group==="training")return "blue";
   if (key.includes("vjezb") || key.includes("osposob") || key.includes("obuk")) return "blue";
   if (key.includes("prevent")) return "green";
   return "neutral";

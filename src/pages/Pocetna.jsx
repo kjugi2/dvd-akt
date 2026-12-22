@@ -51,7 +51,7 @@ function Dashboard({orgId}){
   return <div className="ft-insights ft-home">
     <header className="home-heading">
       <h2>Početna</h2>
-      <ActionLink org={orgId} path="dogadaji" params={{novi:1}} primary><FireTrackIcon name="plus"/> Dodaj aktivnost</ActionLink>
+      <ActionLink org={orgId} path="dogadaji" params={{novi:1}} primary><FireTrackIcon name="plus"/> Dodaj događaj/intervenciju</ActionLink>
     </header>
     {error&&<Notice error>{error}. Dio podataka trenutno nije dostupan.</Notice>}
 

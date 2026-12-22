@@ -2,11 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {withHouseEntryCategory,isHouseEntryCategory,HOUSE_ENTRY_CATEGORY_ID,HOUSE_ENTRY_CATEGORY_NAME,eventExtraFields,filterEvents,interventionKindLabel,interventionBreakdown,eventGroup} from "../src/pages/dogadajiUtils.js";
-test("Kategorija ulaska odmah je dostupna i bez dokumenta u bazi, bez duplikata postojećeg kataloga",()=>{
+test("Vrsta događaja ulazak odmah je dostupna i bez dokumenta u bazi, bez duplikata postojećeg kataloga",()=>{
  const categories=withHouseEntryCategory([]);
  assert.equal(categories[0].id,HOUSE_ENTRY_CATEGORY_ID);
  assert.equal(categories[0].naziv,HOUSE_ENTRY_CATEGORY_NAME);
- assert.equal(eventGroup({aktivnostKategorijaId:HOUSE_ENTRY_CATEGORY_ID},categories),"activity");
+ assert.equal(eventGroup({aktivnostKategorijaId:HOUSE_ENTRY_CATEGORY_ID},categories),"houseEntry");
  const existing={id:"old",naziv:HOUSE_ENTRY_CATEGORY_NAME,vrstaDogadaja:"activity"};
  assert.deepEqual(withHouseEntryCategory([existing]),[existing]);
  assert.ok(isHouseEntryCategory(existing));
@@ -30,7 +30,7 @@ test("Prave, interne i neoznačene intervencije filtriraju se odvojeno; stari za
 });
 test("Obrazac, popis i PDF koriste nove oznake",()=>{
  const page=readFileSync("src/pages/Dogadaji.jsx","utf8");
- assert.match(page,/\+ Dodaj događaj\/intervencija/);
+ assert.match(page,/\+ Dodaj događaj\/intervenciju/);
  assert.doesNotMatch(page,/\+ Intervencija<\/button>/);
  assert.match(page,/placeholder="Naziv intervencije, vježba"/);
  assert.match(page,/Broj dojavnice \(neobavezno\)/);

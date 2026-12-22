@@ -181,3 +181,8 @@
 
 .cm-profile-links {display:flex;flex-wrap:wrap;gap:8px}
 .cm-profile-links .cm-book-link {display:inline-flex;align-items:center;padding:8px 11px;border:1px solid var(--ft-line-dce2e9,#dce2e9);border-radius:8px;color:var(--ft-text-355a83,#355a83);text-decoration:none;font-size:12px;font-weight:650}
+
+.cm-choice-list { display:flex; flex-wrap:wrap; gap:7px; margin:9px 0 12px; }
+.cm-choice { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--ft-border,#dce1e6); background:var(--ft-surface,#fff); color:var(--ft-text,#202832); border-radius:8px; padding:8px 11px; font:inherit; font-size:13px; font-weight:500; cursor:pointer; }
+.cm-choice.is-selected { border-color:#c63d39; color:var(--ft-text-a9231d,#b52b28); background:var(--ft-bg-fef2f2,#fdf0ef); box-shadow:inset 0 0 0 1px #c63d39; }
+.cm-specialty-symbols { display:flex; flex-wrap:wrap; gap:6px; font-size:15px; }

@@ -5,7 +5,7 @@ import { ClanoviAPI } from "../services/db";
 import {
   filterMembers, memberForm, memberPayload, memberRequiredOk, memberOptions,
   memberSummary, medicalStatus, formatMemberDate, normalizeSpecialties,
-  MEDICAL_FILTERS, MEDICAL_WARNING_DAYS, YOUTH_ROLES, isYouthMember,
+  MEDICAL_FILTERS, MEDICAL_WARNING_DAYS, YOUTH_ROLES, isYouthMember, MEMBER_ROLES, DUTY_OPTIONS, SPECIALTY_OPTIONS, specialtyIcon, hasChoice, toggleChoice, displayMemberRole,
 } from "./clanoviUtils";
 import MemberImport from "../components/MemberImport";
 import "./Clanovi.css";
@@ -36,7 +36,7 @@ function MemberEditor({ member, members, onClose, onSave, medicalEditable,initia
   const dialogRef = useRef(null);
   const savingRef = useRef(false);
   const options = useMemo(() => ({
-    roles: [...new Set([...YOUTH_ROLES,...memberOptions(members, "uloga")])],
+    roles: [...new Set([...MEMBER_ROLES,...YOUTH_ROLES,...memberOptions(members, "uloga")])],
     ranks: memberOptions(members, "cin"),
     specialties: normalizeSpecialties(members.flatMap((item) => normalizeSpecialties(item.specijalnosti))),
   }), [members]);
@@ -105,8 +105,9 @@ function MemberEditor({ member, members, onClose, onSave, medicalEditable,initia
               <MemberField {...common} label="Čin" name="cin" list="cm-ranks" placeholder="Upiši ili odaberi čin" />
               <datalist id="cm-ranks">{options.ranks.map((rank) => <option key={rank} value={rank} />)}</datalist>
               <MemberField {...common} label="Ime roditelja" name="imeRoditelja" />
-              <label className="cm-field"><span>Dužnosti (odvoji zarezom)</span><input value={dutiesText} disabled={saving} onChange={e=>setDutiesText(e.target.value)} placeholder="Npr. Član zapovjedništva, tajnik"/></label>
+              <label className="cm-field"><span>Dodatne dužnosti (odvoji zarezom)</span><input value={dutiesText} disabled={saving} onChange={e=>setDutiesText(e.target.value)} placeholder="Upiši dužnosti ili ih odaberi ispod"/></label>
             </div>
+            <div className="cm-choice-list" role="group" aria-label="Odabir dužnosti">{DUTY_OPTIONS.map(duty=><button type="button" className={"cm-choice"+(hasChoice(dutiesText,duty)?" is-selected":"")} aria-pressed={hasChoice(dutiesText,duty)} key={duty} disabled={saving} onClick={()=>setDutiesText(prev=>toggleChoice(prev,duty).join(", "))}>{hasChoice(dutiesText,duty)?"✓ ":""}{duty}</button>)}</div>
           </section>
           <section className="cm-form-section">
             <h4>Kontakt i osobni podaci</h4>
@@ -119,6 +120,7 @@ function MemberEditor({ member, members, onClose, onSave, medicalEditable,initia
           </section>
           <section className="cm-form-section">
             <h4>Specijalnosti</h4>
+            <div className="cm-choice-list" role="group" aria-label="Odabir specijalnosti">{SPECIALTY_OPTIONS.map(({label,icon})=><button type="button" className={"cm-choice"+(hasChoice(form.specijalnosti,label)?" is-selected":"")} aria-pressed={hasChoice(form.specijalnosti,label)} key={label} disabled={saving} onClick={()=>setForm(prev=>({...prev,specijalnosti:toggleChoice(prev.specijalnosti,label)}))}><span aria-hidden="true">{icon}</span> {label}</button>)}</div>
             <label className="cm-field">
               <span>Dodaj specijalnost</span>
               <div className="cm-specialty-input">
@@ -130,7 +132,7 @@ function MemberEditor({ member, members, onClose, onSave, medicalEditable,initia
             </label>
             {!!form.specijalnosti.length && <div className="cm-specialties">
               {form.specijalnosti.map((item) => (
-                <span className="cm-chip" key={item}>{item}
+                <span className="cm-chip" key={item}><span aria-hidden="true">{specialtyIcon(item)}</span> {item}
                   <button type="button" aria-label={`Ukloni specijalnost ${item}`} disabled={saving} onClick={() => setForm((previous) => ({ ...previous, specijalnosti: previous.specijalnosti.filter((name) => name !== item) }))}>×</button>
                 </span>
               ))}
@@ -185,17 +187,17 @@ function MemberProfile({member,close,today,orgId}){
   return <dialog ref={dialog} className="cm-modal cm-profile" aria-labelledby="cm-profile-title" onCancel={e=>{e.preventDefault();close();}} onClick={e=>{if(e.target===e.currentTarget)close();}}>
     <div className="cm-profile-shell">
       <header className="cm-modal-header cm-profile-header">
-        <div className="cm-profile-identity"><span className="cm-avatar" aria-hidden="true">{initials}</span><div><h3 id="cm-profile-title">{title}</h3><span className="cm-role">{member.uloga||"Vrsta članstva nije upisana"}</span></div></div>
+        <div className="cm-profile-identity"><span className="cm-avatar" aria-hidden="true">{initials}</span><div><h3 id="cm-profile-title">{title}</h3><span className="cm-role">{displayMemberRole(member.uloga)||"Vrsta članstva nije upisana"}</span></div></div>
         <button type="button" className="cm-quiet cm-close" aria-label="Zatvori pregled" onClick={close}>×</button>
       </header>
       <div className="cm-modal-body cm-profile-body">
         <section className="cm-form-section">
           <h4>Članstvo i dužnosti</h4>
           <dl className="cm-profile-grid">
-            <ProfileField label="Vrsta članstva">{member.uloga}</ProfileField>
+            <ProfileField label="Vrsta članstva">{displayMemberRole(member.uloga)}</ProfileField>
             <ProfileField label="Čin">{member.cin}</ProfileField>
             <ProfileField label="Dužnosti" wide>{duties.length?<div className="cm-specialties">{duties.map(d=><span key={d} className="cm-duty">{d}</span>)}</div>:"—"}</ProfileField>
-            <ProfileField label="Specijalnosti" wide>{specialties.length?<div className="cm-specialties">{specialties.map(d=><span key={d} className="cm-chip">{d}</span>)}</div>:"—"}</ProfileField>
+            <ProfileField label="Specijalnosti" wide>{specialties.length?<div className="cm-specialties">{specialties.map(d=><span key={d} className="cm-chip"><span aria-hidden="true">{specialtyIcon(d)}</span> {d}</span>)}</div>:"—"}</ProfileField>
           </dl>
         </section>
         <section className="cm-form-section">
@@ -372,7 +374,7 @@ function MemberList({ orgId }) {
                     return <tr key={member.id}>
                       <td data-label="Ime" className="cm-name"><button type="button" className="cm-name-link" onClick={()=>setProfileId(member.id)} aria-label={`Pregled člana ${member.ime||""} ${member.prezime||""}`}>{valueOrDash(member.ime)}</button></td>
                       <td data-label="Prezime" className="cm-name"><button type="button" className="cm-name-link" onClick={()=>setProfileId(member.id)} aria-label={`Pregled člana ${member.ime||""} ${member.prezime||""}`}>{valueOrDash(member.prezime)}</button></td>
-                      <td data-label="Članstvo / dužnosti" className="cm-role-cell"><div className="cm-role-stack">{member.uloga ? <span className="cm-role">{member.uloga}</span> : "—"}{normalizeSpecialties(member.duznosti).map(d=><span className="cm-duty" key={d}>{d}</span>)}</div></td>
+                      <td data-label="Članstvo / dužnosti" className="cm-role-cell"><div className="cm-role-stack">{member.uloga ? <span className="cm-role">{displayMemberRole(member.uloga)}</span> : "—"}{normalizeSpecialties(member.duznosti).map(d=><span className="cm-duty" key={d}>{d}</span>)}{!showDetails&&specialties.length>0&&<div className="cm-specialty-symbols">{specialties.map(item=><span key={item} title={item} aria-label={item}>{specialtyIcon(item)}</span>)}</div>}</div></td>
                       <td data-label="Datum rođenja" className="cm-nowrap">{formatMemberDate(member.datumRodenja)}</td>
                       <td data-label="OIB" className="cm-nowrap">{valueOrDash(member.oib)}</td>
                       <td data-label="Liječnički" className="cm-medical-cell">
@@ -384,7 +386,7 @@ function MemberList({ orgId }) {
                         <td data-label="Čin">{valueOrDash(member.cin)}</td>
                         <td data-label="Telefon" className="cm-nowrap">{valueOrDash(member.telefon)}</td>
                         <td data-label="E-mail" className="cm-email">{valueOrDash(member.email)}</td>
-                        <td data-label="Specijalnosti" className="cm-extra-specialties"><div className="cm-specialties">{specialties.length ? specialties.map((item) => <span className="cm-chip" key={item}>{item}</span>) : "—"}</div></td>
+                        <td data-label="Specijalnosti" className="cm-extra-specialties"><div className="cm-specialties">{specialties.length ? specialties.map((item) => <span className="cm-chip" key={item}><span aria-hidden="true">{specialtyIcon(item)}</span> {item}</span>) : "—"}</div></td>
                         <td data-label="Ime roditelja">{valueOrDash(member.imeRoditelja)}</td>
                       </>}
                       <td data-label="Akcije" className="cm-actions-cell"><div className="cm-actions">

@@ -43,3 +43,8 @@ export function stepClockPart(value,max,delta){
   const n=validClockPart(value,max)?Number(value):0;
   return padTime(((n+delta)%(max+1)+(max+1))%(max+1));
 }
+
+export const DURATION_SHORTCUTS=[[15,"15 min"],[30,"30 min"],[45,"45 min"],[60,"1 h"],[120,"2 h"]];
+export function durationOffset(start,minutes){
+  return validDate(start)&&DURATION_SHORTCUTS.some(([n])=>n===minutes)?new Date(start.getTime()+minutes*60000):null;
+}

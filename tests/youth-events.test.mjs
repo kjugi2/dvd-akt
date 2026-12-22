@@ -35,7 +35,7 @@ test("Izričita oznaka intervencije i podmlatka ima prednost nad starim nazivom,
  const cats=[{id:"old",naziv:"Intervencije"},{id:"kids",naziv:"Vježbe podmlatka"},{id:"new",naziv:"Požari",vrstaDogadaja:"intervention"}];
  assert.equal(categoryGroup(cats[0]),"intervention");assert.equal(categoryGroup(cats[1]),"youth");assert.equal(categoryGroup(cats[2]),"intervention");
  const events=[{id:"1",pocetak:start,kraj:end,aktivnostKategorijaId:"old"},{id:"2",pocetak:start,kraj:end,vrstaDogadaja:"activity",tip:"Vježba intervencije"},{id:"3",pocetak:start,kraj:end,vrstaDogadaja:"youth"},{id:"4",pocetak:start,kraj:end,vrstaDogadaja:"intervention",tip:"Izlazak"}];
- assert.equal(eventGroup(events[1],cats),"activity");
+ assert.equal(eventGroup(events[1],cats),"training");
  assert.deepEqual(filterEvents(events,{group:"intervention"},{categories:cats}).map(e=>e.id),["1","4"]);
  const selected=selectEvents(events,{},cats,[],now).selected;
  const stats=activityStats(selected).totals;

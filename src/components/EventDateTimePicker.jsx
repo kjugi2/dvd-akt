@@ -4,7 +4,7 @@ import { format } from "date-fns";
 import hr from "date-fns/locale/hr";
 import "react-datepicker/dist/react-datepicker.css";
 import "./EventDateTimePicker.css";
-import { clockText, onCalendarDay, padTime, setClock, timeAnchor, validClockPart, stepClockPart } from "../pages/eventTimeUtils";
+import { clockText, onCalendarDay, padTime, setClock, timeAnchor, validClockPart, stepClockPart, durationOffset, DURATION_SHORTCUTS } from "../pages/eventTimeUtils";
 
 function ClockPart({id,label,value,setValue,max,autoFocus=false}){
   const valid=validClockPart(value,max);
@@ -25,7 +25,7 @@ function ClockPart({id,label,value,setValue,max,autoFocus=false}){
   </div>;
 }
 
-function ClockPanel({ id, label, value, fallback, onApply, onClose, timeOnly = false }) {
+function ClockPanel({ id, label, value, fallback, onApply, onClose, timeOnly = false, durationFrom }) {
   // Keep the selected day fixed while editing a draft time.
   const [anchor] = useState(() => {
     const date = timeAnchor(value, fallback);
@@ -55,6 +55,7 @@ function ClockPanel({ id, label, value, fallback, onApply, onClose, timeOnly = f
         <span aria-hidden="true">:</span>
         <ClockPart id={id+"-minute"} label="Minuta" value={minute} setValue={setMinute} max={59}/>
       </div>
+      {durationOffset(durationFrom,15)&&<div className="etp-shortcuts"><strong>Trajanje od početka</strong><div>{DURATION_SHORTCUTS.map(([minutes,label])=><button type="button" className="etp-now" key={minutes} onClick={()=>onApply(durationOffset(durationFrom,minutes))}>+ {label}</button>)}</div></div>}
       {!result && <p className="etp-error" role="alert">{!hourOk || !minuteOk ? "Unesi sat 00–23 i minutu 00–59." : "To vrijeme ne postoji na odabranom datumu."}</p>}
       <div className="etp-panel-actions">
         <button type="button" className="etp-cancel" onClick={onClose}>Odustani</button>
@@ -64,7 +65,7 @@ function ClockPanel({ id, label, value, fallback, onApply, onClose, timeOnly = f
   );
 }
 
-export default function EventDateTimePicker({ id, label, value, onChange, fallback, minDate, open, onOpen, onClose, blocked, disabled, required = false, wide = false }) {
+export default function EventDateTimePicker({ id, label, value, onChange, fallback, minDate, open, onOpen, onClose, blocked, disabled, required = false, wide = false, durationFrom }) {
   const trigger = useRef(null);
   const unavailable = disabled || blocked;
   const close = () => {
@@ -95,7 +96,7 @@ export default function EventDateTimePicker({ id, label, value, onChange, fallba
         </button>
       </div>
       {value && !open && <button type="button" className="etp-clear" disabled={unavailable} onClick={() => onChange(null)}>Obriši datum i vrijeme</button>}
-      {open && <ClockPanel id={id} label={label} value={value} fallback={fallback}
+      {open && <ClockPanel id={id} label={label} value={value} fallback={fallback} durationFrom={durationFrom}
         onApply={date => { onChange(date); close(); }} onClose={close} />}
     </div>
   );

@@ -6,6 +6,8 @@ import {MODULES,LABELS,LEVELS,mayView,mayEdit,level,fullPage,DEPENDENCIES,mayVie
 import {formatCalendarDate} from "../pages/calendarDates";
 import {vehicleLabel,VEHICLE_SPEC_FIELDS,vehicleSpecDisplay} from "../pages/vozilaUtils";
 import {INTERVENTION_CATALOG_ID,interventionCatalogState} from "../pages/interventionCatalog";
+import {eventGroup,eventGroupLabel} from "../pages/dogadajiUtils";
+import {displayMemberRole} from "../pages/clanoviUtils";
 import InterventionCatalog from "./InterventionCatalog";
 import {Table,Notice,Panel} from "./InsightUI";
 import "../pages/Korisnici.css";
@@ -15,13 +17,13 @@ export function LimitedHome(){
   // Samo izravno odobrene evidencije; nikad ne prikazuj nulu za neodobreni modul.
   const names=entries.map(([key])=>key).filter(key=>!["statistika","izvjestajiSjednica","podmladak"].includes(key));
   const {data,readyBy}=useBookData(session.orgId,names);
-  return <div className="perm-page"><header className="perm-header"><div><h2>Početna</h2><p>Dobro došao/la{session.fullName?", "+session.fullName:""}. Tvoje dostupne evidencije.</p></div>{mayEdit(session,"dogadaji")&&fullPage(session,"dogadaji")&&<Link className="fi-btn fi-primary" to={"/app/"+session.orgId+"/dogadaji?novi=1"}>+ Dodaj događaj</Link>}</header>
+  return <div className="perm-page"><header className="perm-header"><div><h2>Početna</h2><p>Dobro došao/la{session.fullName?", "+session.fullName:""}. Tvoje dostupne evidencije.</p></div>{mayEdit(session,"dogadaji")&&fullPage(session,"dogadaji")&&<Link className="fi-btn fi-primary" to={"/app/"+session.orgId+"/dogadaji?novi=1"}>+ Dodaj događaj/intervenciju</Link>}</header>
     {!entries.length?<div className="perm-notice">Administrator još nije dodijelio pristup evidencijama. Obrati se administratoru svojeg DVD-a.</div>:<div className="perm-home-grid">{entries.map(([key,label,path])=><Link key={key} to={"/app/"+session.orgId+path}>{label}<small>{LEVELS[level(session,key)]}{readyBy[key]?" · "+(key==="posudbe"?(data[key]||[]).filter(r=>!r.razduzenoDatum).length+" aktivnih posudbi":(data[key]?.length||0)+" zapisa"):""}</small></Link>)}</div>}
   </div>;
 }
 
 const layouts={
-  dogadaji:[["naziv","Događaj"],["pocetak","Početak"],["kraj","Završetak"],["aktivnostNaziv","Aktivnost"],["lokacija","Lokacija"],["voditelj","Voditelj"]],
+  dogadaji:[["naziv","Događaj"],["vrstaDogadaja","Vrsta događaja"],["pocetak","Početak"],["kraj","Završetak"],["aktivnostNaziv","Aktivnost"],["lokacija","Lokacija"],["voditelj","Voditelj"]],
   oprema:[["naziv","Naziv opreme"]],
   aktivnosti:[["naziv","Naziv aktivnosti"],["kategorijaId","Kategorija"]],
   vozila:[["name","Vozilo"],["tip","Tip"],["registracija","Registracija"],["status","Status"],["kilometraza","Kilometraža"]],
@@ -31,8 +33,8 @@ const layouts={
   atesti:[["naziv","Oprema"],["vrsta","Vrsta"],["serijskiBroj","Serijski broj"],["vrijediDoYMD","Vrijedi do"]],
   inventure:[["date","Datum"],["mode","Vrsta"],["revision","Revizija"],["status","Status"],["rowCount","Broj stavki"]],
 };
-const detailLabels={...Object.fromEntries(VEHICLE_SPEC_FIELDS.map(f=>[f.key,f.label])),intervencijaPodvrstaNaziv:"Podvrsta intervencije",naziv:"Naziv",opis:"Opis",napomena:"Napomena",inv:"Inventarni broj",kategorija:"Kategorija",lokacija:"Lokacija",podlokacija:"Podlokacija",kolicina:"Količina",jedinica:"Jedinica",status:"Status",stanje:"Stanje",clanNaziv:"Član",voziloNaziv:"Vozilo",datumYMD:"Datum",operativniKvarovi:"Kvarovi",operativniIzlasci:"Izlasci",unosi:"Zapisi rada",date:"Datum inventure",commission:"Komisija",revision:"Revizija"};
-const ignored=new Set(["id","orgId","createdAt","updatedAt","createdBy","updatedBy","lockedBy","createdByUid","updatedByUid","generation","prefix","sequence","editVersion"]);
+const detailLabels={vrstaDogadaja:"Vrsta događaja",razlogUlaska:"Razlog ulaska",...Object.fromEntries(VEHICLE_SPEC_FIELDS.map(f=>[f.key,f.label])),intervencijaPodvrstaNaziv:"Podvrsta intervencije",naziv:"Naziv",opis:"Opis",napomena:"Napomena",inv:"Inventarni broj",kategorija:"Kategorija",lokacija:"Lokacija",podlokacija:"Podlokacija",kolicina:"Količina",jedinica:"Jedinica",status:"Status",stanje:"Stanje",clanNaziv:"Član",voziloNaziv:"Vozilo",datumYMD:"Datum",operativniKvarovi:"Kvarovi",operativniIzlasci:"Izlasci",unosi:"Zapisi rada",date:"Datum inventure",commission:"Komisija",revision:"Revizija"};
+const ignored=new Set(["id","orgId","createdAt","updatedAt","createdBy","updatedBy","lockedBy","createdByUid","updatedByUid","generation","prefix","sequence","editVersion","vrstaDogadajaVersion","opisRich"]);
 function display(value){
   if(value==null||value==="")return "—";
   if(typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value))return formatCalendarDate(value);
@@ -65,7 +67,7 @@ export function ReadonlyModule({module}){
   const {data,ready,error}=useBookData(orgId,names);
   const [search,setSearch]=useState(""),[selected,setSelected]=useState(null),[tab,setTab]=useState(module);
   const collection=names.includes(tab)?tab:module;
-  const rows=(data[collection]||[]).filter(r=>r.id!=="__firetrack_book_revision"&&r.id!==INTERVENTION_CATALOG_ID).map(r=>({...r,...(collection==="vozila"?{name:vehicleLabel(r),...Object.fromEntries(VEHICLE_SPEC_FIELDS.map(f=>[f.key,vehicleSpecDisplay(r[f.key])]))}:{}),...(collection==="aktivnosti"?{kategorijaId:data.aktivnostiKategorije?.find(c=>c.id===r.kategorijaId)?.naziv||r.kategorijaId}:{})}));
+  const rows=(data[collection]||[]).filter(r=>r.id!=="__firetrack_book_revision"&&r.id!==INTERVENTION_CATALOG_ID).map(r=>({...r,...(collection==="dogadaji"?{vrstaDogadaja:eventGroupLabel(eventGroup(r))}:{}),...(collection==="clanovi"?{uloga:displayMemberRole(r.uloga)}:{}),...(collection==="vozila"?{name:vehicleLabel(r),...Object.fromEntries(VEHICLE_SPEC_FIELDS.map(f=>[f.key,vehicleSpecDisplay(r[f.key])]))}:{}),...(collection==="aktivnosti"?{kategorijaId:data.aktivnostiKategorije?.find(c=>c.id===r.kategorijaId)?.naziv||r.kategorijaId}:{})}));
   const visible=rows.filter(r=>JSON.stringify(r).toLocaleLowerCase("hr").includes(search.toLocaleLowerCase("hr")));
   const selectedRow=rows.find(r=>r.id===selected);
   const columns=(layouts[collection]||[["naziv","Naziv"],["inv","Inv. broj"],["kolicina","Količina"]]).map(([key,label])=>({key,label,render:r=>display(r[key])}));

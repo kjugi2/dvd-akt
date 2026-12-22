@@ -19,9 +19,35 @@ export function normalizeSpecialties(value) {
   return [...unique.values()];
 }
 
+export const MEMBER_ROLES=["Operativni član","Izvršni član"];
+export const DUTY_OPTIONS=["Zapovjednik","Zamjenik zapovjednika","Predsjednik","Zamjenik predsjednika","Spremištar","Član zapovjedništva","Tajnik"];
+export const SPECIALTY_OPTIONS=[
+  {label:"Vozač C kategorije",icon:"🚒"},
+  {label:"Izolacijski aparati",icon:"🫁"},
+  {label:"Motorna pila",icon:"🪚"},
+  {label:"Stručni ispit",icon:"📋"},
+];
+export function displayMemberRole(value,short=false){
+  const role=string(value),key=searchable(role);
+  if(["izvrsni (djelatni) clan","izvrsni clan","izvrsni","djelatni clan"].includes(key))return short?"Izvršni":"Izvršni član";
+  if(["operativni clan","operativni"].includes(key))return short?"Operativni":"Operativni član";
+  return role;
+}
+export function memberParticipantLabel(member={}){
+  return [displayMemberRole(member.uloga,true),...normalizeSpecialties(member.duznosti)].filter(Boolean).join(" · ");
+}
+export const compareMembers=(a,b)=>collator.compare(string(a.prezime),string(b.prezime))||collator.compare(string(a.ime),string(b.ime));
+export const specialtyIcon=value=>SPECIALTY_OPTIONS.find(item=>searchable(item.label)===searchable(value))?.icon||"✓";
+export const hasChoice=(values,label)=>normalizeSpecialties(values).some(item=>searchable(item)===searchable(label));
+export function toggleChoice(values,label){
+  const list=normalizeSpecialties(values);
+  return hasChoice(list,label)?list.filter(item=>searchable(item)!==searchable(label)):[...list,label];
+}
+
 export function memberForm(member = {}) {
   const result = {};
   for (const key of textFields) result[key] = string(member[key]);
+  result.uloga=displayMemberRole(result.uloga);
   for (const key of dateFields) result[key] = normalizeMemberDate(member[key]);
   result.specijalnosti = normalizeSpecialties(member.specijalnosti);
   result.duznosti = normalizeSpecialties(member.duznosti);
@@ -66,19 +92,19 @@ function searchable(value) {
 }
 
 export function memberOptions(members, field) {
-  return [...new Set(members.flatMap(member=>field==="duznosti"?normalizeSpecialties(member.duznosti):[string(member[field])]).filter(Boolean))].sort(collator.compare);
+  return [...new Set(members.flatMap(member=>field==="duznosti"?normalizeSpecialties(member.duznosti):[field==="uloga"?displayMemberRole(member.uloga):string(member[field])]).filter(Boolean))].sort(collator.compare);
 }
 
 export function filterMembers(members, { search = "", role = "", rank = "", medical = "", group = "" } = {}, today = new Date()) {
   const terms = searchable(search).split(/\s+/).filter(Boolean);
   return members.filter((member) => {
     if(group==="youth"&&!isYouthMember(member)||group==="other"&&isYouthMember(member))return false;
-    if (role && string(member.uloga) !== role && !normalizeSpecialties(member.duznosti).includes(role)) return false;
+    if (role && displayMemberRole(member.uloga) !== displayMemberRole(role) && !normalizeSpecialties(member.duznosti).includes(role)) return false;
     if (rank && string(member.cin) !== rank) return false;
     if (medical && medicalStatus(member.lijecnicki, today).code !== medical) return false;
     const haystack = searchable([...textFields.map((key) => member[key]), ...normalizeSpecialties(member.specijalnosti), ...normalizeSpecialties(member.duznosti), ...dateFields.map((key) => formatMemberDate(member[key]))].join(" "));
     return terms.every((term) => haystack.includes(term));
-  }).sort((a, b) => collator.compare(string(a.prezime), string(b.prezime)) || collator.compare(string(a.ime), string(b.ime)));
+  }).sort(compareMembers);
 }
 
 // Članstvo se određuje prema evidentiranoj ulozi, ne proizvoljno prema dobi.
