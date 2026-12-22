@@ -217,7 +217,7 @@ function MemberProfile({member,close,today,orgId}){
             <ProfileField label="Vrijedi do">{formatMemberDate(member.lijecnicki)}</ProfileField>
           </dl>
         </section>
-        <section className="cm-form-section"><h4>Povezane evidencije</h4><div className="cm-profile-links">
+        <section className="cm-form-section"><h4>Povezane evidencije</h4><div className="cm-profile-links">{mayView(session,"osobnaOprema")&&<Link className="cm-book-link" to={`/app/${orgId}/osobna-oprema?clan=${encodeURIComponent(member.id)}`}>Osobni karton zaštitne opreme</Link>}
           {mayView(session,"zaduzenja")&&<Link className="cm-book-link" to={`/app/${orgId}/knjiga-zaduzenja?clan=${encodeURIComponent(member.id)}`}>Zadužena oprema</Link>}
           {mayView(session,"posudbe")&&<Link className="cm-book-link" to={`/app/${orgId}/posudbe?clan=${encodeURIComponent(member.id)}`}>Posuđena oprema</Link>}
           <Link className="cm-book-link" to={`/app/${orgId}/kontrolna-knjiga?clan=${encodeURIComponent(member.id)}`}>Zapisi rada opreme</Link>

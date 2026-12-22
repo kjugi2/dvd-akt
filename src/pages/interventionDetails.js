@@ -1,4 +1,4 @@
-export const EXTINGUISHING_FIELDS=[["vodaL","Voda","l"],["pjeniloL","Pjenilo","l"],["prahKg","Prah","kg"]];
+export const EXTINGUISHING_FIELDS=[["vodaL","Voda","l"],["pjeniloL","Pjenilo","l"],["prahKg","Prah","kg"],["co2Kg","CO₂","kg"]];
 export const INTERVENTION_TEXT_FIELDS=[["ostalaSredstva","Ostala sredstva za gašenje"],["drugePostrojbe","Druge vatrogasne postrojbe"],["zurneSluzbe","Žurne službe"]];
 export function interventionDetailsDraft(data={}){
   return Object.fromEntries([...EXTINGUISHING_FIELDS,...INTERVENTION_TEXT_FIELDS].map(([key])=>[key,String(data?.[key]??"")]));

@@ -95,7 +95,7 @@ service cloud.firestore {
       return p is map && p.keys().hasOnly([
         'dogadaji','oprema','aktivnosti','statistika','clanovi','lijecnicki','vozila',
         'zaduzenja','posudbe','kontrolnaKnjiga','inventar','atesti','izvjestajiSjednica',
-        'kilometraza','odrzavanjeVozila','podmladak'
+        'kilometraza','odrzavanjeVozila','podmladak','kalendar','najamDoma','preglediVozila','qrOprema','gorivo','osobnaOprema','hidranti'
       ]) && p.values().hasOnly([0,1,2,3]);
     }
 
@@ -213,6 +213,154 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
+      // Samostalne ovlasti za nove evidencije i nepromjenjiv autor zapisa.
+      function extraModule(col) {
+        return {'preglediVozila':'preglediVozila','pregledPredlosci':'preglediVozila',
+          'gorivo':'gorivo','osobnaOprema':'osobnaOprema','osobnaOpremaZapisi':'osobnaOprema',
+          'hidranti':'hidranti','hidrantPregledi':'hidranti'}.get(col,'');
+      }
+      function extraPath(col,id) {
+        return /databases/$(database)/documents/orgs/$(orgId)/$(col)/$(id);
+      }
+      function extraLink(col,id) {
+        return id is string && id.size() > 0 && exists(extraPath(col,id));
+      }
+      function extraAudit(d,creating) {
+        return d.updatedBy == request.auth.uid && d.updatedAt == request.time &&
+          (creating ? d.createdBy == request.auth.uid && d.createdAt == request.time :
+            d.createdBy == resource.data.createdBy && d.createdAt == resource.data.createdAt);
+      }
+      function extraKeys(d, fields) {
+        return d.keys().hasOnly(fields.concat(['createdBy','createdAt','updatedBy','updatedAt']));
+      }
+      function extraNumber(n,min,max) {
+        return (n is int || n is float) && n >= min && n <= max;
+      }
+      function extraOptionalNumber(n,min,max) {
+        return n == null || extraNumber(n,min,max);
+      }
+      function extraDate(v) {
+        return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+      }
+      function extraPhoto(p) {
+        return p == null || validPhoto(p);
+      }
+      function extraValid(col,id,d) {
+        return (col == 'preglediVozila' &&
+          extraKeys(d,['vehicleId','vehicleName','memberId','memberName','date','type','note','items','photo']) &&
+          extraLink('vozila',d.vehicleId) && extraLink('clanovi',d.memberId) &&
+          extraDate(d.date) && d.type in ['Dnevni','Tjedni','Mjesečni','Nakon intervencije','Izvanredni'] &&
+          d.items is list && d.items.size() > 0 && d.items.size() <= 150 && extraPhoto(d.get('photo',null))) ||
+        (col == 'pregledPredlosci' && extraKeys(d,['vehicleId','interval','custom']) &&
+          d.vehicleId == id && extraLink('vozila',id) && d.interval is int && d.interval >= 1 && d.interval <= 366 &&
+          d.custom is list && d.custom.size() <= 50) ||
+        (col == 'gorivo' && extraKeys(d,['date','kind','targetId','targetName','memberId','memberName','type','liters','price','costCents','km','hours','full','note','receipt']) &&
+          d.kind in ['vehicle','equipment'] && extraLink(d.kind == 'vehicle' ? 'vozila' : 'inventar',d.targetId) &&
+          extraLink('clanovi',d.memberId) && extraDate(d.date) && d.type in ['Dizel','Benzin','Mješavina','AdBlue','Ostalo'] &&
+          extraNumber(d.liters,0.001,50000) && extraOptionalNumber(d.price,0,100) &&
+          extraOptionalNumber(d.costCents,0,500000000) && extraOptionalNumber(d.km,0,9999999) && extraOptionalNumber(d.hours,0,1000000000) &&
+          d.full is bool && extraPhoto(d.receipt)) ||
+        (col == 'osobnaOprema' && extraKeys(d,['memberId','suit','boots','gloves','helmet','note']) &&
+          d.memberId == id && extraLink('clanovi',id)) ||
+        (col == 'osobnaOpremaZapisi' && extraKeys(d,['memberId','assignmentId','assetId','assetName','date','type','status','nextDate','note']) &&
+          extraLink('clanovi',d.memberId) && extraLink('inventar',d.assetId) &&
+          get(extraPath('zaduzenja',d.assignmentId)).data.clanId == d.memberId &&
+          get(extraPath('zaduzenja',d.assignmentId)).data.inventarId == d.assetId &&
+          extraDate(d.date) && (d.nextDate == '' || (extraDate(d.nextDate) && d.nextDate >= d.date)) &&
+          d.type in ['Pregled','Pranje','Popravak','Zamjena'] && d.status in ['Ispravno','Za pregled','Za zamjenu','Neispravno']) ||
+        (col == 'hidranti' && extraKeys(d,['name','address','type','lat','lng','note','photo']) &&
+          d.name is string && d.name.size() > 0 && d.name.size() <= 120 && d.type in ['Nadzemni','Podzemni','Ostalo'] &&
+          extraNumber(d.lat,-85,85) && extraNumber(d.lng,-180,180) && extraPhoto(d.photo)) ||
+        (col == 'hidrantPregledi' && extraKeys(d,['hydrantId','hydrantName','memberId','memberName','date','nextDate','status','pressure','flow','note','photo']) &&
+          extraLink('hidranti',d.hydrantId) && extraLink('clanovi',d.memberId) && extraDate(d.date) &&
+          (d.nextDate == '' || (extraDate(d.nextDate) && d.nextDate >= d.date)) &&
+          d.status in ['Ispravan','Za provjeru','Neispravan','Nije pregledan'] &&
+          extraOptionalNumber(d.pressure,0,100) && extraOptionalNumber(d.flow,0,100000) && extraPhoto(d.photo));
+      }
+      match /{extraCol}/{extraId} {
+        allow read: if extraModule(extraCol) != '' && permitted(orgId,extraModule(extraCol),1);
+        allow create: if extraModule(extraCol) != '' && permitted(orgId,extraModule(extraCol),2) &&
+          extraAudit(request.resource.data,true) && extraValid(extraCol,extraId,request.resource.data);
+        allow update: if extraModule(extraCol) != '' && permitted(orgId,extraModule(extraCol),2) &&
+          extraAudit(request.resource.data,false) && extraValid(extraCol,extraId,request.resource.data);
+        allow delete: if extraModule(extraCol) != '' && permitted(orgId,extraModule(extraCol),3);
+      }
+
+      function calendarWriter(kind) {
+        return kind == 'activity' ? permitted(orgId,'kalendar',2) :
+          kind == 'rental' && permitted(orgId,'najamDoma',2) && permitted(orgId,'kalendar',1);
+      }
+      function calendarPaired(id,kind) {
+        let path = extraPath('kalendarStanje','revision');
+        let d = getAfter(path).data;
+        return d.recordId == id && d.kind == kind && d.updatedAt == request.time &&
+          d.version == (exists(path) ? get(path).data.version + 1 : 1);
+      }
+      function calendarValid(id,d) {
+        return extraKeys(d,['kind','title','start','end','status','usesHall','location','group','description','leader','eventId']) &&
+          d.start is string && d.end is string && d.start.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$') &&
+          d.end.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$') && d.end > d.start &&
+          d.title is string && d.title.size() > 0 && d.title.size() <= 180 && d.usesHall is bool &&
+          d.location is string && d.location.size() <= 180 && d.description is string && d.description.size() <= 2000 &&
+          d.leader is string && d.leader.size() <= 180 && d.eventId is string &&
+          (d.kind == 'rental' ?
+            d.title == 'Najam vatrogasnog doma' && d.location == 'Vatrogasni dom' && d.usesHall &&
+            d.group == '' && d.description == '' && d.leader == '' && d.eventId == '' &&
+            d.status in ['request','confirmed','completed','cancelled'] && existsAfter(extraPath('najamDoma',id)) :
+            d.kind == 'activity' && d.group in ['training','activity','youth'] &&
+            d.status in ['planned','completed','cancelled'] &&
+            (d.status == 'completed' ? d.eventId == 'plan-' + id && permitted(orgId,'dogadaji',2) &&
+              getAfter(eventPath(d.eventId)).data.calendarId == id : d.eventId == ''));
+      }
+      match /kalendarStanje/revision {
+        allow read: if permitted(orgId,'kalendar',1);
+        allow create,update: if calendarWriter(request.resource.data.kind) &&
+          request.resource.data.keys().hasOnly(['recordId','kind','version','updatedAt']) &&
+          request.resource.data.version is int && request.resource.data.version == (resource == null ? 1 : resource.data.version + 1) &&
+          request.resource.data.updatedAt == request.time &&
+          getAfter(extraPath('kalendar',request.resource.data.recordId)).data.updatedAt == request.time &&
+          getAfter(extraPath('kalendar',request.resource.data.recordId)).data.kind == request.resource.data.kind;
+        allow delete: if false;
+      }
+      match /kalendar/{id} {
+        allow read: if permitted(orgId,'kalendar',1);
+        allow create: if calendarWriter(request.resource.data.kind) && extraAudit(request.resource.data,true) &&
+          calendarValid(id,request.resource.data) && calendarPaired(id,request.resource.data.kind) &&
+          request.resource.data.eventId == '';
+        allow update: if calendarWriter(resource.data.kind) && extraAudit(request.resource.data,false) &&
+          resource.data.kind == request.resource.data.kind && resource.data.eventId == '' &&
+          calendarValid(id,request.resource.data) && calendarPaired(id,resource.data.kind);
+        allow delete: if false;
+      }
+      function rentalValid(d) {
+        return extraKeys(d,['name','phone','email','purpose','priceCents','advanceCents','depositCents','paid','keysOut','keysBack','note']) &&
+          d.name is string && d.name.size() > 0 && d.name.size() <= 180 &&
+          extraOptionalNumber(d.priceCents,0,100000000000) && extraOptionalNumber(d.advanceCents,0,100000000000) &&
+          extraOptionalNumber(d.depositCents,0,100000000000) &&
+          (d.priceCents == null || d.advanceCents == null || d.advanceCents <= d.priceCents) &&
+          d.paid is bool && d.keysOut is bool && d.keysBack is bool && (!d.keysBack || d.keysOut) && (!d.paid || d.priceCents != null);
+      }
+      match /najamDoma/{id} {
+        allow read: if permitted(orgId,'najamDoma',1);
+        allow create,update: if calendarWriter('rental') && extraAudit(request.resource.data,resource == null) &&
+          rentalValid(request.resource.data) && calendarPaired(id,'rental') &&
+          getAfter(extraPath('kalendar',id)).data.kind == 'rental' &&
+          getAfter(extraPath('kalendar',id)).data.updatedAt == request.time;
+        allow delete: if false;
+      }
+      match /kalendarOdazivi/{id} {
+        allow read: if permitted(orgId,'kalendar',1);
+        allow create,update: if verifiedEmail() && permitted(orgId,'kalendar',1) &&
+          request.resource.data.keys().hasOnly(['eventId','clanId','response','updatedAt','updatedBy']) &&
+          memberData(orgId).get('clanId','') != '' &&
+          request.resource.data.clanId == memberData(orgId).clanId &&
+          id == request.resource.data.eventId + '_' + request.resource.data.clanId &&
+          request.resource.data.response in ['yes','no','maybe'] &&
+          request.resource.data.updatedAt == request.time && request.resource.data.updatedBy == request.auth.uid &&
+          get(extraPath('kalendar',request.resource.data.eventId)).data.kind == 'activity' &&
+          get(extraPath('kalendar',request.resource.data.eventId)).data.status == 'planned';
+        allow delete: if false;
+      }
       function knownModule(module) {
         return module in ['vozila','dogadaji','oprema','aktivnostiKategorije','aktivnosti',
           'skladiste','zaduzenja','posudbe','kontrolnaKnjiga','atesti','izvjestajiSjednica'];

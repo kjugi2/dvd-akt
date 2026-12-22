@@ -15,9 +15,16 @@ export const BACKUP_GROUPS = Object.freeze([
   {key:"kontrolna",label:"Kontrolna knjiga opreme",description:"Kontrole, probni rad i evidencija neispravnosti.",collections:["kontrolnaKnjiga"]},
   {key:"atesti",label:"Atesti opreme",description:"Evidencija atesta i rokovi valjanosti.",collections:["atesti"]},
   {key:"izvjestaji",label:"Izvještaji sjednica",description:"Spremljeni zapisi izvještaja.",collections:["izvjestajiSjednica"]},
+  {key:"kalendar",label:"Kalendar aktivnosti",description:"Termini i odazivi članova.",collections:["kalendar","kalendarOdazivi","kalendarStanje"]},
+  {key:"najmovi",label:"Najam doma – privatni podaci",description:"Kontakt i financijski podaci rezervacija; za cjelovitu kopiju odaberi i Kalendar.",collections:["najamDoma"]},
+  {key:"preglediVozila",label:"Kontrolne liste vozila",description:"Predlošci i povijest pregleda.",collections:["pregledPredlosci","preglediVozila"]},
+  {key:"gorivo",label:"Evidencija goriva",description:"Točenja, troškovi i fotografije računa.",collections:["gorivo"]},
+  {key:"osobnaOprema",label:"Osobni kartoni opreme",description:"Mjere i povijest održavanja zaštitne opreme.",collections:["osobnaOprema","osobnaOpremaZapisi"]},
+  {key:"hidranti",label:"Hidrantska mreža",description:"Lokacije, fotografije i pregledi hidranata.",collections:["hidranti","hidrantPregledi"]},
   {key:"postavke",label:"Postavke društva i dozvole",description:"Postavke DVD-a, članstva korisničkih računa i dnevnik pristupa, bez lozinki.",collections:["members","accountAudit"],org:true},
 ]);
 export const SHEET_NAMES = {
+  kalendar:"Kalendar",najamDoma:"Najmovi",kalendarOdazivi:"Odazivi",kalendarStanje:"Revizija kalendara",preglediVozila:"Pregledi vozila",pregledPredlosci:"Predlošci pregleda",gorivo:"Gorivo",osobnaOprema:"Osobni kartoni",osobnaOpremaZapisi:"Pregledi zaštitne opreme",hidranti:"Hidranti",hidrantPregledi:"Pregledi hidranata",
   org:"Društvo",clanovi:"Članovi",dogadaji:"Događaji",aktivnostiKategorije:"Kategorije aktivnosti",
   aktivnosti:"Vrste aktivnosti",oprema:"Oprema za događaje",vozila:"Vozila",kilometraza:"Kilometar knjižica",kilometrazaStanje:"Stanje kilometara",odrzavanjeVozila:"Održavanje vozila",odrzavanjeStanje:"Servisni rokovi",inventar:"Inventar",
   inventarBrojaci:"Brojači inventara",inventure:"Inventure",stavke:"Stavke inventura",

@@ -160,6 +160,8 @@ function VehicleCard({ vehicle, orgId, refs, eventsReady, assetsReady, onEdit, o
     <div className="vc-links">
       {mayView(session,"kilometraza")&&<Link to={vehicleRoute(orgId,"kilometar-knjizica",vehicle.id)}><span>Kilometar knjižica</span><strong><span>Prikaži vožnje ›</span></strong></Link>}
       {mayView(session,"odrzavanjeVozila")&&<Link to={vehicleRoute(orgId,"odrzavanje-vozila",vehicle.id)}><span>Održavanje vozila</span><strong><span>{due.remaining!==null?(due.remaining<=0?"Servisni rok dosegnut":numberLabel(due.remaining)+" km do servisa"):"Prikaži servise"} ›</span></strong></Link>}
+      {mayView(session,"preglediVozila")&&<Link to={vehicleRoute(orgId,"kontrolne-liste",vehicle.id)}><span>Kontrolne liste</span><strong><span>Pregledi vozila ›</span></strong></Link>}
+      {mayView(session,"gorivo")&&<Link to={vehicleRoute(orgId,"gorivo",vehicle.id)}><span>Gorivo</span><strong><span>Točenja ›</span></strong></Link>}
       <Link to={vehicleRoute(orgId,"inventura",vehicle.id)}><span>Oprema u vozilu</span><strong>{assetsReady?refs.assets:"—"}<span> stavki ›</span></strong></Link>
       <Link to={vehicleRoute(orgId,"dogadaji",vehicle.id)}><span>Događaji s vozilom</span><strong>{eventsReady?refs.events:"—"}<span> zapisa ›</span></strong></Link>
       <Link to={vehicleRoute(orgId,"kontrolna-knjiga",vehicle.id)}><span>Kontrolna knjiga</span><strong><span>Prikaži zapise ›</span></strong></Link>

@@ -1,5 +1,8 @@
 /* Small, dependency-free outline icons shared by navigation and the dashboard. */
 const shapes={
+  pin:<><path d="M12 22s-7-8-7-13a7 7 0 1 1 14 0c0 5-7 13-7 13z"/><circle cx="12" cy="9" r="2"/></>,
+  qr:<><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h4v4h-7z"/></>,
+  fuel:<><rect x="3" y="3" width="12" height="18" rx="2"/><path d="M6 6h6v6H6zM15 14h2l2 3h2v-8l-3-3"/></>,
   home:<><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></>,
   calendar:<><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18M7 14h3m4 0h3m-10 4h3"/></>,
   equipment:<><path d="m3 7 9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10M7.5 5l9 4"/></>,
@@ -31,6 +34,7 @@ const shapes={
   clock:<><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
 };
 export const MODULE_ICONS=Object.freeze({
+  kalendar:"calendar",najamDoma:"building",preglediVozila:"checkbook",qrOprema:"qr",gorivo:"fuel",osobnaOprema:"shield",hidranti:"pin",
   dogadaji:"calendar",oprema:"equipment",aktivnosti:"list",statistika:"chart",
   clanovi:"users",podmladak:"youth",vozila:"truck",kilometraza:"gauge",odrzavanjeVozila:"wrench",zaduzenja:"clipboard",posudbe:"loan",
   kontrolnaKnjiga:"checkbook",inventar:"boxes",atesti:"shield",izvjestajiSjednica:"document",

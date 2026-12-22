@@ -349,7 +349,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
         <div className="inv-dialog-body">
           <div className="inv-detail-summary"><span className="inv-id">{fmt(detail.inv)}</span><StatusBadge value={detail.stanje}/><span className="inv-status">{detail.status}</span></div>
           <div style={{display:"flex",flexWrap:"wrap",gap:10,marginBottom:14}}>
-            <Link className="btn-secondary" to={`/app/${orgId}/kontrolna-knjiga?oprema=${encodeURIComponent(detail.id)}`}>Kontrolna knjiga opreme</Link>
+            {mayView(session,"qrOprema")&&<Link className="btn-secondary" to={`/app/${orgId}/qr-oprema?oprema=${encodeURIComponent(detail.id)}`}>QR naljepnica</Link>}<Link className="btn-secondary" to={`/app/${orgId}/kontrolna-knjiga?oprema=${encodeURIComponent(detail.id)}`}>Kontrolna knjiga opreme</Link>
             <Link className="btn-secondary" to={`/app/${orgId}/knjiga-zaduzenja?oprema=${encodeURIComponent(detail.id)}`}>Knjiga zaduženja</Link>
             {mayView(session,"posudbe")&&<Link className="btn-secondary" to={`/app/${orgId}/posudbe?oprema=${encodeURIComponent(detail.id)}`}>Posudbe{borrowed(detail)>0?" · "+qtyLabel(borrowed(detail))+" "+detail.jedinica:""}</Link>}
             {mayEdit(session,"posudbe")&&<Link className="btn-secondary" to={`/app/${orgId}/posudbe?novi=1&oprema=${encodeURIComponent(detail.id)}`}>Posudi opremu</Link>}

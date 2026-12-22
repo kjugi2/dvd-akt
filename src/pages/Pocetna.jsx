@@ -1,3 +1,5 @@
+import {normalizeCalendarDate} from "./calendarDates";
+import {checkDue} from "./expansionUtils";
 import {Link} from "react-router-dom";
 import {useActiveOrg} from "../hooks/useActiveOrg";
 import useBookData from "../hooks/useBookData";
@@ -38,6 +40,7 @@ function NoticeGroup({group}){
 
 function Dashboard({orgId}){
   const {data,readyBy,error}=useBookData(orgId,HOME_COLLECTIONS);
+  const future=useBookData(orgId,["kalendar","preglediVozila","pregledPredlosci"]);
   const now=new Date(),year=now.getFullYear(),period=yearRange(year);
   const activityReady=["dogadaji","aktivnostiKategorije","aktivnosti"].every(key=>readyBy[key]);
   const {selected}=selectEvents(data.dogadaji,period,data.aktivnostiKategorije,data.aktivnosti,now);
@@ -48,6 +51,9 @@ function Dashboard({orgId}){
   const go=(path,params)=>orgRoute(orgId,path,params);
   const statsLink=vrsta=>go("statistika",{godina:year,vrsta});
   const val=v=>activityReady?v:"—";
+  const upcoming=future.data.kalendar.filter(r=>["planned","confirmed"].includes(r.status)&&r.end.slice(0,10)>=normalizeCalendarDate(now)).sort((a,b)=>a.start.localeCompare(b.start)).slice(0,3);
+  const due=future.readyBy.preglediVozila&&future.readyBy.pregledPredlosci&&readyBy.vozila?data.vozila.filter(v=>checkDue(v,future.data.preglediVozila,future.data.pregledPredlosci.find(p=>p.id===v.id)?.interval||7).due):[];
+
   return <div className="ft-insights ft-home">
     <header className="home-heading">
       <h2>Početna</h2>
@@ -77,7 +83,8 @@ function Dashboard({orgId}){
       {HOME_SHORTCUTS.map(a=><Link key={a.label} to={go(a.path,a.params)}><FireTrackIcon name={a.icon}/><span>{a.label}</span></Link>)}
     </nav>
 
-    <Panel title="Obavijesti" className="home-notices">
+    {future.readyBy.kalendar&&<Panel title="Sljedeći termini" action={<Link to={go("kalendar")}>Kalendar →</Link>}>{upcoming.length?<div className="home-event-list">{upcoming.map(r=><Link className="home-event-row" key={r.id} to={go("kalendar",{termin:r.id,datum:r.start.slice(0,10)})}><div className="home-event-copy"><strong>{r.title}</strong><small>{r.location}</small></div><time>{formatCalendarDate(r.start.slice(0,10))} · {r.start.slice(11,16)}</time></Link>)}</div>:<Empty>Nema planiranih termina.</Empty>}</Panel>}
+    <Panel title="Obavijesti" className="home-notices">{due.length>0&&<div className="home-time-reminder"><Link to={go("kontrolne-liste")}>Vozila za redovni kontrolni pregled: {due.length}</Link></div>}
       {notices.map(group=><NoticeGroup key={group.id} group={group}/>)}
     </Panel>
   </div>;
