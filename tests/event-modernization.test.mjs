@@ -54,6 +54,6 @@ test("Sve vrste događaja izvoze zajednički PDF, s hrvatskim slovima i oblikova
   assert.ok(pdf.output("arraybuffer").byteLength>10000);
  }
  const page=readFileSync("src/pages/Dogadaji.jsx","utf8");
- assert.match(page,/createEventReport\(/);assert.match(page,/durationFrom=\{pocetak\}/);assert.match(page,/setLokacija\("Vatrogasni dom"\)/);
+ assert.match(page,/<EventReportDialog/);assert.match(readFileSync("src/components/EventReportDialog.jsx","utf8"),/createEventReport\(/);assert.match(page,/durationFrom=\{pocetak\}/);assert.match(page,/setLokacija\("Vatrogasni dom"\)/);
  assert.match(readFileSync("src/pages/Pocetna.jsx","utf8"),/Dodaj događaj\/intervenciju/);
 });

@@ -36,6 +36,6 @@ test("Obrazac, popis i PDF koriste nove oznake",()=>{
  assert.match(page,/Broj dojavnice \(neobavezno\)/);
  assert.match(page,/Razlog ulaska \*/);
  const report=readFileSync("src/services/interventionReport.js","utf8");
- assert.match(report,/field\("Broj dojavnice",event.brojDojavnice\)/);
+ assert.match(report,/"Broj dojavnice: "\+display\(event.brojDojavnice\)/);
  assert.match(report,/interventionKindLabel\(event\)/);
 });

@@ -21,6 +21,8 @@ import {formatLocalDateTime} from "./operativaUtils";
 import useBookData from "../hooks/useBookData";
 import {INTERVENTION_CATALOG_ID,interventionCatalogState,interventionChildren,isInterventionNodeId,regularCategories,interventionSelection,interventionPath,manualInterventionAllowed} from "./interventionCatalog";
 import {db} from "../lib/firebase";
+import EventReportDialog from "../components/EventReportDialog";
+import {REPORT_ADDRESS_MAX} from "./eventReportUtils";
 import {loadEventPhotos} from "../services/interventionPhotos";
 import {PhotoEditor,PhotoGallery} from "../components/InterventionPhotos";
 import {EXTINGUISHING_FIELDS,INTERVENTION_TEXT_FIELDS,interventionDetailsDraft,normalizeInterventionDetails,interventionDetailRows} from "./interventionDetails";
@@ -49,6 +51,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   // UI
   const [showForm, setShowForm] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
+  const [reportEvent,setReportEvent]=useState(null);
   const [filters, setFilters] = useState({ query: "", year: "", month: "", category: "", interventionType:"", sort: "newest" });
   const [page, setPage] = useState(1);
   const [saving, setSaving] = useState(false);
@@ -78,6 +81,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   const [kraj, setKraj] = useState(null);
   const [timePickerOpen, setTimePickerOpen] = useState("");
   const [lokacija, setLokacija] = useState("");
+  const [adresa,setAdresa]=useState("");
   const [katId, setKatId] = useState("");
   const [vrstaId, setVrstaId] = useState("");
   const [subId,setSubId]=useState("");
@@ -146,7 +150,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     setPocetak(null);
     setKraj(null);
     setTimePickerOpen("");
-    setLokacija("");
+    setLokacija("");setAdresa("");
     setKatId("");
     setVrstaId("");
     setSubId("");setManualName("");setBrojDojavnice("");setIntervencijaVrsta("");setRazlogUlaska("");setDetails(interventionDetailsDraft());
@@ -262,7 +266,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     const payload = {
       ...extra,
       naziv: naziv.trim(), vrstaDogadaja:group, vrstaDogadajaVersion:2, pocetak: pocetak ? pocetak.toISOString() : "",
-      kraj: kraj ? kraj.toISOString() : "", lokacija,
+      kraj: kraj ? kraj.toISOString() : "", lokacija, adresa:adresa.trim(),
       aktivnostKategorijaId: houseEntry?(isHouseEntryCategory({id:katId,naziv:katNazivById(katId)})?katId:HOUSE_ENTRY_CATEGORY_ID):katId || "", aktivnostKategorijaNaziv: kategorijaNaziv,
       aktivnostId: houseEntry?"":vrstaId || "", aktivnostNaziv, voditelj, ...descriptionPayload(opis),
       ...(group==="intervention"||editingEvent?.intervencijaPodvrstaId||editingEvent?.intervencijaPodvrstaNaziv?{intervencijaPodvrstaId:newIntervention?subId:"",intervencijaPodvrstaNaziv:newIntervention?subName:""}:{}),
@@ -311,7 +315,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     setPocetak(eventDate(d.pocetak));
     setKraj(eventDate(d.kraj));
     setTimePickerOpen("");
-    setLokacija(d.lokacija || "");
+    setLokacija(d.lokacija || "");setAdresa(d.adresa||"");
     setKatId(d.aktivnostKategorijaId || "");
     setVrstaId(d.aktivnostId || "");
     setSubId(d.intervencijaPodvrstaId||"");
@@ -418,18 +422,11 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     setTimeEditSelectedIds([]);
   };
 
-  /* === PDF IZVJEŠTAJ (ostaje isto kao tvoj) === */
-  const generatePdf = async (evt) => {
-    try {
-      const {createEventReport}=await import("../services/interventionReport.js");
-      const photos=await loadEventPhotos(db,orgId,evt);
-      const pdf=createEventReport({event:evt,group:eventGroup(evt,katList,activityList),orgName:session.orgName,clanovi,vozila,oprema:opremaList,photos});
-      pdf.save("Izvještaj-"+(evt.naziv||"dogadaj").replace(/[^\p{L}\p{N}]+/gu,"-")+".pdf");
-    } catch(e){console.error(e);alert(e?.message||"Izrada PDF izvještaja nije uspjela.");}
-  };
+  const generatePdf = evt => setReportEvent(evt);
 
   return (
     <div className="ft-events">
+      {reportEvent&&<EventReportDialog key={reportEvent.id} event={reportEvent} group={eventGroup(reportEvent,katList,activityList)} session={session} clanovi={clanovi} vozila={vozila} oprema={opremaList} close={()=>setReportEvent(null)}/>} 
       <header className="ev-page-header">
         <div><h2>Događaji</h2><p>Evidencija aktivnosti, sudionika i angažirane opreme</p></div>
         <div className="ev-header-actions"><button type="button" className="ev-primary" disabled={!canEdit} onClick={()=>newEvent()}>+ Dodaj događaj/intervenciju</button></div>
@@ -514,6 +511,10 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
                     <input id="ev-location" placeholder="Mjesto događaja" type="text" value={lokacija} onChange={(e) => setLokacija(e.target.value)} />
                     <button className="ev-quiet ev-location-shortcut" type="button" onClick={()=>setLokacija("Vatrogasni dom")}>⌂ Vatrogasni dom</button>
                   </div>
+                  <div className="form-col">
+                    <label htmlFor="ev-address">Adresa događaja</label>
+                    <input id="ev-address" placeholder="Ulica, kućni broj, mjesto" type="text" maxLength={REPORT_ADDRESS_MAX} value={adresa} onChange={e=>setAdresa(e.target.value)}/>
+                  </div>
                   <EventDateTimePicker id="ev-start" label={houseEntry?"Dolazak":"Početak"} value={pocetak} onChange={setPocetak}
                     open={timePickerOpen === "start"} onOpen={() => setTimePickerOpen("start")} onClose={() => setTimePickerOpen("")}
                     blocked={timePickerOpen === "end"} disabled={saving} />
@@ -562,7 +563,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
                 </div>}
                 <div className="grid-2">
                   <div className="form-col">
-                    <label htmlFor="ev-lead">Voditelj / izvjestitelj</label>
+                    <label htmlFor="ev-lead">Voditelj događaja</label>
                     <input id="ev-lead" type="text" value={voditelj} onChange={(e) => setVoditelj(e.target.value)} />
                   </div>
                   <div className="form-col">
@@ -762,7 +763,7 @@ function EventRow({
         <div className="ev-event-name"><button type="button" className="ev-title-button" onClick={toggle} aria-expanded={expanded}>{d.naziv || "Događaj bez naziva"}</button>{d.voditelj && <small>{d.voditelj}</small>}</div>
         <div className="ev-activity"><span className={"ev-activity-badge ev-tone-"+(group==="intervention"?"red":group==="youth"?"green":activityTone(d))}>{group==="intervention"?(interventionKind(d)?interventionKindLabel(d):"Intervencija"):group==="youth"||group==="training"||group==="houseEntry"?eventGroupLabel(group):activity}</span>{(["intervention","youth","training","houseEntry"].includes(group))&&activity!==eventGroupLabel(group)&&<small>{activity}</small>}{d.intervencijaPodvrstaNaziv&&group==="intervention"&&<small>{d.intervencijaPodvrstaNaziv}</small>}{d.intervencijaRucniNaziv&&group==="intervention"&&d.intervencijaRucniNaziv!==activity&&<small>{d.intervencijaRucniNaziv}</small>}{category !== activity && category!=="Bez kategorije"&&category!==eventGroupLabel(group)&&<small>{category}</small>}</div>
         <div className="ev-date">{start ? <><strong>{format(start,"dd.MM.yyyy.")}</strong><small>{format(start,"HH:mm")}{d.kraj ? " · " + durationLabel(duration) : ""}</small></> : <span className="ev-muted">Bez datuma</span>}</div>
-        <div className="ev-location"><span className="ev-mobile-label">Lokacija</span><span>{d.lokacija || "—"}</span></div>
+        <div className="ev-location"><span className="ev-mobile-label">Lokacija</span><span>{d.lokacija || "—"}</span>{d.adresa&&<small>{d.adresa}</small>}</div>
         <div className="ev-participants"><span className="ev-mobile-label">Članovi</span><strong>{members.length}</strong>{members.length>0&&<small className={progress.missing?"ev-attention-text":""}>{progress.recorded}/{progress.total} s vremenom</small>}</div>
         <div className="ev-row-actions">
           <button type="button" className="ev-quiet ev-detail-toggle" aria-expanded={expanded} onClick={toggle}>{expanded ? "Sakrij ↑" : "Detalji ↓"}</button>
@@ -772,9 +773,10 @@ function EventRow({
       </div>
       {expanded && <div className="ev-details">
         <div className="ev-details-grid">
+          <section className="ev-detail-card"><h4>Lokacija i adresa</h4><dl><div><dt>Lokacija</dt><dd>{d.lokacija||"—"}</dd></div><div><dt>Adresa</dt><dd>{d.adresa||"—"}</dd></div></dl></section>
           {group==="intervention"&&interventionPath(d)&&<section className="ev-detail-card"><h4>Vrsta intervencije</h4><p>{interventionPath(d)}</p></section>}
           <section className="ev-detail-card ev-detail-description"><h4>Opis događaja</h4><p>{d.opis?<FormattedDescription source={descriptionDraft(d)}/>:"Nema opisa."}</p></section>
-          <section className="ev-detail-card"><h4>Vremenski raspon</h4><dl><div><dt>{group==="houseEntry"?"Dolazak":"Početak"}</dt><dd>{fmt(d.pocetak)}</dd></div><div><dt>{group==="houseEntry"?"Odlazak":"Kraj"}</dt><dd>{fmt(d.kraj)}</dd></div><div><dt>Voditelj / izvjestitelj</dt><dd>{d.voditelj || "—"}</dd></div></dl></section>
+          <section className="ev-detail-card"><h4>Vremenski raspon</h4><dl><div><dt>{group==="houseEntry"?"Dolazak":"Početak"}</dt><dd>{fmt(d.pocetak)}</dd></div><div><dt>{group==="houseEntry"?"Odlazak":"Kraj"}</dt><dd>{fmt(d.kraj)}</dd></div><div><dt>Voditelj događaja</dt><dd>{d.voditelj || "—"}</dd></div></dl></section>
           <section className="ev-detail-card ev-detail-members"><h4>Sudionici <span>{progress.recorded}/{progress.total}</span></h4>
             {members.length ? <div className="ev-attendance-details">{members.map(id=>{
               const record=timeMap.get(id),range=record&&attendanceRange(record.pocetak,record.kraj);
@@ -791,7 +793,7 @@ function EventRow({
           {!!d.intervencijaFotoCount&&<section className="ev-detail-card ev-detail-description"><h4>Fotografije <span>{d.intervencijaFotoCount}</span></h4><PhotoGallery orgId={orgId} event={d}/></section>}
         </div>
         <div className="ev-detail-footer">
-          <button type="button" className="ev-quiet" onClick={() => onPrintPDF(d)}>Izvještaj (PDF)</button>
+          <button type="button" className="ev-quiet" onClick={() => onPrintPDF(d)}>Izvješće (PDF)</button>
           <button type="button" className="ev-delete" disabled={!canDelete} onClick={() => obrisi(d.id)}>Obriši događaj</button>
         </div>
       </div>}

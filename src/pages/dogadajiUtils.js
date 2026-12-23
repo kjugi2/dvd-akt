@@ -111,7 +111,7 @@ export function filterEvents(events, {query="", year="", month="", category="", 
     if (vehicleId && !(Array.isArray(event.vozila) && event.vozila.includes(vehicleId))) return false;
     if (!term) return true;
     const search = [
-      event.naziv, event.lokacija, event.aktivnostNaziv, event.intervencijaPodvrstaNaziv, event.intervencijaRucniNaziv, event.tip, categoryName(event,cats),
+      event.naziv, event.lokacija, event.adresa, event.aktivnostNaziv, event.intervencijaPodvrstaNaziv, event.intervencijaRucniNaziv, event.tip, categoryName(event,cats),
       event.voditelj, event.opis, event.brojDojavnice, event.razlogUlaska, eventGroup(event,cats,activities)==="intervention"?interventionKindLabel(event):"",
       ...memberIds(event).map(id => names.get(id)),
       ...(Array.isArray(event.vozila) ? event.vozila.map(id => cars.get(id)) : []),

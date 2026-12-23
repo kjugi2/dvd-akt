@@ -551,6 +551,16 @@ service cloud.firestore {
           p.dataUrl is string && p.dataUrl.size() <= 180000 &&
           p.dataUrl.matches('data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}');
       }
+      // Postavke zaglavlja izvješća: samo administrator DVD-a može mijenjati logo.
+      match /postavkeIzvjestaja/{settingsId} {
+        allow get: if settingsId == 'pdf' && (canAdmin(orgId) || permitted(orgId,'dogadaji',1));
+        allow list: if canAdmin(orgId);
+        allow create,update: if settingsId == 'pdf' && canAdmin(orgId) &&
+          request.resource.data.keys().hasOnly(['logo','updatedAt','updatedBy']) &&
+          request.resource.data.updatedAt == request.time && request.resource.data.updatedBy == request.auth.uid &&
+          (request.resource.data.logo == null || validPhoto(request.resource.data.logo));
+        allow delete: if false;
+      }
       function validPhotos(data) {
         let images = data.images;
         return data.keys().hasOnly(['images','updatedAt']) && data.updatedAt == request.time &&

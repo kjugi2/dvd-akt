@@ -70,3 +70,7 @@ const vehiclePhoto={...photo,id:"v-photo",name:"vozilo.jpg"};
 const bothPhotos=await collectBackup({...options,selected:["dogadaji","vozila"],readCollection:async path=>({docs:path.endsWith("/dogadaji")?[doc(base+"/dogadaji/p",{naziv:"Požar",intervencijaFotoCount:1})]:[doc(base+"/vozila/v",{model:"MAN",voziloFotoId:vehiclePhoto.id})]}),readOrg:async path=>doc(path,path===base?{name:"DVD"}:{images:[path.includes("/vozila/")?vehiclePhoto:photo]})});
 assert.equal(bothPhotos.collections.fotografije.length,2);
 assert(new TextDecoder().decode(createBackupFile(bothPhotos,"zip").content).includes("Fotografije-vozila/2-v/1-vozilo.jpg"));
+const withLogo=await collectBackup({...options,selected:["postavke"],readCollection:async path=>({docs:path.endsWith("/postavkeIzvjestaja")?[doc(base+"/postavkeIzvjestaja/pdf",{logo:photo})]:[]})});
+assert.equal(withLogo.collections.postavkeIzvjestaja[0].data.logo.dataUrl,photo.dataUrl);
+assert(!JSON.stringify(backupSheets(withLogo)).includes("data:image"));
+assert(new TextDecoder().decode(createBackupFile(withLogo,"zip").content).includes("Postavke/logo-DVD.jpg"));

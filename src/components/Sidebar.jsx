@@ -12,7 +12,7 @@ export default function Sidebar({onClose}){
   const {pathname}=useLocation(),base="/app/"+orgId;
   const [expanded,setExpanded]=useState({calendar:true,events:true,vehicles:true,equipment:true,members:true,planning:true,admin:false});
   const visible=key=>key==="podmladak"?mayViewYouth(session):mayView(session,key);
-  const adminItems=[{key:"accounts",path:"/korisnici",label:"Korisnici i dozvole",icon:"key"},{key:"backup",path:"/sigurnosne-kopije",label:"Sigurnosne kopije",icon:"backup"}];
+  const adminItems=[{key:"reportSettings",path:"/postavke-izvjesca",label:"Postavke izvješća",icon:"settings"},{key:"accounts",path:"/korisnici",label:"Korisnici i dozvole",icon:"key"},{key:"backup",path:"/sigurnosne-kopije",label:"Sigurnosne kopije",icon:"backup"}];
   useEffect(()=>{
     const group=NAV_GROUPS.find(g=>g.keys.some(k=>pathname===base+modules[k].path));
     const key=group?.id||(adminItems.some(m=>pathname===base+m.path)?"admin":null);

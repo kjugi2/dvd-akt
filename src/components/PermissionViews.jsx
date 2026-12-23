@@ -28,7 +28,7 @@ export function LimitedHome(){
 }
 
 const layouts={
-  dogadaji:[["naziv","Događaj"],["vrstaDogadaja","Vrsta događaja"],["pocetak","Početak"],["kraj","Završetak"],["aktivnostNaziv","Aktivnost"],["lokacija","Lokacija"],["voditelj","Voditelj"]],
+  dogadaji:[["naziv","Događaj"],["vrstaDogadaja","Vrsta događaja"],["pocetak","Početak"],["kraj","Završetak"],["aktivnostNaziv","Aktivnost"],["lokacija","Lokacija"],["adresa","Adresa"],["voditelj","Voditelj"]],
   oprema:[["naziv","Naziv opreme"]],
   aktivnosti:[["naziv","Naziv aktivnosti"],["kategorijaId","Kategorija"]],
   vozila:[["name","Vozilo"],["tip","Tip"],["registracija","Registracija"],["status","Status"],["kilometraza","Kilometraža"]],
@@ -38,7 +38,7 @@ const layouts={
   atesti:[["naziv","Oprema"],["vrsta","Vrsta"],["serijskiBroj","Serijski broj"],["vrijediDoYMD","Vrijedi do"]],
   inventure:[["date","Datum"],["mode","Vrsta"],["revision","Revizija"],["status","Status"],["rowCount","Broj stavki"]],
 };
-const detailLabels={vrstaDogadaja:"Vrsta događaja",razlogUlaska:"Razlog ulaska",...Object.fromEntries(VEHICLE_SPEC_FIELDS.map(f=>[f.key,f.label])),intervencijaPodvrstaNaziv:"Podvrsta intervencije",naziv:"Naziv",opis:"Opis",napomena:"Napomena",inv:"Inventarni broj",kategorija:"Kategorija",lokacija:"Lokacija",podlokacija:"Podlokacija",kolicina:"Količina",jedinica:"Jedinica",status:"Status",stanje:"Stanje",clanNaziv:"Član",voziloNaziv:"Vozilo",datumYMD:"Datum",operativniKvarovi:"Kvarovi",operativniIzlasci:"Izlasci",unosi:"Zapisi rada",date:"Datum inventure",commission:"Komisija",revision:"Revizija"};
+const detailLabels={vrstaDogadaja:"Vrsta događaja",razlogUlaska:"Razlog ulaska",...Object.fromEntries(VEHICLE_SPEC_FIELDS.map(f=>[f.key,f.label])),intervencijaPodvrstaNaziv:"Podvrsta intervencije",naziv:"Naziv",opis:"Opis",napomena:"Napomena",inv:"Inventarni broj",kategorija:"Kategorija",lokacija:"Lokacija",adresa:"Adresa",podlokacija:"Podlokacija",kolicina:"Količina",jedinica:"Jedinica",status:"Status",stanje:"Stanje",clanNaziv:"Član",voziloNaziv:"Vozilo",datumYMD:"Datum",operativniKvarovi:"Kvarovi",operativniIzlasci:"Izlasci",unosi:"Zapisi rada",date:"Datum inventure",commission:"Komisija",revision:"Revizija"};
 const ignored=new Set(["id","orgId","createdAt","updatedAt","createdBy","updatedBy","lockedBy","createdByUid","updatedByUid","generation","prefix","sequence","editVersion","vrstaDogadajaVersion","opisRich"]);
 function display(value){
   if(value==null||value==="")return "—";

@@ -22,10 +22,10 @@ export const BACKUP_GROUPS = Object.freeze([
   {key:"osobnaOprema",label:"Osobni kartoni opreme",description:"Mjere i povijest održavanja zaštitne opreme.",collections:["osobnaOprema","osobnaOpremaZapisi"]},
   {key:"hidranti",label:"Hidrantska mreža",description:"Lokacije, fotografije i pregledi hidranata.",collections:["hidranti","hidrantPregledi"]},
   {key:"planiranje",label:"Prijedlozi i zadaci",description:"Prijedlozi članova, odluke, nabava, odgovorne osobe i izvršenje zadataka.",collections:["prijedlozi","zadaci"]},
-  {key:"postavke",label:"Postavke društva i dozvole",description:"Postavke DVD-a, članstva korisničkih računa i dnevnik pristupa, bez lozinki.",collections:["members","accountAudit"],org:true},
+  {key:"postavke",label:"Postavke društva i dozvole",description:"Postavke DVD-a, članstva korisničkih računa i dnevnik pristupa, bez lozinki.",collections:["members","accountAudit","postavkeIzvjestaja"],org:true},
 ]);
 export const SHEET_NAMES = {
-  prijedlozi:"Prijedlozi",zadaci:"Zadaci",
+  postavkeIzvjestaja:"Postavke izvješća",prijedlozi:"Prijedlozi",zadaci:"Zadaci",
   kalendar:"Kalendar",najamDoma:"Najmovi",kalendarOdazivi:"Odazivi",kalendarStanje:"Revizija kalendara",preglediVozila:"Pregledi vozila",pregledPredlosci:"Predlošci pregleda",gorivo:"Gorivo",osobnaOprema:"Osobni kartoni",osobnaOpremaZapisi:"Pregledi zaštitne opreme",hidranti:"Hidranti",hidrantPregledi:"Pregledi hidranata",
   org:"Društvo",clanovi:"Članovi",dogadaji:"Događaji",aktivnostiKategorije:"Kategorije aktivnosti",
   aktivnosti:"Vrste aktivnosti",oprema:"Oprema za događaje",vozila:"Vozila",kilometraza:"Kilometar knjižica",kilometrazaStanje:"Stanje kilometara",odrzavanjeVozila:"Održavanje vozila",odrzavanjeStanje:"Servisni rokovi",inventar:"Inventar",
@@ -136,7 +136,7 @@ const LABELS={
   kolicinaVode:"Količina vode (l)",kolicinaPjenila:"Količina pjenila (l)",vrstaPumpe:"Vrsta pumpe",intervencijaPodvrstaId:"ID podvrste intervencije",brojDojavnice:"Broj dojavnice",intervencijaVrsta:"Oznaka intervencije",razlogUlaska:"Razlog ulaska",voziloFotoId:"ID fotografije vozila",intervencijaRucniNaziv:"Dodatni naziv intervencije",intervencijaDetalji:"Sredstva za gašenje i službe",intervencijaFotoCount:"Broj fotografija",intervencijaPodvrstaNaziv:"Podvrsta intervencije",
   vrstaDogadaja:"Skupina događaja",aktivnostKategorijaNaziv:"Kategorija aktivnosti",aktivnostNaziv:"Vrsta aktivnosti",aktivnostKategorijaId:"ID kategorije aktivnosti",voditelj:"Voditelj",vrsta:"Vrsta",tip:"Tip",model:"Model",registracija:"Registracija",oznaka:"Oznaka",
   inv:"Inventarni broj",inventarniBroj:"Inventarni broj",serijski:"Serijski broj",proizvodac:"Proizvođač",
-  lokacija:"Lokacija",podlokacija:"Podlokacija",locationLabel:"Lokacija",kolicina:"Količina",jedinica:"Jedinica mjere",
+  lokacija:"Lokacija",adresa:"Adresa",podlokacija:"Podlokacija",locationLabel:"Lokacija",kolicina:"Količina",jedinica:"Jedinica mjere",
   voziloId:"ID vozila",godina:"Godina",datumNabave:"Datum nabave",cijena:"Cijena",nacinNabave:"Način nabave",zaduzenaOsoba:"Zadužena osoba",zadnjaInventura:"Zadnja inventura",actual:"Zatečeno stanje",actualCondition:"Zatečena ispravnost",actualNote:"Napomena inventure",inactiveReason:"Razlog neaktivnosti",stanje:"Stanje",napomena:"Napomena",status:"Status",commission:"Komisija",note:"Napomena",
   revision:"Revizija",previousQty:"Prethodna količina",actualQty:"Zatečena količina",rowCount:"Broj stavki",
   createdAt:"Kreirano",updatedAt:"Zadnja izmjena",lockedAt:"Zaključano",createdBy:"Kreirao (UID)",updatedBy:"Izmijenio (UID)",
@@ -184,6 +184,10 @@ export function backupSheets(backup){
     sheets.push({name,headers:["ID dokumenta",...headers,"Put dokumenta"],rows:records.map(r=>[r.id,...keys.map(k=>k==="costCents"&&typeof r.data[k]==="number"?r.data[k]/100:readable(r.data[k])),r.path])});
   };
   for(const [key,records] of Object.entries(c)){
+    if(key==="postavkeIzvjestaja"){
+      fields("Postavke izvješća",records.map(r=>({...r,data:{...r.data,logo:r.data.logo?.name||"Bez logotipa"}})));
+      continue;
+    }
     if(key==="fotografije"){
       fields("Fotografije (u JSON kopiji)",records.flatMap(r=>(r.data.images||[]).map(p=>({id:p.id,path:r.path,data:{parentId:r.path.split("/")[3],evidencija:r.path.split("/")[2]==="vozila"?"Vozila":"Događaji",naziv:p.name,width:p.width,height:p.height}}))));
       continue;

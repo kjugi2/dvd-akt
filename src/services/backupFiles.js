@@ -1,5 +1,6 @@
 import {backupSheets,backupFilename} from "./backupData.js";
 import {validatePhotos} from "./interventionPhotos.js";
+import {validateReportLogo} from "./reportSettings.js";
 
 // Minimal OOXML workbook and ZIP (stored entries). No external service or additional dependency.
 const encoder=new TextEncoder(), bytes=value=>typeof value==="string"?encoder.encode(value):value;
@@ -82,5 +83,6 @@ export function createBackupFile(backup,format){
     const name=photo.name.replace(/\.[^.]+$/,"").replace(/[^\p{L}\p{N}_-]/gu,"_").slice(0,80)||"slika";
     return [(record.path.split("/")[2]==="vozila"?"Fotografije-vozila/":"Fotografije/")+(ri+1)+"-"+event+"/"+(i+1)+"-"+name+".jpg",Uint8Array.from(atob(photo.dataUrl.split(",")[1]),c=>c.charCodeAt(0))];
   }));
-  return {name:backupFilename(backup,"zip"),type:"application/zip",content:zipFiles([["FireTrack-pregled.xlsx",workbook()],["FireTrack-podaci.json",json()],["PROCITAJ-ME.txt",readme(backup)],...photoFiles])};
+  const logoFiles=(backup.collections.postavkeIzvjestaja||[]).filter(r=>r.id==="pdf"&&r.data.logo).map(r=>["Postavke/logo-DVD.jpg",Uint8Array.from(atob(validateReportLogo(r.data.logo).dataUrl.split(",")[1]),c=>c.charCodeAt(0))]);
+  return {name:backupFilename(backup,"zip"),type:"application/zip",content:zipFiles([["FireTrack-pregled.xlsx",workbook()],["FireTrack-podaci.json",json()],["PROCITAJ-ME.txt",readme(backup)],...photoFiles,...logoFiles])};
 }

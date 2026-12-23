@@ -33,6 +33,7 @@ import ProtectiveGear from "../pages/ProtectiveGear";
 import HydrantMap from "../pages/HydrantMap";
 import Korisnici from "../pages/Korisnici";
 import SigurnosneKopije from "../pages/SigurnosneKopije";
+import ReportSettings from "../pages/ReportSettings";
 
 function LegacyEquipmentQR(){
   const session=useActiveOrg(),[params]=useSearchParams();
@@ -52,6 +53,7 @@ export default function AppOrgRoutes(props) {
     {MODULES.map(([key,,path])=><Route key={key} path={path} element={key==="qrOprema"?<LegacyEquipmentQR/>:<PermissionPage module={key}>{elements[key]}</PermissionPage>}/>)}
     <Route path="/masovno-zaduzivanje" element={mayEdit(session,"zaduzenja")?<PermissionPage module="zaduzenja"><MasovnoZaduzenje {...props}/></PermissionPage>:<Navigate to={`/app/${orgId}/knjiga-zaduzenja`} replace/>}/>
     <Route path="/korisnici" element={role==="admin"?<Korisnici/>:<Navigate to={`/app/${orgId}`} replace/>}/>
+    <Route path="/postavke-izvjesca" element={role==="admin"&&session.active?<ReportSettings key={orgId+":"+session.user?.uid}/>:<Navigate to={`/app/${orgId}`} replace/>}/>
     <Route path="/sigurnosne-kopije" element={role==="admin"&&session.active?<SigurnosneKopije key={orgId+":"+session.user?.uid}/>:<Navigate to={`/app/${orgId}`} replace/>}/>
     <Route path="*" element={<Navigate to={`/app/${orgId}`} replace/>}/>
   </Routes>;
