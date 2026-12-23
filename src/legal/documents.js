@@ -1,4 +1,6 @@
 export const LEGAL_VERSION = "2026-12-23-nacrt1";
+// Enable only after the actual retention, subprocessors and legal documents are reviewed and a new version is issued.
+export const LEGAL_ACCEPTANCE_REQUIRED = false;
 export const LEGAL_DATE = "23. prosinca 2026.";
 export const PROVIDER = {name:"kTech, obrt za proizvodnju i usluge",owner:"Karlo Jugec",address:"Rovno 28",oib:"14285648791",email:"firetrack@ktech.hr"};
 const provider = PROVIDER.name + ", vl. " + PROVIDER.owner + ", " + PROVIDER.address + ", OIB " + PROVIDER.oib;

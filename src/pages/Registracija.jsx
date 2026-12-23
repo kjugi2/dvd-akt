@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { createUserWithEmailAndPassword, sendEmailVerification, signOut, setPersistence, browserSessionPersistence } from "firebase/auth";
 import { AUTH_ACTION_SETTINGS } from "../constants/site";
 import { LoginBrand } from "./Prijava";
+import {LEGAL_ACCEPTANCE_REQUIRED} from "../legal/documents";
 import {recordAcceptance,canAccept} from "../legal/acceptance";
 import LegalChecks,{LegalLinks} from "../components/LegalChecks";
 import { auth, authReady, db } from "../lib/firebase";
@@ -25,7 +26,7 @@ export default function Registracija() {
   async function onSubmit(e) {
     e.preventDefault();
     setGreska("");
-    if(!canAccept(terms,privacy)){setGreska("Potvrdi uvjete i politiku privatnosti.");return;}
+    if(LEGAL_ACCEPTANCE_REQUIRED&&!canAccept(terms,privacy)){setGreska("Potvrdi uvjete i politiku privatnosti.");return;}
     setLoading(true);
 
     try {
@@ -35,7 +36,9 @@ export default function Registracija() {
       await setPersistence(auth, browserSessionPersistence);
       const cred = await createUserWithEmailAndPassword(auth, em, lozinka);
       let acceptanceSaved=true;
-      try{await recordAcceptance(db,cred.user.uid,terms,privacy);}catch{acceptanceSaved=false;}
+      if(LEGAL_ACCEPTANCE_REQUIRED){
+        try{await recordAcceptance(db,cred.user.uid,terms,privacy);}catch{acceptanceSaved=false;}
+      }
       let message;
       try {
         await sendEmailVerification(cred.user, AUTH_ACTION_SETTINGS);
@@ -95,10 +98,10 @@ export default function Registracija() {
             />
           </div>
 
-          <LegalChecks terms={terms} privacy={privacy} onTerms={setTerms} onPrivacy={setPrivacy} disabled={loading}/>
+          {LEGAL_ACCEPTANCE_REQUIRED&&<LegalChecks terms={terms} privacy={privacy} onTerms={setTerms} onPrivacy={setPrivacy} disabled={loading}/>}
           {greska ? <div className="login-error">{greska}</div> : null}
 
-          <button className="login-btn" type="submit" disabled={loading||!canAccept(terms,privacy)}>
+          <button className="login-btn" type="submit" disabled={loading||(LEGAL_ACCEPTANCE_REQUIRED&&!canAccept(terms,privacy))}>
             {loading ? "Kreiram..." : "Kreiraj račun"}
           </button>
 

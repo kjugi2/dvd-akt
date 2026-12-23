@@ -4,6 +4,7 @@ import { Navigate, useLocation } from "react-router-dom";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "../lib/firebase";
 import LegalGate from "./LegalGate";
+import { LEGAL_ACCEPTANCE_REQUIRED } from "../legal/documents";
 
 export default function AuthGate({ children }) {
   const loc = useLocation();
@@ -33,5 +34,6 @@ export default function AuthGate({ children }) {
     return <Navigate to="/prijava" replace state={{ message: "Potvrdi svoju e-mail adresu. Prijavi se za slanje poveznice za potvrdu." }} />;
   }
 
+  if (!LEGAL_ACCEPTANCE_REQUIRED) return children;
   return <LegalGate key={user.uid} user={user}>{children}</LegalGate>;
 }

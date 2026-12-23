@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {LEGAL_VERSION,PROVIDER,TERMS,PRIVACY,DPA} from "../src/legal/documents.js";
+import {LEGAL_ACCEPTANCE_REQUIRED,LEGAL_VERSION,PROVIDER,TERMS,PRIVACY,DPA} from "../src/legal/documents.js";
 import {canAccept,validReceipt,receiptPath} from "../src/legal/acceptance.js";
 test("Dvije odvojene obvezne potvrde, zapis vezan uz račun i verziju",()=>{
  assert.equal(canAccept(true,false),false);
@@ -34,4 +34,16 @@ test("Pravni dokumenti i visoki obrasci imaju vlastito pomicanje, a PDF ostaje n
  assert.match(login,/\.login-screen\{[^}]*height:100dvh;min-height:0;[^}]*overflow-y:auto/);
  assert.match(login,/\.login-screen \.login-card\{[^}]*flex-shrink:0;margin-block:auto/);
  assert.match(readFileSync("src/pages/LegalPage.jsx","utf8"),/key=\{kind\} className="ft-legal-page"/);
+});
+
+test("Nacrt je javan, ne zahtijeva prihvaćanje i ne blokira prijavu ili registraciju",()=>{
+ assert.equal(LEGAL_ACCEPTANCE_REQUIRED,false);
+ assert.match(LEGAL_VERSION,/nacrt/);
+ const auth=readFileSync("src/components/AuthGate.jsx","utf8");
+ assert.match(auth,/if \(!LEGAL_ACCEPTANCE_REQUIRED\) return children;/);
+ const registration=readFileSync("src/pages/Registracija.jsx","utf8");
+ assert.match(registration,/if\(LEGAL_ACCEPTANCE_REQUIRED&&!canAccept/);
+ assert.match(registration,/if\(LEGAL_ACCEPTANCE_REQUIRED\)\{\s*try\{await recordAcceptance/);
+ assert.match(registration,/\{LEGAL_ACCEPTANCE_REQUIRED&&<LegalChecks/);
+ assert.match(registration,/disabled=\{loading\|\|\(LEGAL_ACCEPTANCE_REQUIRED&&!canAccept/);
 });
