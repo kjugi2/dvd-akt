@@ -22,3 +22,16 @@ test("Javni dokumenti, obavezne potvrde kod registracije i zaštitna provjera na
  assert.ok(TERMS.sections.some(([t,p])=>p.join(" ").includes("krajnju nepažnju")));
  assert.ok(PRIVACY.sections.length>5&&DPA.sections.length>5);
 });
+
+test("Pravni dokumenti i visoki obrasci imaju vlastito pomicanje, a PDF ostaje neograničen",()=>{
+ const css=readFileSync("src/pages/LegalUI.css","utf8");
+ const legal=css.match(/\.ft-legal-page\{([^}]+)\}/)[1];
+ assert.match(legal,/height:100dvh/);
+ assert.match(legal,/overflow-y:auto/);
+ assert.match(legal,/overflow-x:hidden/);
+ assert.match(css,/@media print[\s\S]*\.ft-legal-page\{height:auto!important;min-height:0!important;overflow:visible!important/);
+ const login=readFileSync("src/pages/prijava.css","utf8");
+ assert.match(login,/\.login-screen\{[^}]*height:100dvh;min-height:0;[^}]*overflow-y:auto/);
+ assert.match(login,/\.login-screen \.login-card\{[^}]*flex-shrink:0;margin-block:auto/);
+ assert.match(readFileSync("src/pages/LegalPage.jsx","utf8"),/key=\{kind\} className="ft-legal-page"/);
+});

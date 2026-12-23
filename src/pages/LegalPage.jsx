@@ -5,7 +5,7 @@ import "./LegalUI.css";
 const documents={terms:TERMS,privacy:PRIVACY,dpa:DPA};
 export default function LegalPage({kind}){
  const document=documents[kind]||TERMS;
- return <div className="ft-legal-page">
+ return <div key={kind} className="ft-legal-page">
   <header className="ft-legal-header"><Link to="/" className="ft-legal-brand"><span>Fire</span>Track</Link><nav><Link to="/prijava">Prijava</Link><button type="button" onClick={()=>window.print()}>Ispis / PDF</button></nav></header>
   <main className="ft-legal-paper">
    <h1>{document.title}</h1>
