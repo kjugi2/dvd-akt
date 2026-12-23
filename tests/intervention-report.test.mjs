@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {defaultInterventionNodes,interventionSelection,manualInterventionAllowed,interventionPath} from "../src/pages/interventionCatalog.js";
 import {normalizeInterventionDetails,interventionDetailRows} from "../src/pages/interventionDetails.js";
 import {validatePhotos} from "../src/services/interventionPhotos.js";
@@ -57,4 +58,15 @@ test("Novi PDF: adresa, pojedinačno trajanje bez dolazaka, stvarni zbroj i potp
  assert.equal(pdf.getNumberOfPages(),1);assert.ok(pdf.output("arraybuffer").byteLength>10000);
  const {createEventReport}=await import("../src/services/interventionReport.js");
  for(const group of ["training","activity","youth","houseEntry"])assert.equal(createEventReport({event:{...event,vrstaDogadaja:group},group,clanovi:members}).getNumberOfPages(),1);
+});
+
+test("PDF generatori i fontovi učitavaju se uz aplikaciju; dijalog preuzima stil knjige",()=>{
+ const read=p=>readFileSync(p,"utf8");
+ const dialog=read("src/components/EventReportDialog.jsx");
+ assert.match(dialog,/import \{createEventReport\} from "\.\.\/services\/interventionReport\.js"/);
+ assert.doesNotMatch(dialog,/import\(["'].*interventionReport/);
+ assert.match(dialog,/className="ft-books rs-report-dialog"><BookModal/);
+ assert.match(read("src/pages/ReportSettings.css"),/\.ft-books\.rs-report-dialog\{display:contents;\}/);
+ assert.doesNotMatch(read("src/components/ExpansionUI.jsx"),/import\(["'].*expansionReport/);
+ assert.doesNotMatch(read("src/pages/EquipmentLabels.jsx"),/import\(["'](?:jspdf|.*reportFont)/);
 });

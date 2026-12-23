@@ -1,11 +1,12 @@
 import {useState,useEffect,useRef} from "react";
 import {useSearchParams} from "react-router-dom";
 import {Page,Panel,useExpansion,Badge,Empty,DataTable,RouteButton,num} from "../components/ExpansionUI";
+import {jsPDF} from "jspdf";
+import regular from "../assets/reportFont-regular.js";
 import {equipmentQRLink,drawQR} from "./qrUtils";
 import {assetLocation} from "./evidencijaUtils";
 export function QR({url}){const ref=useRef(null);const [error,setError]=useState("");useEffect(()=>{try{drawQR(ref.current,url);setError("");}catch(e){setError(e.message);}},[url]);return <><canvas ref={ref} hidden={!!error} aria-label="QR kod opreme"/>{error&&<p>{error}</p>}</>;}
 export async function labelsPDF(orgId,orgName,labels,width){
- const [{jsPDF},{default:regular}]=await Promise.all([import("jspdf"),import("../assets/reportFont-regular.js")]);
  const pdf=new jsPDF({unit:"mm",format:"a4"});pdf.addFileToVFS("FT.ttf",regular);pdf.addFont("FT.ttf","FT","normal");pdf.setFont("FT");
  const height=width+13,cols=Math.floor(190/width),spacing=190/cols;
  let x=0,y=10;

@@ -5,6 +5,7 @@ import useBookData from "../hooks/useBookData";
 import {db} from "../lib/firebase";
 import {mayEdit,mayDelete,mayView} from "../pages/permissionsUtils";
 import {createExpansionService} from "../services/expansion";
+import {documentPDF} from "../services/expansionReport.js";
 import {compressPhoto} from "../services/interventionPhotos";
 import {formatCalendarDate} from "../pages/calendarDates";
 import {Field,BookModal,Stats,Badge,Empty} from "./BookUI";
@@ -36,6 +37,6 @@ export function Check({form,set,name,children,disabled}){return <label className
 export function Note({form,set,name="note",...props}){return <textarea rows={3} {...props} value={form[name]??""} onChange={e=>set(f=>({...f,[name]:e.target.value}))}/>;}
 export function PhotoInput({form,set,name="photo",onError,disabled}){const [processing,setProcessing]=useState(false);const current=form[name];return <div className="fx-photo">{current?.dataUrl&&<img src={current.dataUrl} alt="Priložena fotografija"/>}<input type="file" accept="image/jpeg,image/png,image/webp" disabled={disabled||processing} onChange={async e=>{const file=e.target.files?.[0];if(!file)return;setProcessing(true);try{const p=await compressPhoto(file);set(f=>({...f,[name]:p}));}catch(e){onError(e.message);}finally{setProcessing(false);}}}/>{current&&<button type="button" className="bk-quiet" onClick={()=>set(f=>({...f,[name]:null}))}>Ukloni fotografiju</button>}{processing&&<small>Obrada fotografije…</small>}</div>;}
 export function EditActions({ctx,row,onEdit,onDelete}){return <div className="bk-actions">{ctx.canEdit&&onEdit&&<button type="button" className="bk-quiet" disabled={ctx.busy} onClick={()=>onEdit(row)}>Uredi</button>}{ctx.canDelete&&onDelete&&<button type="button" className="bk-danger" disabled={ctx.busy} onClick={()=>{if(window.confirm("Obrisati ovaj zapis?"))onDelete(row);}}>Obriši</button>}</div>;}
-export async function exportPDF(ctx,title,sections,file){const {documentPDF}=await import("../services/expansionReport.js");documentPDF(ctx.orgName,title,sections,file);}
+export async function exportPDF(ctx,title,sections,file){documentPDF(ctx.orgName,title,sections,file);}
 export function RouteButton({to,children}){return <Link className="fx-link" to={to}>{children}</Link>;}
 export function DataTable({columns,rows,empty="Nema zapisa."}){return rows.length?<div className="fx-scroll"><table className="fx-table"><thead><tr>{columns.map(([key,title])=><th key={key}>{title}</th>)}</tr></thead><tbody>{rows.map(row=><tr key={row.id}>{columns.map(([key,,render])=><td key={key}>{render?render(row):row[key]??"—"}</td>)}</tr>)}</tbody></table></div>:<Empty title={empty}/>;}
