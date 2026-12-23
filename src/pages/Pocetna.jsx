@@ -6,6 +6,7 @@ import useBookData from "../hooks/useBookData";
 import {ActionLink,Panel,Notice,Empty,Tone} from "../components/InsightUI";
 import PlanningQuickAccess from "../components/PlanningQuickAccess";
 import EquipmentQuickAccess from "../components/EquipmentQuickAccess";
+import {PwaInstall} from "../pwa/PwaProvider";
 import FireTrackIcon from "../components/FireTrackIcon";
 import {orgRoute,yearRange,selectEvents,activityStats} from "./insightsUtils";
 import {formatCalendarDate} from "./calendarDates";
@@ -59,7 +60,7 @@ function Dashboard({orgId}){
   return <div className="ft-insights ft-home">
     <header className="home-heading">
       <h2>Početna</h2>
-      <ActionLink org={orgId} path="dogadaji" params={{novi:1}} primary><FireTrackIcon name="plus"/> Dodaj događaj/intervenciju</ActionLink>
+      <div className="home-heading-actions"><PwaInstall/><ActionLink org={orgId} path="dogadaji" params={{novi:1}} primary><FireTrackIcon name="plus"/> Dodaj događaj/intervenciju</ActionLink></div>
     </header>
     {error&&<Notice error>{error}. Dio podataka trenutno nije dostupan.</Notice>}
 
