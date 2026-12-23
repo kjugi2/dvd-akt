@@ -4,6 +4,8 @@ import {Link} from "react-router-dom";
 import {useActiveOrg} from "../hooks/useActiveOrg";
 import useBookData from "../hooks/useBookData";
 import {ActionLink,Panel,Notice,Empty,Tone} from "../components/InsightUI";
+import PlanningQuickAccess from "../components/PlanningQuickAccess";
+import EquipmentQuickAccess from "../components/EquipmentQuickAccess";
 import FireTrackIcon from "../components/FireTrackIcon";
 import {orgRoute,yearRange,selectEvents,activityStats} from "./insightsUtils";
 import {formatCalendarDate} from "./calendarDates";
@@ -79,6 +81,8 @@ function Dashboard({orgId}){
       {activityReady&&incomplete.length>0&&<div className="home-time-reminder"><FireTrackIcon name="clock" size={15}/><Link to={go("dogadaji",{dogadaj:incomplete[0].id,vrijeme:1})}>Provjeri vrijeme sudionika ({incomplete.length})</Link></div>}
     </Panel>
 
+    <EquipmentQuickAccess/>
+    <PlanningQuickAccess/>
     <nav className="home-shortcuts" aria-label="Brze radnje">
       {HOME_SHORTCUTS.map(a=><Link key={a.label} to={go(a.path,a.params)}><FireTrackIcon name={a.icon}/><span>{a.label}</span></Link>)}
     </nav>

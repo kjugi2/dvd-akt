@@ -10,7 +10,7 @@ const modules=Object.fromEntries(MODULES.map(([key,label,path])=>[key,{key,label
 export default function Sidebar({onClose}){
   const session=useActiveOrg(),{orgId,role,active,isSuperAdmin}=session;
   const {pathname}=useLocation(),base="/app/"+orgId;
-  const [expanded,setExpanded]=useState({calendar:true,events:true,vehicles:true,equipment:true,members:true,admin:false});
+  const [expanded,setExpanded]=useState({calendar:true,events:true,vehicles:true,equipment:true,members:true,planning:true,admin:false});
   const visible=key=>key==="podmladak"?mayViewYouth(session):mayView(session,key);
   const adminItems=[{key:"accounts",path:"/korisnici",label:"Korisnici i dozvole",icon:"key"},{key:"backup",path:"/sigurnosne-kopije",label:"Sigurnosne kopije",icon:"backup"}];
   useEffect(()=>{

@@ -3,14 +3,14 @@ import {useSearchParams} from "react-router-dom";
 import {Page,Panel,useExpansion,Badge,Empty,DataTable,RouteButton,num} from "../components/ExpansionUI";
 import {equipmentQRLink,drawQR} from "./qrUtils";
 import {assetLocation} from "./evidencijaUtils";
-function QR({url}){const ref=useRef(null);const [error,setError]=useState("");useEffect(()=>{try{drawQR(ref.current,url);setError("");}catch(e){setError(e.message);}},[url]);return error?<p>{error}</p>:<canvas ref={ref} aria-label="QR kod opreme"/>;}
-async function labelsPDF(orgId,orgName,labels,width){
+export function QR({url}){const ref=useRef(null);const [error,setError]=useState("");useEffect(()=>{try{drawQR(ref.current,url);setError("");}catch(e){setError(e.message);}},[url]);return <><canvas ref={ref} hidden={!!error} aria-label="QR kod opreme"/>{error&&<p>{error}</p>}</>;}
+export async function labelsPDF(orgId,orgName,labels,width){
  const [{jsPDF},{default:regular}]=await Promise.all([import("jspdf"),import("../assets/reportFont-regular.js")]);
  const pdf=new jsPDF({unit:"mm",format:"a4"});pdf.addFileToVFS("FT.ttf",regular);pdf.addFont("FT.ttf","FT","normal");pdf.setFont("FT");
  const height=width+13,cols=Math.floor(190/width),spacing=190/cols;
  let x=0,y=10;
- for(const {asset,unit} of labels){if(y+height>287){pdf.addPage();y=10;x=0;}
-  const left=10+x*spacing,canvas=document.createElement("canvas");drawQR(canvas,equipmentQRLink(orgId,asset.id,unit),6);
+ for(const {asset,unit,url} of labels){if(y+height>287){pdf.addPage();y=10;x=0;}
+  const left=10+x*spacing,canvas=document.createElement("canvas");drawQR(canvas,url||equipmentQRLink(orgId,asset.id,unit),6);
   pdf.setDrawColor(190);pdf.rect(left,y,width,height);pdf.addImage(canvas.toDataURL("image/png"),"PNG",left+3,y+1,width-6,width-6);
   pdf.setFontSize(9);pdf.text(asset.inv+(unit?" / "+unit:""),left+width/2,y+width-1,{align:"center"});
   pdf.setFontSize(7);pdf.text(pdf.splitTextToSize(asset.naziv,width-4).slice(0,2),left+width/2,y+width+4,{align:"center"});

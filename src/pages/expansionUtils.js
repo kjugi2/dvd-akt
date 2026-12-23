@@ -3,7 +3,7 @@ import {validLocalDateTime} from "./operativaUtils.js";
 import {memberName,assetLocation,activeLoan,loanQuantity} from "./evidencijaUtils.js";
 import {defaultAttendance} from "./attendanceUtils.js";
 import {descriptionPayload} from "./descriptionUtils.js";
-export const NEW_MODULES=["kalendar","najamDoma","preglediVozila","qrOprema","gorivo","osobnaOprema","hidranti"];
+export const NEW_MODULES=["kalendar","najamDoma","preglediVozila","qrOprema","popisOpreme","gorivo","osobnaOprema","hidranti"];
 export const localDay=()=>normalizeCalendarDate(new Date());
 export const text=(x,max=500)=>String(x??"").trim().slice(0,max);
 export const required=(x,label,max=500)=>{const s=text(x,max);if(!s)throw Error("Upiši "+label+".");return s;};

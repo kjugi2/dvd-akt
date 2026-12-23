@@ -3,7 +3,7 @@ import { normalizeCalendarDate } from "./calendarDates.js";
 
 export const BOOK_LOCK_ID = "__firetrack_book_revision";
 export const UNITS = ["kom","par","komplet","m","l","kg"];
-export const WORK_TYPES = ["Probni rad","Intervencija","Vježba","Servis","Pregled","Ostalo"];
+export const WORK_TYPES = ["Probni rad","Intervencija","Vježba","Servis","Pregled","Tjedni pregled","Ostalo"];
 export const CONTROL_CATEGORIES = ["Motorne pile","Agregati - generatori struje","Agregati - hidraulike","Pumpe","Ostala oprema"];
 export const clean = v => String(v ?? "").trim();
 export const normalizeInv = v => clean(v).toLocaleUpperCase("hr").replace(/\s+/g,"");

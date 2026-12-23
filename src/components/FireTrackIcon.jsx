@@ -34,7 +34,7 @@ const shapes={
   clock:<><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
 };
 export const MODULE_ICONS=Object.freeze({
-  kalendar:"calendar",najamDoma:"building",preglediVozila:"checkbook",qrOprema:"qr",gorivo:"fuel",osobnaOprema:"shield",hidranti:"pin",
+  prijedlozi:"document",zadaci:"clipboard",kalendar:"calendar",najamDoma:"building",preglediVozila:"checkbook",popisOpreme:"boxes",qrOprema:"qr",gorivo:"fuel",osobnaOprema:"shield",hidranti:"pin",
   dogadaji:"calendar",oprema:"equipment",aktivnosti:"list",statistika:"chart",
   clanovi:"users",podmladak:"youth",vozila:"truck",kilometraza:"gauge",odrzavanjeVozila:"wrench",zaduzenja:"clipboard",posudbe:"loan",
   kontrolnaKnjiga:"checkbook",inventar:"boxes",atesti:"shield",izvjestajiSjednica:"document",

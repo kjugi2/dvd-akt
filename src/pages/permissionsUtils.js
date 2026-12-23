@@ -1,8 +1,11 @@
 // Dozvola se odnosi na račun za prijavu, ne na vatrogasnu dužnost.
 export const MODULES = [
   ["kalendar","Kalendar","/kalendar"],
+  ["prijedlozi","Prijedlozi","/prijedlozi"],
+  ["zadaci","Zadaci i nabava","/zadaci"],
   ["najamDoma","Najam vatrogasnog doma","/najam-doma"],
   ["preglediVozila","Kontrolne liste vozila","/kontrolne-liste"],
+  ["popisOpreme","Popis opreme","/popis-opreme"],
   ["qrOprema","QR kodovi i naljepnice","/qr-oprema"],
   ["gorivo","Evidencija goriva","/gorivo"],
   ["osobnaOprema","Osobni kartoni opreme","/osobna-oprema"],
@@ -29,7 +32,8 @@ export const NAV_GROUPS = [
   {id:"events",label:"Događaji",icon:"calendar",main:"dogadaji",keys:["dogadaji","oprema","aktivnosti"]},
   {id:"vehicles",label:"Vozila",icon:"truck",keys:["vozila","kilometraza","odrzavanjeVozila","preglediVozila","gorivo"]},
   {id:"members",label:"Članstvo",icon:"users",main:"clanovi",keys:["clanovi","podmladak","osobnaOprema"]},
-  {id:"equipment",label:"Oprema",icon:"equipment",keys:["inventar","qrOprema","posudbe","zaduzenja","kontrolnaKnjiga","atesti"]},
+  {id:"equipment",label:"Oprema",icon:"equipment",keys:["popisOpreme","inventar","qrOprema","posudbe","zaduzenja","kontrolnaKnjiga","atesti"]},
+  {id:"planning",label:"Planiranje",icon:"clipboard",keys:["prijedlozi","zadaci"]},
   {id:"hydrants",label:"Hidranti",keys:["hidranti"]},
   {id:"reports",label:"Statistika i izvještaji",keys:["statistika","izvjestajiSjednica"]},
 ];
@@ -37,7 +41,7 @@ export const LEVELS = ["Bez pristupa","Pregled","Unos i uređivanje","Unos, ure�
 export const LABELS = Object.fromEntries([...MODULES.map(([id,label])=>[id,label]),["lijecnicki","Uređivanje liječničkih"]]);
 export const KEYS = [...MODULES.map(([id])=>id),"lijecnicki"];
 export const DATA_MODULE = {aktivnostiKategorije:"aktivnosti",skladiste:"zaduzenja",inventarBrojaci:"inventar",inventure:"inventar",kalendarOdazivi:"kalendar",kalendarStanje:"kalendar",pregledPredlosci:"preglediVozila",osobnaOpremaZapisi:"osobnaOprema",hidrantPregledi:"hidranti"};
-export const COLLECTIONS = [...MODULES.filter(([id])=>!["statistika","podmladak","qrOprema"].includes(id)).map(([id])=>id),"aktivnostiKategorije","skladiste","inventarBrojaci","inventure","kilometrazaStanje","odrzavanjeStanje","kalendarOdazivi","kalendarStanje","pregledPredlosci","osobnaOpremaZapisi","hidrantPregledi"];
+export const COLLECTIONS = [...MODULES.filter(([id])=>!["statistika","podmladak","qrOprema","popisOpreme"].includes(id)).map(([id])=>id),"aktivnostiKategorije","skladiste","inventarBrojaci","inventure","kilometrazaStanje","odrzavanjeStanje","kalendarOdazivi","kalendarStanje","pregledPredlosci","osobnaOpremaZapisi","hidrantPregledi"];
 export function cleanPermissions(value={}) {
   return Object.fromEntries(KEYS.map(key=>[key,[0,1,2,3].includes(value?.[key])?value[key]:0]));
 }
@@ -56,7 +60,7 @@ export function mayDelete(session,key){return level(session,key)>=3;}
 // Potrebni PREGLEDI za cijelu postojeću radnu stranicu / siguran rad transakcija.
 // Dodaju se samo nakon što administrator potvrdi prikazani popis.
 export const DEPENDENCIES = {
-  najamDoma:["kalendar"], preglediVozila:["vozila","inventar","clanovi"], qrOprema:["inventar"], gorivo:["vozila","inventar","clanovi"], osobnaOprema:["clanovi","zaduzenja","inventar"], hidranti:["clanovi"],
+  zadaci:["clanovi"], najamDoma:["kalendar"], preglediVozila:["vozila","inventar","clanovi"], qrOprema:["inventar"], popisOpreme:["inventar"], gorivo:["vozila","inventar","clanovi"], osobnaOprema:["clanovi","zaduzenja","inventar"], hidranti:["clanovi"],
   dogadaji:["clanovi","vozila","oprema","aktivnosti"],
   oprema:["dogadaji"], aktivnosti:["dogadaji"],
   vozila:["dogadaji","inventar","clanovi","kontrolnaKnjiga","zaduzenja"],
@@ -72,7 +76,7 @@ export const DEPENDENCIES = {
 export function requiredViews(permissions) {
   const clean=cleanPermissions(permissions), extra=new Set();
   for(const key of KEYS) {
-    if(clean[key]>=2 || (["statistika","izvjestajiSjednica","kilometraza","odrzavanjeVozila","podmladak","najamDoma","preglediVozila","qrOprema","gorivo","osobnaOprema","hidranti"].includes(key)&&clean[key]>=1)) {
+    if(clean[key]>=2 || (["statistika","izvjestajiSjednica","kilometraza","odrzavanjeVozila","podmladak","najamDoma","preglediVozila","qrOprema","popisOpreme","gorivo","osobnaOprema","hidranti"].includes(key)&&clean[key]>=1)) {
       for(const dependency of DEPENDENCIES[key]||[])if(clean[dependency]===0)extra.add(dependency);
     }
   }

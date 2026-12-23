@@ -21,9 +21,11 @@ export const BACKUP_GROUPS = Object.freeze([
   {key:"gorivo",label:"Evidencija goriva",description:"Točenja, troškovi i fotografije računa.",collections:["gorivo"]},
   {key:"osobnaOprema",label:"Osobni kartoni opreme",description:"Mjere i povijest održavanja zaštitne opreme.",collections:["osobnaOprema","osobnaOpremaZapisi"]},
   {key:"hidranti",label:"Hidrantska mreža",description:"Lokacije, fotografije i pregledi hidranata.",collections:["hidranti","hidrantPregledi"]},
+  {key:"planiranje",label:"Prijedlozi i zadaci",description:"Prijedlozi članova, odluke, nabava, odgovorne osobe i izvršenje zadataka.",collections:["prijedlozi","zadaci"]},
   {key:"postavke",label:"Postavke društva i dozvole",description:"Postavke DVD-a, članstva korisničkih računa i dnevnik pristupa, bez lozinki.",collections:["members","accountAudit"],org:true},
 ]);
 export const SHEET_NAMES = {
+  prijedlozi:"Prijedlozi",zadaci:"Zadaci",
   kalendar:"Kalendar",najamDoma:"Najmovi",kalendarOdazivi:"Odazivi",kalendarStanje:"Revizija kalendara",preglediVozila:"Pregledi vozila",pregledPredlosci:"Predlošci pregleda",gorivo:"Gorivo",osobnaOprema:"Osobni kartoni",osobnaOpremaZapisi:"Pregledi zaštitne opreme",hidranti:"Hidranti",hidrantPregledi:"Pregledi hidranata",
   org:"Društvo",clanovi:"Članovi",dogadaji:"Događaji",aktivnostiKategorije:"Kategorije aktivnosti",
   aktivnosti:"Vrste aktivnosti",oprema:"Oprema za događaje",vozila:"Vozila",kilometraza:"Kilometar knjižica",kilometrazaStanje:"Stanje kilometara",odrzavanjeVozila:"Održavanje vozila",odrzavanjeStanje:"Servisni rokovi",inventar:"Inventar",
@@ -123,6 +125,7 @@ export async function collectBackup({orgId,selected,readOrg,readCollection,types
 }
 
 const LABELS={
+  authorName:"Autor",assigneeName:"Odgovorna osoba",assigneeId:"ID odgovorne osobe",taskId:"Povezani zadatak",proposalId:"Izvorni prijedlog",decisionNote:"Obrazloženje odluke",completion:"Izvršenje",quantity:"Količina",due:"Rok",priority:"Prioritet",
   vehicleId:"ID vozila",vehicleName:"Vozilo",date:"Datum",fromKm:"Početno stanje (km)",toKm:"Završno stanje (km)",distance:"Prijeđeno (km)",driverName:"Vozač",driverId:"ID vozača",eventName:"Događaj",eventId:"ID događaja",type:"Vrsta",description:"Opis / relacija",note:"Napomena",km:"Stanje (km)",provider:"Izvršitelj",costCents:"Trošak (€)",nextKm:"Sljedeći servis (km)",nextDate:"Sljedeći servis (datum)",lastKm:"Zadnje stanje (km)",lastDate:"Zadnji datum",count:"Broj zapisa",
   ime:"Ime",prezime:"Prezime",imeOca:"Ime oca",uloga:"Uloga",datumRodjenja:"Datum rođenja",datumRodenja:"Datum rođenja",
   oib:"OIB",OIB:"OIB",email:"E-mail",telefon:"Telefon",mobitel:"Mobitel",cin:"Čin",specijalnosti:"Specijalnosti",

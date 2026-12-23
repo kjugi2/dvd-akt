@@ -1,5 +1,5 @@
 // src/components/AppOrgRoutes.jsx
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, useSearchParams } from "react-router-dom";
 
 import Pocetna from "../pages/Pocetna";
 import Dogadaji from "../pages/Dogadaji";
@@ -25,6 +25,8 @@ import {MODULES,mayView,mayEdit,mayViewYouth} from "../pages/permissionsUtils";
 import {PermissionPage,LimitedHome} from "./PermissionViews";
 import FutureCalendar from "../pages/FutureCalendar";
 import VehicleChecks from "../pages/VehicleChecks";
+import Planning from "../pages/Planning";
+import EquipmentDirectory from "../pages/EquipmentDirectory";
 import EquipmentLabels from "../pages/EquipmentLabels";
 import Fuel from "../pages/Fuel";
 import ProtectiveGear from "../pages/ProtectiveGear";
@@ -32,17 +34,22 @@ import HydrantMap from "../pages/HydrantMap";
 import Korisnici from "../pages/Korisnici";
 import SigurnosneKopije from "../pages/SigurnosneKopije";
 
+function LegacyEquipmentQR(){
+  const session=useActiveOrg(),[params]=useSearchParams();
+  if(params.get("oprema")&&mayView(session,"popisOpreme")&&mayView(session,"inventar"))return <Navigate replace to={`/app/${session.orgId}/popis-opreme?`+new URLSearchParams({oprema:params.get("oprema"),...(params.get("komad")?{komad:params.get("komad")}:{})})}/>;
+  return <PermissionPage module="qrOprema"><EquipmentLabels/></PermissionPage>;
+}
 export default function AppOrgRoutes(props) {
   const session=useActiveOrg(),{orgId,role}=session;
   const elements={
-    kalendar:<FutureCalendar key="calendar"/>,najamDoma:<FutureCalendar key="rentals" rentals/>,preglediVozila:<VehicleChecks/>,qrOprema:<EquipmentLabels/>,gorivo:<Fuel/>,osobnaOprema:<ProtectiveGear/>,hidranti:<HydrantMap/>,
+    kalendar:<FutureCalendar key="calendar"/>,najamDoma:<FutureCalendar key="rentals" rentals/>,preglediVozila:<VehicleChecks/>,prijedlozi:<Planning key="proposals" kind="prijedlozi"/>,zadaci:<Planning key="tasks" kind="zadaci"/>,popisOpreme:<EquipmentDirectory/>,qrOprema:<EquipmentLabels/>,gorivo:<Fuel/>,osobnaOprema:<ProtectiveGear/>,hidranti:<HydrantMap/>,
     dogadaji:<Dogadaji {...props}/>,oprema:<DogadajiOprema/>,aktivnosti:<DogadajiPopisAktivnosti {...props}/>,
     statistika:<Statistika/>,clanovi:<Clanovi/>,podmladak:<Podmladak/>,vozila:<Vozila/>,kilometraza:<VehicleLedger key="mileage" module="kilometraza"/>,odrzavanjeVozila:<VehicleLedger key="maintenance" module="odrzavanjeVozila"/>,zaduzenja:<KnjigaZaduzenja {...props}/>,posudbe:<Posudbe/>,
     kontrolnaKnjiga:<KontrolnaKnjiga {...props}/>,inventar:<Inventura {...props}/>,atesti:<PregledOpremeAtesti/>,izvjestajiSjednica:<IzvjestajiSjednica/>,
   };
   return <Routes>
     <Route path="/" element={role==="admin"?<Pocetna {...props}/>:<LimitedHome/>}/>
-    {MODULES.map(([key,,path])=><Route key={key} path={path} element={<PermissionPage module={key}>{elements[key]}</PermissionPage>}/>)}
+    {MODULES.map(([key,,path])=><Route key={key} path={path} element={key==="qrOprema"?<LegacyEquipmentQR/>:<PermissionPage module={key}>{elements[key]}</PermissionPage>}/>)}
     <Route path="/masovno-zaduzivanje" element={mayEdit(session,"zaduzenja")?<PermissionPage module="zaduzenja"><MasovnoZaduzenje {...props}/></PermissionPage>:<Navigate to={`/app/${orgId}/knjiga-zaduzenja`} replace/>}/>
     <Route path="/korisnici" element={role==="admin"?<Korisnici/>:<Navigate to={`/app/${orgId}`} replace/>}/>
     <Route path="/sigurnosne-kopije" element={role==="admin"&&session.active?<SigurnosneKopije key={orgId+":"+session.user?.uid}/>:<Navigate to={`/app/${orgId}`} replace/>}/>

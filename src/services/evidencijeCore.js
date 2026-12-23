@@ -107,10 +107,26 @@ function removeControlEquipment(org,id){
     return {checks:[docCheck("kontrolnaKnjiga",row)],writes:[{name:"kontrolnaKnjiga",id,remove:true}]};
   });
 }
-function saveControlEntry(org,equipId,form,entryId="",uid=""){
+function saveControlEntry(org,equipId,form,entryId="",uid="",equipmentTarget=null){
   return mutate(org,["kontrolnaKnjiga","inventar","skladiste","clanovi","vozila"],data=>{
-    const row=data.kontrolnaKnjiga.find(r=>r.id===equipId);
+    let row=data.kontrolnaKnjiga.find(r=>r.id===equipId),created=false,sourceGroup=null;
+    if(equipmentTarget){
+      if(entryId)throw Error("Neispravan novi zapis.");
+      const groups=equipmentGroups(data.inventar,data.skladiste,data.kontrolnaKnjiga);
+      sourceGroup=equipmentBySource(groups,equipmentTarget.module,equipmentTarget.id);
+      if(!sourceGroup?.number||sourceGroup.primary.row.status==="Rashodovano")throw Error("Oprema više nije dostupna.");
+      // Ponovno pronađi knjigu unutar transakcijskog zaključavanja: istodobni unos ne stvara duplikat.
+      row=sourceGroup.sources.find(s=>s.module==="kontrolnaKnjiga")?.row;
+      if(!row){
+        const {module,row:source}=sourceGroup.primary;
+        const payload=module==="inventar"
+          ?equipmentSnapshot({source:"inventory",inventarId:source.id},data.inventar,data.vozila)
+          :equipmentSnapshot({source:"manual",inv:sourceGroup.number,naziv:source.naziv,kategorija:source.kategorija||"Ostala oprema",lokacija:source.lokacija||"",voziloId:source.voziloId||""},data.inventar,data.vozila);
+        row={id:newId(org,"kontrolnaKnjiga"),orgId:org,...payload,skladisteId:module==="skladiste"?source.id:"",unosi:[]};created=true;
+      }
+    }
     if(!row)throw Error("Oprema više ne postoji.");
+    equipId=row.id;
     if(!entryId&&!row.inv)throw Error("Prvo upiši inventarni broj opreme.");
     const entries=Array.isArray(row.unosi)?row.unosi:[];
     const original=entries.find(e=>e.id===entryId);
@@ -118,12 +134,13 @@ function saveControlEntry(org,equipId,form,entryId="",uid=""){
     const payload=controlEntry(form,data.clanovi,data.vozila,original);
     const entry={...payload,id:entryId||newId(org,"kontrolnaKnjiga")};
     const unosi=entryId?entries.map(e=>e.id===entryId?entry:e):[entry,...entries];
-    const plan={checks:[docCheck("kontrolnaKnjiga",row)],writes:[{name:"kontrolnaKnjiga",id:equipId,data:{unosi}}]};
+    const {id:rowId,...rowData}=row;
+    const plan={checks:[...(created?[]:[docCheck("kontrolnaKnjiga",row)]),...(equipmentTarget?sourceGroup.sources.map(s=>operationCheck(s.module,s.row)):[])],writes:[{name:"kontrolnaKnjiga",id:equipId,create:created,data:created?{...rowData,unosi}:{unosi}}]};
     if(form.prijaviKvar){
       if(entryId)throw Error("Kvar prijavi kroz novi zapis ili operativno stanje.");
       if(!uid)throw Error("Nema prijavljenog korisnika.");
       if(!["Neispravno","Za servis"].includes(payload.stanje))throw Error("Za prijavu kvara odaberi odgovarajuće stanje.");
-      const group=equipmentBySource(equipmentGroups(data.inventar,data.skladiste,data.kontrolnaKnjiga),"kontrolnaKnjiga",equipId);
+      const group=sourceGroup||equipmentBySource(equipmentGroups(data.inventar,data.skladiste,data.kontrolnaKnjiga),"kontrolnaKnjiga",equipId);
       if(!group||!group.number)throw Error("Prvo upiši inventarni broj.");
       if(group.open.length)throw Error("Oprema već ima otvoren kvar. Isključi novu prijavu i spremi samo zapis rada.");
       const target=group.primary;

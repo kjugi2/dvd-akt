@@ -1,5 +1,5 @@
 import {mayDelete} from "./permissionsUtils";
-import {useState,useMemo,useRef} from "react";
+import {useState,useMemo,useRef,useEffect} from "react";
 import {Link,useSearchParams} from "react-router-dom";
 import useActiveOrg from "../hooks/useActiveOrg";
 import useBookData from "../hooks/useBookData";
@@ -52,8 +52,8 @@ function EquipmentEditor({record,initialAsset,initialManual,assets,vehicles,cont
     </Section>
   </BookModal>;
 }
-function EntryEditor({equip,entry,members,vehicles,close,save,busy,error}){
-  const [form,setForm]=useState(()=>defaultEntry(entry,equip));
+function EntryEditor({equip,entry,initialType,initialMember,members,vehicles,close,save,busy,error}){
+  const [form,setForm]=useState(()=>({...defaultEntry(entry,equip),...(!entry&&initialType?{naziv:initialType}:{}),...(!entry&&initialMember?{clanId:initialMember}:{})}));
   const [activeClock,setActiveClock]=useState("");
   const change=(key,value)=>setForm(prev=>({...prev,[key]:value,...(key==="stanje"?{prijaviKvar:!entry&&["Neispravno","Za servis"].includes(value)}:{})}));
   return <BookModal title={entry?"Uredi zapis rada":"Novi zapis rada"} description={equip.inv+" · "+equip.naziv} close={close} busy={busy} error={error} submit={e=>{e.preventDefault();if(!activeClock)save(form);}} disableSave={!!activeClock} saveLabel="Spremi zapis">
@@ -74,7 +74,7 @@ function EntryEditor({equip,entry,members,vehicles,close,save,busy,error}){
   </BookModal>;
 }
 function Workspace({orgId,uid}){
-  const canDelete=mayDelete(useActiveOrg(),"kontrolnaKnjiga");
+  const session=useActiveOrg(),canDelete=mayDelete(session,"kontrolnaKnjiga");
   const {data,ready,error:loadError}=useBookData(orgId,NAMES);
   const {kontrolnaKnjiga:controls,inventar:assets,clanovi:members,vozila:vehicles}=data;
   const stock=useMemo(()=>stockRows(data.skladiste),[data.skladiste]);
@@ -101,6 +101,18 @@ function Workspace({orgId,uid}){
   const csv=()=>csvDownload("kontrolna-knjiga.csv",filtered.flatMap(r=>(r.unosi||[]).filter(e=>!linkedMember||e.clanId===linkedMember).map(e=>({"Inventarni broj":r.inv,Oprema:r.naziv,Kategorija:r.kategorija,Vrsta:e.naziv,Datum:e.datumYMD,Od:e.vrijemeOd,Do:e.vrijemeDo,Trajanje:e.trajanje,Gorivo:e.dodanoGorivo,Član:e.korisnik,Vozilo:e.voziloNaziv,Opis:e.opis,Stanje:e.stanje}))));
   const initialAsset=linkedId?assets.find(a=>a.id===linkedId||normalizeInv(a.inv)===normalizeInv(linkedId)):null;
   const initialManual=linkedId?stock.find(a=>a.id===linkedId||normalizeInv(inventoryNumber(a))===normalizeInv(linkedId)):null;
+  useEffect(()=>{
+    const type=params.get("rad");
+    if(!ready||!type||busyRef.current)return;
+    const existing=rows.find(r=>r.id===linkedId||r.inventarId===linkedId||r.skladisteId===linkedId||normalizeInv(r.inv)===normalizeInv(linkedId));
+    if(!WORK_TYPES.includes(type)||!linkedId||(!existing&&!initialAsset&&!initialManual))setError("Odabrana oprema ili vrsta rada nije dostupna.");
+    else if(existing?.inv)open({type:"entry",equip:existing,initialType:type});
+    else if(initialAsset||initialManual){
+      const source=initialAsset||initialManual;
+      open({type:"entry",equip:{inv:inventoryNumber(source),naziv:source.naziv,voziloId:source.voziloId||""},initialType:type,equipmentTarget:{module:initialAsset?"inventar":"skladiste",id:source.id}});
+    }else setError("Oprema nema inventarni broj.");
+    const next=new URLSearchParams(params);next.delete("rad");setParams(next,{replace:true});
+  },[params,ready]);
   return <div className="ft-books">
     <header className="bk-header"><div><h2>Kontrolna knjiga opreme</h2><p>Evidencija rada, pregleda, održavanja i korištenja opreme.</p></div><button className="bk-primary" disabled={!ready||busy} onClick={()=>open({type:"equipment",initialAsset,initialManual})}>+ Dodaj opremu</button></header>
     <OperationalSection orgId={orgId} scope="equipment" linkedId={linkedId}/>
@@ -134,7 +146,7 @@ function Workspace({orgId,uid}){
       </div>}
     </section>
     {modal?.type==="equipment"&&<EquipmentEditor record={modal.record} initialAsset={modal.initialAsset} initialManual={modal.initialManual} controls={controls} stock={stock} assets={assets} vehicles={vehicles} close={close} busy={busy} error={error} save={form=>perform(()=>saveControlEquipment(orgId,form,modal.record?.id))}/>}
-    {modal?.type==="entry"&&<EntryEditor equip={modal.equip} entry={modal.entry} members={members} vehicles={vehicles} close={close} busy={busy} error={error} save={form=>perform(()=>saveControlEntry(orgId,modal.equip.id,form,modal.entry?.id,uid))}/>}
+    {modal?.type==="entry"&&<EntryEditor equip={modal.equip} entry={modal.entry} initialType={modal.initialType} initialMember={session.clanId} members={members} vehicles={vehicles} close={close} busy={busy} error={error} save={form=>perform(()=>saveControlEntry(orgId,modal.equip.id,form,modal.entry?.id,uid,modal.equipmentTarget))}/>}
   </div>;
 }
 export default function KontrolnaKnjiga(){

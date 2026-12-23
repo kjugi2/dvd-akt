@@ -25,7 +25,7 @@ export default function AuthGate({ children }) {
   }
 
   if (!user) {
-    return <Navigate to="/prijava" replace state={{ from: loc.pathname }} />;
+    return <Navigate to="/prijava" replace state={{ from: loc.pathname + loc.search }} />;
   }
 
   if (user.uid !== import.meta.env.VITE_SUPERADMIN_UID && !user.emailVerified) {

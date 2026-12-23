@@ -95,7 +95,7 @@ service cloud.firestore {
       return p is map && p.keys().hasOnly([
         'dogadaji','oprema','aktivnosti','statistika','clanovi','lijecnicki','vozila',
         'zaduzenja','posudbe','kontrolnaKnjiga','inventar','atesti','izvjestajiSjednica',
-        'kilometraza','odrzavanjeVozila','podmladak','kalendar','najamDoma','preglediVozila','qrOprema','gorivo','osobnaOprema','hidranti'
+        'kilometraza','odrzavanjeVozila','podmladak','kalendar','najamDoma','preglediVozila','qrOprema','popisOpreme','gorivo','osobnaOprema','hidranti','prijedlozi','zadaci'
       ]) && p.values().hasOnly([0,1,2,3]);
     }
 
@@ -284,6 +284,114 @@ service cloud.firestore {
         allow update: if extraModule(extraCol) != '' && permitted(orgId,extraModule(extraCol),2) &&
           extraAudit(request.resource.data,false) && extraValid(extraCol,extraId,request.resource.data);
         allow delete: if extraModule(extraCol) != '' && permitted(orgId,extraModule(extraCol),3);
+      }
+
+      // Planning is scoped to the DVD. Submitting ideas is not authority to
+      // decide on another member's proposal or manage the task list.
+      function planBase(d) {
+        return d.title is string && d.title.size() > 0 && d.title.size() <= 160 &&
+          d.description is string && d.description.size() <= 3000 &&
+          d.category in ['Nabava opreme','Radovi i održavanje','Organizacija i aktivnosti','Ostalo'] &&
+          d.priority in ['Nizak','Normalan','Visok','Hitno'] &&
+          d.quantity is string && d.quantity.size() <= 80 &&
+          (d.costCents == null || (d.costCents is int && d.costCents >= 0 && d.costCents <= 10000000000)) &&
+          d.authorName is string && d.authorName.size() > 0 && d.authorName.size() <= 240;
+      }
+      function planAuthor(d) {
+        return d.authorName == (isSuperAdmin() ? 'SuperAdmin' : memberData(orgId).get('fullName',indexData().get('fullName','Član')));
+      }
+      function proposalValid(d) {
+        return extraKeys(d,['title','description','category','priority','quantity','costCents','authorName','status','taskId','decisionNote']) &&
+          planBase(d) && d.status in ['Novi','Prihvaćen','Odbijen','Povučen','U zadacima'] &&
+          d.taskId is string && d.taskId.size() <= 300 &&
+          ((d.status == 'U zadacima') == (d.taskId != '')) &&
+          d.decisionNote is string && d.decisionNote.size() <= 1000;
+      }
+      function taskValid(d) {
+        return extraKeys(d,['title','description','category','priority','quantity','costCents','authorName','status','due','assigneeId','assigneeName','completion','proposalId']) &&
+          planBase(d) && d.status in ['Za napraviti','U tijeku','Dovršeno','Otkazano'] &&
+          (d.due == '' || extraDate(d.due)) &&
+          d.assigneeId is string && d.assigneeId.size() <= 240 &&
+          d.assigneeName is string && d.assigneeName.size() <= 240 &&
+          ((d.assigneeId == '') == (d.assigneeName == '')) &&
+          d.completion is string && d.completion.size() <= 2000 &&
+          d.proposalId is string && d.proposalId.size() <= 240;
+      }
+      function taskPersonName(id) {
+        let p = get(extraPath('clanovi',id)).data;
+        let first = p.get('ime','');
+        let last = p.get('prezime','');
+        return first == '' ? (last == '' ? 'Član' : last) : (last == '' ? first : first + ' ' + last);
+      }
+      function taskAssignee(d) {
+        return d.assigneeId == '' || d.assigneeName == taskPersonName(d.assigneeId);
+      }
+      function mayPlan(p,t,c) {
+        let index = indexData();
+        let member = memberData(orgId);
+        return index.active == true && index.orgId == orgId &&
+          index.role in ['admin','member'] && member.active == true &&
+          member.role == index.role && activeOrg(orgId) &&
+          (index.role == 'admin' ||
+            ((p == 0 || hasModulePermission(member,'prijedlozi',p)) &&
+             (t == 0 || hasModulePermission(member,'zadaci',t)) &&
+             (c == 0 || hasModulePermission(member,'clanovi',c))));
+      }
+      function planPermission(p,t,c) {
+        return superWorkspaceOpen(orgId) || (verifiedEmail() && mayPlan(p,t,c));
+      }
+      function proposalPaired(id,d) {
+        let path = extraPath('zadaci',d.taskId);
+        let task = getAfter(path).data;
+        return d.taskId == 'prijedlog-' + id && !exists(path) &&
+          task.proposalId == id && task.createdAt == request.time && task.createdBy == request.auth.uid;
+      }
+      function taskPaired(id,d) {
+        let path = extraPath('prijedlozi',d.proposalId);
+        let previous = get(path).data;
+        let next = getAfter(path).data;
+        return id == 'prijedlog-' + d.proposalId &&
+          previous.status in ['Novi','Prihvaćen'] && previous.taskId == '' &&
+          next.status == 'U zadacima' && next.taskId == id && next.updatedAt == request.time &&
+          next.updatedBy == request.auth.uid;
+      }
+      match /prijedlozi/{id} {
+        allow read: if permitted(orgId,'prijedlozi',1);
+        allow create: if permitted(orgId,'prijedlozi',2) && proposalValid(request.resource.data) &&
+          extraAudit(request.resource.data,true) && planAuthor(request.resource.data) &&
+          request.resource.data.status == 'Novi' && request.resource.data.taskId == '' && request.resource.data.decisionNote == '';
+        allow update: if resource.data.taskId == '' &&
+          proposalValid(request.resource.data) && extraAudit(request.resource.data,false) &&
+          (request.resource.data.status == 'U zadacima' ?
+            (planPermission(3,2,0) && resource.data.status in ['Novi','Prihvaćen'] &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','taskId','updatedAt','updatedBy']) &&
+              proposalPaired(id,request.resource.data)) :
+            ((resource.data.createdBy == request.auth.uid &&
+              resource.data.status == 'Novi' &&
+              ((request.resource.data.status == 'Novi' &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','description','category','priority','quantity','costCents','updatedAt','updatedBy'])) ||
+               (request.resource.data.status == 'Povučen' &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','updatedBy']))) &&
+              planPermission(2,0,0)) ||
+             (resource.data.status != 'Povučen' &&
+              request.resource.data.status in ['Novi','Prihvaćen','Odbijen'] &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','decisionNote','updatedAt','updatedBy']) &&
+              planPermission(3,0,0))));
+        allow delete: if permitted(orgId,'prijedlozi',3) && resource.data.taskId == '';
+      }
+      match /zadaci/{id} {
+        allow read: if permitted(orgId,'zadaci',1);
+        allow create: if planPermission(request.resource.data.proposalId == '' ? 0 : 3,2,request.resource.data.assigneeId == '' ? 0 : 1) &&
+          taskValid(request.resource.data) && extraAudit(request.resource.data,true) &&
+          planAuthor(request.resource.data) && taskAssignee(request.resource.data) &&
+          (request.resource.data.proposalId == '' ? !id.matches('^prijedlog-.*') : taskPaired(id,request.resource.data));
+        allow update: if planPermission(0,2,
+          request.resource.data.assigneeId != '' && request.resource.data.diff(resource.data).affectedKeys().hasAny(['assigneeId','assigneeName']) ? 1 : 0) &&
+          taskValid(request.resource.data) && extraAudit(request.resource.data,false) &&
+          request.resource.data.authorName == resource.data.authorName &&
+          request.resource.data.proposalId == resource.data.proposalId &&
+          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['assigneeId','assigneeName']) || taskAssignee(request.resource.data));
+        allow delete: if permitted(orgId,'zadaci',3) && resource.data.proposalId == '';
       }
 
       function calendarWriter(kind) {

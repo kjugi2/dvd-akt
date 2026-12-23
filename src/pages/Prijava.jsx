@@ -52,7 +52,8 @@ export default function Prijava() {
       const uid = cred?.user?.uid;
 
       if (SUPERADMIN_UID && uid === SUPERADMIN_UID) {
-        nav("/superadmin", { replace: true });
+        const from=loc.state?.from;
+        nav(typeof from==="string"&&/^\/app\/[a-zA-Z0-9_-]+\/(popis-opreme|qr-oprema)\?/.test(from)?from:"/superadmin", { replace: true });
         return;
       }
 
@@ -82,7 +83,10 @@ export default function Prijava() {
         setGreska("Račun nije povezan s DVD-om. Javi se administratoru.");
         return;
       }
-      nav(`/app/${orgId}`, { replace: true });
+      const from=loc.state?.from;
+      const base=`/app/${orgId}`;
+      const equipmentRoute=typeof from==="string"&&[base+"/popis-opreme?",base+"/qr-oprema?"].some(prefix=>from.startsWith(prefix));
+      nav(equipmentRoute?from:base, { replace: true });
     } catch (err) {
       console.error("[Auth] signIn error:", err);
       if (auth.currentUser) await signOut(auth).catch(() => {});
