@@ -1,3 +1,4 @@
+import { SITE_ORIGIN } from "../constants/site.js";
 // Local QR encoding: ISO/IEC 18004 byte mode, version 6-L, mask 0.
 // No QR API, image upload or external service. UTF-8 bytes (labels use ASCII URLs).
 const SIZE=41,DATA=136,PER_BLOCK=68,ECC=18;
@@ -9,7 +10,7 @@ function ecc(data){
  for(const d of data){const factor=d^rem[0];rem.shift();rem.push(0);for(let i=0;i<ECC;i++)rem[i]^=mul(generator[i+1],factor);}
  return rem;
 }
-export function equipmentQRLink(orgId,assetId,unit=null,origin="https://firetrack-d9b65.web.app"){
+export function equipmentQRLink(orgId,assetId,unit=null,origin=SITE_ORIGIN){
  if(!orgId||!assetId||String(orgId).includes("/")||String(assetId).includes("/"))throw Error("Neispravan identifikator opreme.");
  const url=origin.replace(/\/$/,"")+"/#/app/"+encodeURIComponent(orgId)+"/qr-oprema?"+new URLSearchParams({oprema:assetId,...(unit?{komad:String(unit)}:{})});
  return url;

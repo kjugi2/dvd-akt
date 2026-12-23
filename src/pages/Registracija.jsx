@@ -1,8 +1,10 @@
 // src/pages/Registracija.jsx
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { createUserWithEmailAndPassword, sendEmailVerification, signOut } from "firebase/auth";
-import { auth } from "../lib/firebase";
+import { createUserWithEmailAndPassword, sendEmailVerification, signOut, setPersistence, browserSessionPersistence } from "firebase/auth";
+import { AUTH_ACTION_SETTINGS } from "../constants/site";
+import { LoginBrand } from "./Prijava";
+import { auth, authReady } from "../lib/firebase";
 import "./prijava.css";
 
 function emailKey(email) {
@@ -25,10 +27,12 @@ export default function Registracija() {
     try {
       const em = emailKey(email);
 
+      await authReady;
+      await setPersistence(auth, browserSessionPersistence);
       const cred = await createUserWithEmailAndPassword(auth, em, lozinka);
       let message;
       try {
-        await sendEmailVerification(cred.user);
+        await sendEmailVerification(cred.user, AUTH_ACTION_SETTINGS);
         message = "Račun je kreiran. Potvrdi e-mail preko primljene poveznice pa se prijavi. Pristup DVD-u mora odobriti administrator društva ili SuperAdmin.";
       } catch (verificationError) {
         console.error("[Auth] verification failed:", verificationError?.code);
@@ -49,44 +53,10 @@ export default function Registracija() {
     }
   }
 
-  // ✅ Soft link stil (nije <button>)
-  const softLinkStyle = {
-    display: "inline-block",
-    background: "transparent",
-    border: "none",
-    padding: "6px 10px",
-    borderRadius: 8,
-    color: "#4b5563",
-    fontWeight: 600,
-    fontSize: 14,
-    cursor: "pointer",
-    transition: "all 0.2s ease",
-    userSelect: "none",
-  };
-
-  const hoverIn = (e) => {
-    e.currentTarget.style.background = "#f3f4f6";
-    e.currentTarget.style.color = "#111827";
-  };
-
-  const hoverOut = (e) => {
-    e.currentTarget.style.background = "transparent";
-    e.currentTarget.style.color = "#4b5563";
-  };
-
-  const onKeyActivate = (fn) => (e) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      fn();
-    }
-  };
-
   return (
     <div className="login-screen">
       <div className="login-card">
-        <div className="login-logoWrap">
-          <img className="login-logo" src="/logo.png" alt="FireTrack" />
-        </div>
+        <LoginBrand />
 
         <h1 className="login-title">Registracija</h1>
         <p className="login-info">Registriraj se adresom e-maila kojoj je administrator dodijelio pristup. Nakon potvrde e-maila prijavi se u FireTrack.</p>
@@ -97,7 +67,7 @@ export default function Registracija() {
             <input
               className="login-input"
               type="email"
-              placeholder="Email"
+              placeholder="E-mail adresa" aria-label="E-mail adresa"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               autoComplete="email"
@@ -110,7 +80,7 @@ export default function Registracija() {
             <input
               className="login-input"
               type="password"
-              placeholder="Lozinka"
+              placeholder="Lozinka" aria-label="Lozinka"
               value={lozinka}
               onChange={(e) => setLozinka(e.target.value)}
               autoComplete="new-password"
@@ -124,26 +94,10 @@ export default function Registracija() {
             {loading ? "Kreiram..." : "Kreiraj račun"}
           </button>
 
-          {/* ✅ Link (nije button) */}
-          <div
-            className="login-foot"
-            style={{ marginTop: 18, textAlign: "center" }}
-          >
-            <span
-              role="button"
-              tabIndex={0}
-              onClick={() => nav("/prijava")}
-              onKeyDown={onKeyActivate(() => nav("/prijava"))}
-              style={softLinkStyle}
-              onMouseEnter={hoverIn}
-              onMouseLeave={hoverOut}
-            >
-              Imam račun → prijava
-            </span>
-          </div>
+          <div className="login-foot"><button type="button" className="login-link" onClick={()=>nav("/prijava")}>Imam račun → prijava</button></div>
         </form>
 
-        <div className="login-sub">FireTrack • interna aplikacija</div>
+        <div className="login-sub">© 2026 FireTrack</div>
       </div>
     </div>
   );

@@ -24,6 +24,7 @@ import { useActiveOrg, ActiveOrgProvider } from "./hooks/useActiveOrg";
 /* Pages */
 import Prijava from "./pages/Prijava";
 import Registracija from "./pages/Registracija";
+import MojProfil from "./pages/MojProfil";
 
 /* Firestore API */
 import { collection, onSnapshot } from "firebase/firestore";
@@ -88,6 +89,7 @@ function AppLayout({
           }
         />
 
+        <Route path="/moj-profil" element={<MojProfil />} />
         {/* Legacy rute (Sidebar linkovi) */}
         <Route path="/" element={<OrgRedirect to="/" />} />
         <Route path="/dogadaji" element={<OrgRedirect to="/dogadaji" />} />

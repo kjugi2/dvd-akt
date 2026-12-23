@@ -738,7 +738,22 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // A member's own information is separate from rights to the membership directory.
+      function ownLinkedClan(clanId) {
+        return verifiedEmail() && clanId is string && clanId.size() > 0 &&
+          matchingOrgRole(orgId, ['admin','member']) &&
+          memberData(orgId).get('clanId','') == clanId;
+      }
+      match /zaduzenja/{assignmentId} {
+        allow get, list: if ownLinkedClan(resource.data.clanId);
+      }
       match /clanovi/{clanId} {
+        allow get: if ownLinkedClan(clanId);
+        allow update: if ownLinkedClan(clanId) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['telefon','updatedAt']) &&
+          request.resource.data.telefon is string && request.resource.data.telefon.size() <= 40 &&
+          request.resource.data.telefon.matches('^[+0-9 .()/-]*$') &&
+          request.resource.data.updatedAt == request.time;
         allow read: if permitted(orgId,'clanovi',1);
         // Običan unos/izmjena člana ne traži dodatnu ovlast za liječnički.
         // Podaci liječničkog ostaju zaštićeni i kod dodavanja i kod izmjene.

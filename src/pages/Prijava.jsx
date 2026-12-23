@@ -1,265 +1,91 @@
-// src/pages/Prijava.jsx
 import { useState } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
-import {
-  signInWithEmailAndPassword,
-  sendPasswordResetEmail,
-  sendEmailVerification,
-  signOut,
-} from "firebase/auth";
-import { doc, getDoc } from "firebase/firestore";
-import { auth, db } from "../lib/firebase";
+import { Link, useNavigate, useLocation } from "react-router-dom";
+import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, setPersistence, browserLocalPersistence, browserSessionPersistence, sendPasswordResetEmail, sendEmailVerification, signOut } from "firebase/auth";
+import { doc, getDocFromServer } from "firebase/firestore";
+import { auth, db, authReady } from "../lib/firebase";
+import { AUTH_ACTION_SETTINGS } from "../constants/site";
+import { isMobileDevice, rememberAllowed, REMEMBER_KEY, loginDestination, authError } from "./loginUtils";
 import "./prijava.css";
 
 const SUPERADMIN_UID = import.meta.env.VITE_SUPERADMIN_UID;
+export function LoginBrand(){return <div className="login-logoWrap"><span className="login-wordmark" aria-label="FireTrack"><span>Fire</span>Track</span></div>;}
+export function GoogleMark(){return <svg viewBox="0 0 48 48" width="21" height="21" aria-hidden="true"><path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11c-.5 2.5-1.9 4.7-4.1 6.1v5.1h6.6c3.9-3.6 6.1-8.8 6.1-14.9Z"/><path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.6-5.1c-1.8 1.2-4.1 1.9-6.9 1.9-5.3 0-9.8-3.6-11.4-8.4H5.8v5.3C9.2 39.5 16 44 24 44Z"/><path fill="#FBBC05" d="M12.6 27.5a12 12 0 0 1 0-7V15H5.8a20 20 0 0 0 0 18Z"/><path fill="#EA4335" d="M24 12c3 0 5.7 1 7.8 3.1l5.8-5.7A19.2 19.2 0 0 0 24 4C16 4 9.2 8.5 5.8 15.1l6.8 5.4C14.2 15.6 18.7 12 24 12Z"/></svg>;}
 
-export default function Prijava() {
-  const nav = useNavigate();
-  const loc = useLocation();
-
-  const [email, setEmail] = useState("");
-  const [lozinka, setLozinka] = useState("");
-  const [showPass, setShowPass] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [greska, setGreska] = useState("");
-  const [info, setInfo] = useState(loc.state?.message || "");
-
-  function humanizeAuthError(code) {
-    switch (code) {
-      case "auth/invalid-email":
-        return "Email nije ispravan.";
-      case "auth/user-not-found":
-      case "auth/invalid-credential":
-      case "auth/wrong-password":
-        return "Pogrešan email ili lozinka.";
-      case "auth/too-many-requests":
-        return "Previše pokušaja. Probaj kasnije.";
-      default:
-        return "Prijava nije uspjela. Pokušaj ponovno.";
+export default function Prijava(){
+  const nav=useNavigate(),loc=useLocation();
+  const [email,setEmail]=useState(""),[lozinka,setLozinka]=useState(""),[showPass,setShowPass]=useState(false),[remember,setRemember]=useState(false);
+  const [loading,setLoading]=useState(""),[greska,setGreska]=useState(""),[info,setInfo]=useState(loc.state?.message||"");
+  const mobile=isMobileDevice();
+  async function complete(user){
+    const superAdmin=!!SUPERADMIN_UID&&user.uid===SUPERADMIN_UID;
+    if(superAdmin){
+      await setPersistence(auth,browserSessionPersistence);
+      try{localStorage.removeItem(REMEMBER_KEY);}catch{}
+      nav(loginDestination(null,true,loc.state?.from),{replace:true});return;
     }
+    if(!user.emailVerified){
+      try{await sendEmailVerification(user,AUTH_ACTION_SETTINGS);setInfo("Poslana je poveznica za potvrdu e-maila. Otvori je pa se ponovno prijavi.");}
+      catch{setInfo("E-mail još nije potvrđen. Provjeri primljenu poruku ili pokušaj ponovno kasnije.");}
+      await signOut(auth);return;
+    }
+    const em=user.email?.trim().toLowerCase();
+    if(!em)throw Error("Nedostaje e-mail.");
+    await user.getIdToken(true);
+    const index=await getDocFromServer(doc(db,"userIndex",em));
+    const data=index.data();
+    if(!data?.active||!data.orgId||!["admin","member"].includes(data.role)){
+      await signOut(auth);setGreska("Nemaš pristup DVD-u. Javi se administratoru.");return;
+    }
+    const [member,org]=await Promise.all([getDocFromServer(doc(db,"orgs",data.orgId,"members",em)),getDocFromServer(doc(db,"orgs",data.orgId))]);
+    if(member.data()?.active!==true||member.data()?.role!==data.role||!org.exists()||(org.data().status??"active")!=="active"){
+      await signOut(auth);setGreska("Nemaš aktivan pristup DVD-u. Javi se administratoru.");return;
+    }
+    try{if(rememberAllowed(mobile,remember))localStorage.setItem(REMEMBER_KEY,user.uid);else localStorage.removeItem(REMEMBER_KEY);}catch{}
+    nav(loginDestination(data.orgId,false,loc.state?.from),{replace:true});
   }
-
-  async function onSubmit(e) {
-    e.preventDefault();
-    setGreska("");
-    setInfo("");
-    setLoading(true);
-
-    try {
-      const em = email.trim().toLowerCase();
-
-      const cred = await signInWithEmailAndPassword(auth, em, lozinka);
-      const uid = cred?.user?.uid;
-
-      if (SUPERADMIN_UID && uid === SUPERADMIN_UID) {
-        const from=loc.state?.from;
-        nav(typeof from==="string"&&/^\/app\/[a-zA-Z0-9_-]+\/(popis-opreme|qr-oprema)\?/.test(from)?from:"/superadmin", { replace: true });
-        return;
-      }
-
-      // Ulogirani račun nije dovoljan: vlasništvo e-maila mora biti potvrđeno.
-      if (!cred.user.emailVerified) {
-        try {
-          await sendEmailVerification(cred.user);
-          setInfo("Poslana je poveznica za potvrdu e-maila. Otvori je pa se ponovno prijavi.");
-        } catch (verificationError) {
-          console.error("[Auth] verification failed:", verificationError?.code);
-          setInfo("E-mail još nije potvrđen. Provjeri ranije primljenu poruku ili pokušaj ponovno kasnije.");
-        }
-        await signOut(auth);
-        return;
-      }
-      await cred.user.getIdToken(true);
-      const snap = await getDoc(doc(db, "userIndex", em));
-      if (!snap.exists() || snap.data()?.active !== true) {
-        await signOut(auth);
-        setGreska("Nemaš pristup (nisi dodan u sustav). Javi se adminu.");
-        return;
-      }
-
-      const { orgId } = snap.data();
-      if (!orgId) {
-        await signOut(auth);
-        setGreska("Račun nije povezan s DVD-om. Javi se administratoru.");
-        return;
-      }
-      const from=loc.state?.from;
-      const base=`/app/${orgId}`;
-      const equipmentRoute=typeof from==="string"&&[base+"/popis-opreme?",base+"/qr-oprema?"].some(prefix=>from.startsWith(prefix));
-      nav(equipmentRoute?from:base, { replace: true });
-    } catch (err) {
-      console.error("[Auth] signIn error:", err);
-      if (auth.currentUser) await signOut(auth).catch(() => {});
-      setGreska(err?.code === "permission-denied" ? "Nemaš aktivan pristup DVD-u. Javi se administratoru." : humanizeAuthError(err?.code));
-    } finally {
-      setLoading(false);
-    }
+  async function login(kind){
+    if(loading)return;
+    setLoading(kind);setGreska("");setInfo("");
+    try{
+      await authReady;
+      // Default to the current tab. The mobile choice is opt-in; no password is stored by FireTrack.
+      await setPersistence(auth,rememberAllowed(mobile,remember)?browserLocalPersistence:browserSessionPersistence);
+      let cred;
+      if(kind==="google"){
+        const provider=new GoogleAuthProvider();provider.setCustomParameters({prompt:"select_account"});
+        cred=await signInWithPopup(auth,provider);
+      }else cred=await signInWithEmailAndPassword(auth,email.trim().toLowerCase(),lozinka);
+      await complete(cred.user);
+    }catch(error){
+      if(auth.currentUser)await signOut(auth).catch(()=>{});
+      setGreska(authError(error?.code));
+    }finally{setLoading("");}
   }
-
-  async function onResetPassword() {
-    setGreska("");
-    setInfo("");
-
-    const em = email.trim().toLowerCase();
-    if (!em) {
-      setGreska("Upiši email pa klikni 'Zaboravljena lozinka'.");
-      return;
-    }
-
-    try {
-      await sendPasswordResetEmail(auth, em);
-      setInfo("📧 Poslan je email za reset lozinke. Provjeri inbox ili spam.");
-    } catch (err) {
-      console.error("[Auth] reset failed:", err);
-      setGreska("Ne mogu poslati reset. Provjeri email ili pokušaj kasnije.");
-    }
+  async function reset(){
+    if(loading)return;
+    setGreska("");setInfo("");
+    if(!email.trim()){setGreska("Upiši e-mail adresu za promjenu lozinke.");return;}
+    setLoading("reset");
+    try{await sendPasswordResetEmail(auth,email.trim().toLowerCase(),AUTH_ACTION_SETTINGS);setInfo("Ako račun postoji, primit ćeš poveznicu za promjenu lozinke. Provjeri i neželjenu poštu.");}
+    catch(error){setGreska(authError(error?.code));}finally{setLoading("");}
   }
-
-  // ✅ Soft modern "link" stil (nije <button> => ne dira ga globalni button CSS)
-  const softLinkStyle = {
-    display: "inline-block",
-    background: "transparent",
-    border: "none",
-    padding: "6px 10px",
-    borderRadius: 8,
-    color: "#4b5563",
-    fontWeight: 600,
-    fontSize: 14,
-    cursor: "pointer",
-    transition: "all 0.2s ease",
-    textAlign: "left",
-    userSelect: "none",
-  };
-
-  const linkHoverIn = (e) => {
-    e.currentTarget.style.background = "#f3f4f6";
-    e.currentTarget.style.color = "#111827";
-  };
-
-  const linkHoverOut = (e) => {
-    e.currentTarget.style.background = "transparent";
-    e.currentTarget.style.color = "#4b5563";
-  };
-
-  const onKeyActivate = (fn) => (e) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      fn();
-    }
-  };
-
-  // ✅ Eye toggle kao <span> (ne može ga obojati globalni button stil)
-  const eyeStyle = {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    background: "transparent",
-    border: "none",
-    marginLeft: 8,
-    cursor: "pointer",
-    fontSize: 18,
-    lineHeight: 1,
-    userSelect: "none",
-    padding: 2,
-    borderRadius: 6,
-  };
-
-  const eyeHoverIn = (e) => {
-    e.currentTarget.style.background = "rgba(0,0,0,0.06)";
-  };
-
-  const eyeHoverOut = (e) => {
-    e.currentTarget.style.background = "transparent";
-  };
-
-  return (
-    <div className="login-screen">
-      <div className="login-card">
-        <div className="login-logoWrap">
-          <img className="login-logo" src="/logo.png" alt="FireTrack" />
-        </div>
-
-        <h1 className="login-title">Prijava korisnika</h1>
-
-        <form onSubmit={onSubmit} className="login-form">
-          <div className="login-field">
-            <span className="login-icon" aria-hidden="true">✉️</span>
-            <input
-              className="login-input"
-              type="email"
-              placeholder="Email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
-              required
-            />
-          </div>
-
-          <div className="login-field">
-            <span className="login-icon" aria-hidden="true">🔒</span>
-            <input
-              className="login-input"
-              type={showPass ? "text" : "password"}
-              placeholder="Lozinka"
-              value={lozinka}
-              onChange={(e) => setLozinka(e.target.value)}
-              autoComplete="current-password"
-              required
-            />
-
-            {/* ✅ Toggle nije button */}
-            <span
-              role="button"
-              tabIndex={0}
-              onClick={() => setShowPass((s) => !s)}
-              onKeyDown={onKeyActivate(() => setShowPass((s) => !s))}
-              aria-label={showPass ? "Sakrij lozinku" : "Prikaži lozinku"}
-              title={showPass ? "Sakrij" : "Prikaži"}
-              style={eyeStyle}
-              onMouseEnter={eyeHoverIn}
-              onMouseLeave={eyeHoverOut}
-            >
-              {showPass ? "🙈" : "👁️"}
-            </span>
-          </div>
-
-          {greska ? <div className="login-error">{greska}</div> : null}
-          {info ? <div className="login-info">{info}</div> : null}
-
-          <button className="login-btn" type="submit" disabled={loading}>
-            {loading ? "Prijava..." : "Prijava"}
-          </button>
-
-          {/* ✅ Linkovi nisu <button> */}
-          <div style={{ marginTop: 14, display: "grid", gap: 8 }}>
-            <span
-              role="button"
-              tabIndex={0}
-              onClick={onResetPassword}
-              onKeyDown={onKeyActivate(onResetPassword)}
-              style={softLinkStyle}
-              onMouseEnter={linkHoverIn}
-              onMouseLeave={linkHoverOut}
-            >
-              Zaboravljena lozinka?
-            </span>
-
-            <span
-              role="button"
-              tabIndex={0}
-              onClick={() => nav("/registracija")}
-              onKeyDown={onKeyActivate(() => nav("/registracija"))}
-              style={softLinkStyle}
-              onMouseEnter={linkHoverIn}
-              onMouseLeave={linkHoverOut}
-            >
-              Kreiraj račun (prvi put)
-            </span>
-          </div>
-        </form>
-
-        <div className="login-sub">FireTrack • interna aplikacija</div>
-      </div>
-    </div>
-  );
+  return <div className="login-screen"><main className="login-card">
+    <LoginBrand/><h1 className="login-title">Prijava korisnika</h1>
+    <p className="login-intro">Pristupi svojem vatrogasnom društvu.</p>
+    <form className="login-form" onSubmit={e=>{e.preventDefault();void login("password");}}>
+      <label className="login-label" htmlFor="login-email">E-mail adresa</label>
+      <div className="login-field"><input id="login-email" className="login-input" type="email" placeholder="ime@primjer.hr" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="username" required disabled={!!loading}/></div>
+      <label className="login-label" htmlFor="login-password">Lozinka</label>
+      <div className="login-field"><input id="login-password" className="login-input" type={showPass?"text":"password"} placeholder="Unesi lozinku" value={lozinka} onChange={e=>setLozinka(e.target.value)} autoComplete="current-password" required disabled={!!loading}/>
+      <button className="login-eye" type="button" onClick={()=>setShowPass(v=>!v)} aria-label={showPass?"Sakrij lozinku":"Prikaži lozinku"}><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>{showPass&&<path d="M3 3l18 18"/>}</svg></button></div>
+      {mobile&&<label className="login-remember"><input type="checkbox" checked={remember} disabled={!!loading} onChange={e=>setRemember(e.target.checked)}/><span>Zapamti me na ovom uređaju <small>Samo na osobnom telefonu. Automatska odjava i dalje vrijedi.</small></span></label>}
+      {greska&&<div className="login-error" role="alert">{greska}</div>}
+      {info&&<div className="login-info" role="status">{info}</div>}
+      <button className="login-btn" type="submit" disabled={!!loading}>{loading==="password"?"Prijava…":"Prijava"}</button>
+      <div className="login-divider"><span>ili</span></div>
+      <button className="login-google" type="button" disabled={!!loading} onClick={()=>void login("google")}><GoogleMark/>{loading==="google"?"Google prijava…":"Prijava putem Google računa"}</button>
+      <div className="login-actions"><button type="button" className="login-link" disabled={!!loading} onClick={reset}>Zaboravljena lozinka?</button><Link className="login-link" to="/registracija">Aktiviraj korisnički račun</Link></div>
+    </form>
+    <div className="login-sub">© 2026 FireTrack</div>
+  </main></div>;
 }

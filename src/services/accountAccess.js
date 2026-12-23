@@ -1,3 +1,4 @@
+import { SITE_ORIGIN, PROJECT_ID, LEGACY_ORIGIN } from "../constants/site.js";
 import {addDoc,collection,doc,runTransaction,serverTimestamp} from "firebase/firestore";
 import {withRequiredViews} from "../pages/permissionsUtils.js";
 export const normalizedEmail=value=>String(value??"").trim().toLowerCase();
@@ -12,6 +13,7 @@ export function accountForPerson(person,accounts){
 }
 export function inviteLink(origin,projectId){
   let url=new URL(origin);
+  if(projectId===PROJECT_ID||url.origin===LEGACY_ORIGIN)url=new URL(SITE_ORIGIN);
   if(projectId&&(["localhost","127.0.0.1","[::1]"].includes(url.hostname)||url.hostname.startsWith(projectId+"--")))url=new URL("https://"+projectId+".web.app/");
   url.search="";url.hash="/registracija";return url.toString();
 }

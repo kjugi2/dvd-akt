@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {isMobileDevice,rememberAllowed,loginDestination,authError} from "../src/pages/loginUtils.js";
+import {personalStatistics,ownAssignments,profilePhone} from "../src/pages/profileUtils.js";
+import {SITE_ORIGIN,LEGACY_ORIGIN,AUTH_ACTION_SETTINGS} from "../src/constants/site.js";
+import {directoryQRLink,parseEquipmentScan} from "../src/pages/equipmentDirectoryUtils.js";
+import {equipmentQRLink} from "../src/pages/qrUtils.js";
+import {inviteLink} from "../src/services/accountAccess.js";
+test("Pamćenje je dobrovoljno na mobitelu, nikada na računalu niti za SuperAdmin",()=>{
+  assert.equal(isMobileDevice({userAgent:"iPhone"}),true);
+  assert.equal(isMobileDevice({platform:"MacIntel",maxTouchPoints:5}),true);
+  assert.equal(isMobileDevice({userAgent:"Windows NT",maxTouchPoints:0}),false);
+  assert.equal(rememberAllowed(true,true),true);
+  assert.equal(rememberAllowed(true,false),false);
+  assert.equal(rememberAllowed(false,true),false);
+  assert.equal(rememberAllowed(true,true,true),false);
+  assert.equal(loginDestination("a",false,"/app/b/popis-opreme?broj=A1"),"/app/a");
+  assert.equal(loginDestination("a",false,"/app/a/popis-opreme?broj=A1"),"/app/a/popis-opreme?broj=A1");
+  assert.equal(loginDestination("a",false,"https://evil.example/"),"/app/a");
+  assert.match(authError("auth/account-exists-with-different-credential"),/postojećim/);
+});
+test("Osobno vrijeme iz evidencije, samo vlastita sudjelovanja i aktivna zaduženja",()=>{
+  const base={pocetak:"2026-03-01T10:00:00",kraj:"2026-03-01T12:00:00",vrstaDogadaja:"intervention"};
+  const events=[{...base,clanovi:["x","y"],clanSudjelovanje:[{id:"x",minutes:15},{id:"x",minutes:30},{id:"y",minutes:60}]},{...base,clanovi:["x"],vrstaDogadaja:"training"},{...base,clanovi:["y"]},{...base,pocetak:"2027-01-01T10:00:00",clanovi:["x"]}];
+  const s=personalStatistics(events,"x","2026",new Date("2026-12-23"));
+  assert.deepEqual([s.events,s.interventions,s.training,s.minutes,s.withoutTime],[2,1,1,30,1]);
+  assert.equal(ownAssignments([{clanId:"x",naziv:"Pila"},{clanId:"x",razduzenoDatum:"2026-01-01"},{clanId:"y"}],"x").length,1);
+  assert.equal(profilePhone(" +385 91 123 4567 "),"+385 91 123 4567");
+  assert.throws(()=>profilePhone("nema"));
+});
+test("Nova domena za pozivnice, povrat iz e-pošte i QR; stari QR demo i dalje se može čitati",()=>{
+  assert.equal(inviteLink("http://localhost:5173","firetrack-d9b65"),SITE_ORIGIN+"/#/registracija");
+  assert.equal(inviteLink(LEGACY_ORIGIN,"firetrack-d9b65"),SITE_ORIGIN+"/#/registracija");
+  assert.ok(AUTH_ACTION_SETTINGS.url.startsWith(SITE_ORIGIN));
+  assert.ok(directoryQRLink("a","A001").startsWith(SITE_ORIGIN));
+  assert.ok(equipmentQRLink("a","A001").startsWith(SITE_ORIGIN));
+  assert.deepEqual(parseEquipmentScan(equipmentQRLink("a","A001",null,LEGACY_ORIGIN),"a"),{oprema:"A001"});
+  const cfg=JSON.parse(readFileSync("firebase.json","utf8")),rc=JSON.parse(readFileSync(".firebaserc","utf8"));
+  assert.equal(cfg.hosting.target,"firetrack-hr");
+  assert.deepEqual(rc.targets["firetrack-d9b65"].hosting["firetrack-hr"],["firetrack-hr"]);
+  assert.match(readFileSync("index.html","utf8"),/<title>FireTrack<\/title>/);
+});

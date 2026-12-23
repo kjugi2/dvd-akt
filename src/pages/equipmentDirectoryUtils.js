@@ -1,8 +1,9 @@
+import { SITE_ORIGIN, LEGACY_ORIGIN } from "../constants/site.js";
 import {equipmentGroups} from "./operativaUtils.js";
 import {assetLocation,stockRows,normalizeInv,allReservations,equipmentCatalog,rowSearch,activeLoan,loanItemKey,inventoryNumber} from "./evidencijaUtils.js";
 export const DIRECTORY_SOURCES=["inventar","skladiste","kontrolnaKnjiga","posudbe","zaduzenja","vozila"];
 export const SOURCE_NAMES={inventar:"Inventura",skladiste:"Ručna zaliha",kontrolnaKnjiga:"Kontrolna knjiga"};
-export const FT_ORIGIN="https://firetrack-d9b65.web.app";
+export const FT_ORIGIN=SITE_ORIGIN;
 export function directoryRows(data,readyBy={}){
  const assets=data.inventar||[],stock=stockRows(data.skladiste),controls=data.kontrolnaKnjiga||[];
  const reservations=allReservations(data.zaduzenja||[],data.posudbe||[]);
@@ -39,7 +40,7 @@ export function parseEquipmentScan(input,orgId,origin=FT_ORIGIN){
    return {broj:normalizeInv(value)};
  }
  let url;try{url=new URL(value);}catch{throw Error("QR poveznica nije valjana.");}
- if(![FT_ORIGIN,origin].includes(url.origin)||url.username||url.password||url.pathname!=="/")throw Error("Ovo nije FireTrack QR kod opreme.");
+ if(![FT_ORIGIN,LEGACY_ORIGIN,origin].includes(url.origin)||url.username||url.password||url.pathname!=="/")throw Error("Ovo nije FireTrack QR kod opreme.");
  const match=/^#\/app\/([^/?]+)\/(popis-opreme|qr-oprema)\?(.+)$/.exec(url.hash);
  if(!match)throw Error("QR kod nije poveznica na opremu.");
  if(decodeURIComponent(match[1])!==orgId)throw Error("Oprema pripada drugom DVD-u.");

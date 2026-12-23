@@ -49,6 +49,7 @@ export default function Sidebar({onClose}){
           <div className="ft-nav-children" id="ft-nav-admin" hidden={!expanded.admin}>{adminItems.map(m=>link(base+m.path,m.label,null,m.key,true))}</div>
         </div>}
       </>}
+      {active&&link("/moj-profil","Moj profil","users")}
     </nav>
   </aside>;
 }
