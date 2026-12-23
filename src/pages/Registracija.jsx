@@ -4,7 +4,9 @@ import { useNavigate } from "react-router-dom";
 import { createUserWithEmailAndPassword, sendEmailVerification, signOut, setPersistence, browserSessionPersistence } from "firebase/auth";
 import { AUTH_ACTION_SETTINGS } from "../constants/site";
 import { LoginBrand } from "./Prijava";
-import { auth, authReady } from "../lib/firebase";
+import {recordAcceptance,canAccept} from "../legal/acceptance";
+import LegalChecks,{LegalLinks} from "../components/LegalChecks";
+import { auth, authReady, db } from "../lib/firebase";
 import "./prijava.css";
 
 function emailKey(email) {
@@ -16,12 +18,14 @@ export default function Registracija() {
 
   const [email, setEmail] = useState("");
   const [lozinka, setLozinka] = useState("");
+  const [terms,setTerms]=useState(false),[privacy,setPrivacy]=useState(false);
   const [loading, setLoading] = useState(false);
   const [greska, setGreska] = useState("");
 
   async function onSubmit(e) {
     e.preventDefault();
     setGreska("");
+    if(!canAccept(terms,privacy)){setGreska("Potvrdi uvjete i politiku privatnosti.");return;}
     setLoading(true);
 
     try {
@@ -30,6 +34,8 @@ export default function Registracija() {
       await authReady;
       await setPersistence(auth, browserSessionPersistence);
       const cred = await createUserWithEmailAndPassword(auth, em, lozinka);
+      let acceptanceSaved=true;
+      try{await recordAcceptance(db,cred.user.uid,terms,privacy);}catch{acceptanceSaved=false;}
       let message;
       try {
         await sendEmailVerification(cred.user, AUTH_ACTION_SETTINGS);
@@ -38,6 +44,7 @@ export default function Registracija() {
         console.error("[Auth] verification failed:", verificationError?.code);
         message = "Račun je kreiran, ali potvrda nije poslana. Prijavi se kako bi ponovno zatražio potvrdu.";
       }
+      if(!acceptanceSaved)message+=" Potvrde uvjeta moraš ponovno zabilježiti pri prvoj prijavi.";
       await signOut(auth);
       nav("/prijava", { replace: true, state: { message } });
     } catch (err) {
@@ -88,16 +95,17 @@ export default function Registracija() {
             />
           </div>
 
+          <LegalChecks terms={terms} privacy={privacy} onTerms={setTerms} onPrivacy={setPrivacy} disabled={loading}/>
           {greska ? <div className="login-error">{greska}</div> : null}
 
-          <button className="login-btn" type="submit" disabled={loading}>
+          <button className="login-btn" type="submit" disabled={loading||!canAccept(terms,privacy)}>
             {loading ? "Kreiram..." : "Kreiraj račun"}
           </button>
 
           <div className="login-foot"><button type="button" className="login-link" onClick={()=>nav("/prijava")}>Imam račun → prijava</button></div>
         </form>
 
-        <div className="login-sub">© 2026 FireTrack</div>
+        <LegalLinks/><div className="login-sub">© 2026 FireTrack</div>
       </div>
     </div>
   );

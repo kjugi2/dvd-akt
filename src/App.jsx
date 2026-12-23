@@ -25,6 +25,7 @@ import { useActiveOrg, ActiveOrgProvider } from "./hooks/useActiveOrg";
 import Prijava from "./pages/Prijava";
 import Registracija from "./pages/Registracija";
 import MojProfil from "./pages/MojProfil";
+import LegalPage from "./pages/LegalPage";
 
 /* Firestore API */
 import { collection, onSnapshot } from "firebase/firestore";
@@ -130,6 +131,9 @@ function AppRouter() {
       {/* Public auth pages */}
       <Route path="/prijava" element={<Prijava />} />
       <Route path="/registracija" element={<Registracija />} />
+      <Route path="/privatnost" element={<LegalPage kind="privacy" />} />
+      <Route path="/uvjeti-koristenja" element={<LegalPage kind="terms" />} />
+      <Route path="/ugovor-obrada-podataka" element={<LegalPage kind="dpa" />} />
 
       {/* The same protected shell remains mounted between superadmin pages. */}
       <Route

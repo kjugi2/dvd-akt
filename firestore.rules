@@ -11,6 +11,21 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == 'fiQ0Iy6XszdCrRa2xCNYsWo9IfX2';
     }
 
+    // Immutable receipt for app terms; unverified registration may record its own receipt.
+    // Acceptance is not a permission grant and does not change existing operational rules.
+    match /legalAcceptances/{uid}/versions/{version} {
+      allow get: if signedIn() && (request.auth.uid == uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if signedIn() && request.auth.uid == uid &&
+        version == '2026-12-23-nacrt1' &&
+        request.resource.data.keys().hasOnly(['version','termsAccepted','privacyRead','acceptedAt']) &&
+        request.resource.data.version == version &&
+        request.resource.data.termsAccepted == true &&
+        request.resource.data.privacyRead == true &&
+        request.resource.data.acceptedAt == request.time;
+      allow update, delete: if false;
+    }
+
     function verifiedEmail() {
       return signedIn() &&
         request.auth.token.email is string &&

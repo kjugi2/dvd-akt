@@ -1,0 +1,24 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {LEGAL_VERSION,PROVIDER,TERMS,PRIVACY,DPA} from "../src/legal/documents.js";
+import {canAccept,validReceipt,receiptPath} from "../src/legal/acceptance.js";
+test("Dvije odvojene obvezne potvrde, zapis vezan uz račun i verziju",()=>{
+ assert.equal(canAccept(true,false),false);
+ assert.equal(canAccept(false,true),false);
+ assert.equal(canAccept(true,true),true);
+ assert.equal(validReceipt({version:LEGAL_VERSION,termsAccepted:true,privacyRead:true,acceptedAt:1}),true);
+ assert.equal(validReceipt({version:"old",termsAccepted:true,privacyRead:true,acceptedAt:1}),false);
+ assert.equal(validReceipt({version:LEGAL_VERSION,termsAccepted:true,privacyRead:true}),false);
+ assert.deepEqual(receiptPath("uid"),["legalAcceptances","uid","versions",LEGAL_VERSION]);
+});
+test("Javni dokumenti, obavezne potvrde kod registracije i zaštitna provjera nakon bilo kojeg načina prijave",()=>{
+ const read=p=>readFileSync(p,"utf8");
+ for(const route of ["/privatnost","/uvjeti-koristenja","/ugovor-obrada-podataka"])assert.ok(read("src/App.jsx").includes('path="'+route+'"'));
+ assert.match(read("src/components/AuthGate.jsx"),/<LegalGate key=\{user.uid\}/);
+ assert.match(read("src/pages/Registracija.jsx"),/recordAcceptance\(db,cred.user.uid,terms,privacy\)/);
+ assert.match(read("firestore.rules"),new RegExp("version == '"+LEGAL_VERSION+"'"));
+ assert.equal(PROVIDER.email,"firetrack@ktech.hr");
+ assert.ok(TERMS.sections.some(([t,p])=>p.join(" ").includes("krajnju nepažnju")));
+ assert.ok(PRIVACY.sections.length>5&&DPA.sections.length>5);
+});

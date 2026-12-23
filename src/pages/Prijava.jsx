@@ -6,6 +6,7 @@ import { auth, db, authReady } from "../lib/firebase";
 import { AUTH_ACTION_SETTINGS } from "../constants/site";
 import { isMobileDevice, rememberAllowed, REMEMBER_KEY, loginDestination, authError } from "./loginUtils";
 import "./prijava.css";
+import { LegalLinks } from "../components/LegalChecks";
 
 const SUPERADMIN_UID = import.meta.env.VITE_SUPERADMIN_UID;
 export function LoginBrand(){return <div className="login-logoWrap"><span className="login-wordmark" aria-label="FireTrack"><span>Fire</span>Track</span></div>;}
@@ -86,6 +87,6 @@ export default function Prijava(){
       <button className="login-google" type="button" disabled={!!loading} onClick={()=>void login("google")}><GoogleMark/>{loading==="google"?"Google prijava…":"Prijava putem Google računa"}</button>
       <div className="login-actions"><button type="button" className="login-link" disabled={!!loading} onClick={reset}>Zaboravljena lozinka?</button><Link className="login-link" to="/registracija">Aktiviraj korisnički račun</Link></div>
     </form>
-    <div className="login-sub">© 2026 FireTrack</div>
+    <LegalLinks/><div className="login-sub">© 2026 FireTrack</div>
   </main></div>;
 }
