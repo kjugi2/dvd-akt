@@ -42,3 +42,31 @@ firebase.cmd deploy --only hosting --project firetrack-d9b65
 
 Ne koristiti stvarne podatke za probno brisanje. Prvo kreirati zasebno testno
 društvo bez stvarnih korisnika, deaktivirati ga, provjeriti backup, pa obrisati.
+
+## Mobilne obavijesti (FCM)
+
+Firebase Console → Project settings → Cloud Messaging → Web Push certificates:
+generiraj ili preuzmi postojeći javni VAPID ključ. U lokalni `.env.local` dodaj
+`VITE_FIREBASE_VAPID_KEY=...`. Nikad ne stavljaj privatni ključ u frontend.
+Potrebni su aktivni Cloud Messaging API, Cloud Scheduler i Blaze paket.
+Automatski dnevni pregled u 08:00 (Europe/Zagreb) i obavijest o novom dodijeljenom
+zadatku. Rokovi 30/7/1/0 dana unaprijed; planirane aktivnosti i zadaci danas/sutra.
+Obavijesti su informativne, nisu sustav uzbunjivanja. FCM ne jamči dostavu.
+Token, UID, DVD i postavke nalaze se u privatnoj kolekciji pushDevices; neaktivne
+registracije istječu nakon 60 dana i dnevni posao ih briše. Ručna odjava pokušava
+ugasiti registraciju; automatski istek sesije ne ukida dobrovoljne obavijesti.
+Na zaključanom zaslonu nema sadržaja evidencije.
+
+```powershell
+npm.cmd ci
+npm.cmd ci --prefix functions
+node --test tests/pwa.test.mjs functions/tests/push-notifications.test.mjs
+firebase.cmd deploy --only firestore:rules --project firetrack-d9b65
+firebase.cmd deploy --only functions:setFireTrackPushDevice,functions:removeFireTrackPushDevice,functions:testFireTrackPushDevice,functions:notifyFireTrackTask,functions:remindFireTrackDaily --project firetrack-d9b65
+npm.cmd run build
+firebase.cmd deploy --only hosting:firetrack-hr --project firetrack-d9b65
+```
+
+Prvo potvrdi troškove i postavi upozorenja naplate. Na stvarnom Androidu i iPhoneu
+testiraj uključivanje, testnu poruku dok je aplikacija zatvorena, isključivanje
+i promjenu prava korisnika. iPhone zahtijeva instalaciju na početni zaslon.

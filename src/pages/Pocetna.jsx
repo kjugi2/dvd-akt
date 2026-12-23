@@ -1,3 +1,4 @@
+import PushSettings from "../pwa/PushSettings";
 import {normalizeCalendarDate} from "./calendarDates";
 import {checkDue} from "./expansionUtils";
 import {Link} from "react-router-dom";
@@ -84,6 +85,7 @@ function Dashboard({orgId}){
 
     <EquipmentQuickAccess/>
     <PlanningQuickAccess/>
+    <PushSettings/>
     <nav className="home-shortcuts" aria-label="Brze radnje">
       {HOME_SHORTCUTS.map(a=><Link key={a.label} to={go(a.path,a.params)}><FireTrackIcon name={a.icon}/><span>{a.label}</span></Link>)}
     </nav>

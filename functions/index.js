@@ -19,3 +19,5 @@ export const deleteFireTrackOrg=onCall({region:"europe-west1",timeoutSeconds:540
     throw new HttpsError("internal","Brisanje nije pokrenuto ili nije završilo. Provjeri stanje u SuperAdmin panelu.");
   }
 });
+
+export {setFireTrackPushDevice,removeFireTrackPushDevice,testFireTrackPushDevice,notifyFireTrackTask,remindFireTrackDaily} from "./pushNotifications.js";

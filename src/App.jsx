@@ -1,3 +1,4 @@
+import {PushSession} from "./pwa/PushSettings";
 // src/App.jsx
 import { useEffect, useState } from "react";
 import { Routes, Route, Navigate, Outlet } from "react-router-dom";
@@ -175,4 +176,4 @@ function AppRouter() {
     </Routes>
   );
 }
-export default function App(){return <ActiveOrgProvider><SessionTimeout><AppRouter/></SessionTimeout></ActiveOrgProvider>;}
+export default function App(){return <ActiveOrgProvider><PushSession/><SessionTimeout><AppRouter/></SessionTimeout></ActiveOrgProvider>;}

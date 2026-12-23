@@ -18,3 +18,15 @@ self.addEventListener("fetch", event => {
     headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}
   })));
 });
+
+// Generic foreground and background FireTrack notifications always open the same origin.
+self.addEventListener("notificationclick", event=>{
+  if(event.notification.tag!=="firetrack-notice")return;
+  event.stopImmediatePropagation();event.notification.close();
+  event.waitUntil((async()=>{
+    const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});
+    const existing=windows.find(c=>new URL(c.url).origin===self.location.origin);
+    if(existing)return existing.focus();
+    return self.clients.openWindow(self.location.origin+"/");
+  })());
+});

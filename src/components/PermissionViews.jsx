@@ -1,3 +1,4 @@
+import PushSettings from "../pwa/PushSettings";
 import {useState} from "react";
 import {Link} from "react-router-dom";
 import useActiveOrg from "../hooks/useActiveOrg";
@@ -23,6 +24,7 @@ export function LimitedHome(){
   return <div className="perm-page"><header className="perm-header"><div><h2>Početna</h2><p>Dobro došao/la{session.fullName?", "+session.fullName:""}. Tvoje dostupne evidencije.</p></div>{mayEdit(session,"dogadaji")&&fullPage(session,"dogadaji")&&<Link className="fi-btn fi-primary" to={"/app/"+session.orgId+"/dogadaji?novi=1"}>+ Dodaj događaj/intervenciju</Link>}</header>
     <EquipmentQuickAccess/>
     <PlanningQuickAccess/>
+    <PushSettings/>
     {!entries.length?<div className="perm-notice">Administrator još nije dodijelio pristup evidencijama. Obrati se administratoru svojeg DVD-a.</div>:<div className="perm-home-grid">{entries.map(([key,label,path])=><Link key={key} to={"/app/"+session.orgId+path}>{label}<small>{LEVELS[level(session,key)]}{readyBy[key]?" · "+(key==="posudbe"?(data[key]||[]).filter(r=>!r.razduzenoDatum).length+" aktivnih posudbi":(data[key]?.length||0)+" zapisa"):""}</small></Link>)}</div>}
   </div>;
 }

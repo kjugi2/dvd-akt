@@ -1,5 +1,6 @@
 /* Small, dependency-free outline icons shared by navigation and the dashboard. */
 const shapes={
+  bell:<><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></>,
   pin:<><path d="M12 22s-7-8-7-13a7 7 0 1 1 14 0c0 5-7 13-7 13z"/><circle cx="12" cy="9" r="2"/></>,
   qr:<><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h4v4h-7z"/></>,
   fuel:<><rect x="3" y="3" width="12" height="18" rx="2"/><path d="M6 6h6v6H6zM15 14h2l2 3h2v-8l-3-3"/></>,

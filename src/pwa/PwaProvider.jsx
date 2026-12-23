@@ -4,7 +4,7 @@ import "./Pwa.css";
 
 const PwaContext=createContext(null);
 let registrationPromise;
-function registerWorker(){
+export function registerWorker(){
   if(!import.meta.env.PROD||!window.isSecureContext||!("serviceWorker" in navigator))return Promise.resolve(null);
   if(!registrationPromise){
     registrationPromise=navigator.serviceWorker.register("/sw.js",{scope:"/",updateViaCache:"none"}).catch(error=>{
