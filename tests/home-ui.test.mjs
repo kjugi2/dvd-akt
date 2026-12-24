@@ -66,3 +66,15 @@ test("Svaki modul ima ikonu, a navigacija zadržava postojeće kontrole pristupa
   assert.match(sidebar,/role==="admin"/);
   assert.match(sidebar,/onClose\?\.\(\)/);
 });
+test("Sljedeći termini i zadnji događaji koriste zajednički red s četiri imenovana polja; na mobitelu termin ima datum ispod naziva",()=>{
+  const home=readFileSync("src/pages/Pocetna.jsx","utf8");
+  const row=readFileSync("src/components/HomeEventRow.jsx","utf8");
+  const css=readFileSync("src/pages/Pocetna.css","utf8");
+  assert.match(home,/recent\.slice\(0,3\)\.map\(e=><HomeEventRow/);
+  assert.match(home,/upcoming\.map\(r=><HomeEventRow key=\{r\.id\} calendar/);
+  assert.match(home,/termin:r\.id,datum:r\.start\.slice\(0,10\)/);
+  assert.match(row,/home-event-leading[\s\S]*home-event-copy[\s\S]*<time dateTime=\{date\}>[\s\S]*home-event-chevron/);
+  assert.match(css,/grid-template-areas:"leading copy date chevron"/);
+  assert.match(css,/grid-template-areas:"leading copy chevron" "leading date chevron"/);
+  for(const area of ["leading","copy","date","chevron"])assert.match(css,new RegExp("grid-area:"+area));
+});

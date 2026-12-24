@@ -9,6 +9,7 @@ import PlanningQuickAccess from "../components/PlanningQuickAccess";
 import EquipmentQuickAccess from "../components/EquipmentQuickAccess";
 import {PwaInstall} from "../pwa/PwaProvider";
 import FireTrackIcon from "../components/FireTrackIcon";
+import HomeEventRow from "../components/HomeEventRow";
 import {orgRoute,yearRange,selectEvents,activityStats} from "./insightsUtils";
 import {formatCalendarDate} from "./calendarDates";
 import {attendanceProgress} from "./attendanceUtils";
@@ -73,12 +74,9 @@ function Dashboard({orgId}){
       </div>
       <h4 className="home-section-label">Zadnji događaji</h4>
       {!activityReady?<Empty>Događaji se učitavaju ili nisu dostupni.</Empty>:!recent.length?<Empty>Još nema evidentiranih događaja.</Empty>:<div className="home-event-list">
-        {recent.slice(0,3).map(e=><Link className="home-event-row" key={e.id} to={go("dogadaji",{dogadaj:e.id})}>
-          <span className={"home-event-dot home-event-"+e._kind}/>
-          <div className="home-event-copy"><strong>{e.naziv||e.naslov||"Aktivnost"}</strong><small>{eventKinds[e._kind]||"Aktivnost"}{e.lokacija?" · "+e.lokacija:""}</small></div>
-          <time dateTime={e._day}>{formatCalendarDate(e._day)}</time>
-          <FireTrackIcon name="chevron" size={15}/>
-        </Link>)}
+        {recent.slice(0,3).map(e=><HomeEventRow key={e.id} to={go("dogadaji",{dogadaj:e.id})} kind={e._kind}
+          title={e.naziv||e.naslov||"Aktivnost"} detail={(eventKinds[e._kind]||"Aktivnost")+(e.lokacija?" · "+e.lokacija:"")}
+          date={e._day} dateLabel={formatCalendarDate(e._day)}/>)}
       </div>}
       {activityReady&&incomplete.length>0&&<div className="home-time-reminder"><FireTrackIcon name="clock" size={15}/><Link to={go("dogadaji",{dogadaj:incomplete[0].id,vrijeme:1})}>Provjeri vrijeme sudionika ({incomplete.length})</Link></div>}
     </Panel>
@@ -90,7 +88,7 @@ function Dashboard({orgId}){
       {HOME_SHORTCUTS.map(a=><Link key={a.label} to={go(a.path,a.params)}><FireTrackIcon name={a.icon}/><span>{a.label}</span></Link>)}
     </nav>
 
-    {future.readyBy.kalendar&&<Panel title="Sljedeći termini" action={<Link to={go("kalendar")}>Kalendar →</Link>}>{upcoming.length?<div className="home-event-list">{upcoming.map(r=><Link className="home-event-row" key={r.id} to={go("kalendar",{termin:r.id,datum:r.start.slice(0,10)})}><div className="home-event-copy"><strong>{r.title}</strong><small>{r.location}</small></div><time>{formatCalendarDate(r.start.slice(0,10))} · {r.start.slice(11,16)}</time></Link>)}</div>:<Empty>Nema planiranih termina.</Empty>}</Panel>}
+    {future.readyBy.kalendar&&<Panel title="Sljedeći termini" action={<Link to={go("kalendar")}>Kalendar →</Link>}>{upcoming.length?<div className="home-event-list">{upcoming.map(r=><HomeEventRow key={r.id} calendar to={go("kalendar",{termin:r.id,datum:r.start.slice(0,10)})} title={r.title} detail={r.location} date={r.start} dateLabel={formatCalendarDate(r.start.slice(0,10))+" · "+r.start.slice(11,16)}/>)}</div>:<Empty>Nema planiranih termina.</Empty>}</Panel>}
     <Panel title="Obavijesti" className="home-notices">{due.length>0&&<div className="home-time-reminder"><Link to={go("kontrolne-liste")}>Vozila za redovni kontrolni pregled: {due.length}</Link></div>}
       {notices.map(group=><NoticeGroup key={group.id} group={group}/>)}
     </Panel>
