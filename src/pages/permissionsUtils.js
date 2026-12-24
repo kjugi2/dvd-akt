@@ -1,5 +1,7 @@
 // Dozvola se odnosi na račun za prijavu, ne na vatrogasnu dužnost.
 export const MODULES = [
+  ["oglasnaPloca","Oglasna ploča","/oglasna-ploca"],
+  ["postavkeDrustva","Postavke društva","/postavke-drustva"],
   ["kalendar","Kalendar","/kalendar"],
   ["prijedlozi","Prijedlozi","/prijedlozi"],
   ["zadaci","Zadaci i nabava","/zadaci"],
@@ -28,6 +30,8 @@ export const MODULES = [
 ];
 // Svaka stranica ima zaseban ključ. Grupa u izborniku samo okuplja vidljive stranice.
 export const NAV_GROUPS = [
+  {id:"communication",label:"Komunikacija",keys:["oglasnaPloca"]},
+  {id:"society",label:"Postavke društva",keys:["postavkeDrustva"]},
   {id:"calendar",label:"Kalendar",icon:"calendar",main:"kalendar",keys:["kalendar","najamDoma"]},
   {id:"events",label:"Događaji",icon:"calendar",main:"dogadaji",keys:["dogadaji","oprema","aktivnosti"]},
   {id:"vehicles",label:"Vozila",icon:"truck",keys:["vozila","kilometraza","odrzavanjeVozila","preglediVozila","gorivo"]},

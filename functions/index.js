@@ -20,4 +20,4 @@ export const deleteFireTrackOrg=onCall({region:"europe-west1",timeoutSeconds:540
   }
 });
 
-export {setFireTrackPushDevice,removeFireTrackPushDevice,testFireTrackPushDevice,notifyFireTrackTask,remindFireTrackDaily} from "./pushNotifications.js";
+export {setFireTrackPushDevice,removeFireTrackPushDevice,testFireTrackPushDevice,notifyFireTrackTask,remindFireTrackDaily,notifyFireTrackAnnouncement} from "./pushNotifications.js";

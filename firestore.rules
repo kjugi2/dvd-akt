@@ -115,7 +115,7 @@ service cloud.firestore {
       return p is map && p.keys().hasOnly([
         'dogadaji','oprema','aktivnosti','statistika','clanovi','lijecnicki','vozila',
         'zaduzenja','posudbe','kontrolnaKnjiga','inventar','atesti','izvjestajiSjednica',
-        'kilometraza','odrzavanjeVozila','podmladak','kalendar','najamDoma','preglediVozila','qrOprema','popisOpreme','gorivo','osobnaOprema','hidranti','prijedlozi','zadaci'
+        'kilometraza','odrzavanjeVozila','podmladak','kalendar','najamDoma','preglediVozila','qrOprema','popisOpreme','gorivo','osobnaOprema','hidranti','prijedlozi','zadaci','oglasnaPloca','postavkeDrustva'
       ]) && p.values().hasOnly([0,1,2,3]);
     }
 
@@ -231,6 +231,50 @@ service cloud.firestore {
               !existsAfter(indexPath(request.resource.data.previousEmail)) :
               request.resource.data.previousEmail == '')));
         allow update, delete: if false;
+      }
+
+      // Communication: strict fields, immutable authors, isolated tenant and private read receipts.
+      function boundedText(value,limit) {
+        return value is string && value.size() <= limit;
+      }
+      function boardValid(d) {
+        return d.keys().hasOnly(['title','body','priority','pinned','notify','archived','revision','createdBy','createdAt','updatedBy','updatedAt']) &&
+          boundedText(d.title,120) && d.title.size() > 0 && boundedText(d.body,4000) && d.body.size() > 0 &&
+          d.priority in ['normal','important'] && d.pinned is bool && d.notify is bool && d.archived is bool &&
+          d.revision is int && d.updatedBy == request.auth.uid && d.updatedAt == request.time;
+      }
+      match /oglasnaPloca/{id} {
+        allow read: if permitted(orgId,'oglasnaPloca',1);
+        allow create: if permitted(orgId,'oglasnaPloca',2) && boardValid(request.resource.data) &&
+          request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time &&
+          request.resource.data.revision == 1 && request.resource.data.archived == false;
+        allow update: if permitted(orgId,'oglasnaPloca',2) && boardValid(request.resource.data) &&
+          request.resource.data.revision == resource.data.revision + 1 &&
+          request.resource.data.createdAt == resource.data.createdAt && request.resource.data.createdBy == resource.data.createdBy &&
+          request.resource.data.notify == resource.data.notify;
+        allow delete: if permitted(orgId,'oglasnaPloca',3);
+      }
+      function societySettingsValid(d) {
+        return d.keys().hasOnly(['officialName','oib','address','email','phone','website','houseAddress','pushEnabled','updatedBy','updatedAt']) &&
+          boundedText(d.officialName,160) && boundedText(d.oib,11) && (d.oib == '' || d.oib.matches('[0-9]{11}')) &&
+          boundedText(d.address,180) && boundedText(d.email,160) && boundedText(d.phone,40) &&
+          boundedText(d.website,180) && boundedText(d.houseAddress,180) && d.pushEnabled is bool &&
+          d.updatedBy == request.auth.uid && d.updatedAt == request.time;
+      }
+      match /postavkeDrustva/{id} {
+        allow get, list: if permitted(orgId,'postavkeDrustva',1);
+        allow create, update: if id == 'main' && permitted(orgId,'postavkeDrustva',2) && societySettingsValid(request.resource.data);
+        allow delete: if false;
+      }
+      function ownNoticeState(uid) {
+        return signedIn() && request.auth.uid == uid &&
+          (superWorkspaceOpen(orgId) || (verifiedEmail() && matchingOrgRole(orgId,['admin','member'])));
+      }
+      match /noticeState/{uid}/read/{id} {
+        allow get, list: if ownNoticeState(uid);
+        allow create, update: if ownNoticeState(uid) && id.size() <= 900 &&
+          request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
+        allow delete: if ownNoticeState(uid);
       }
 
       // Samostalne ovlasti za nove evidencije i nepromjenjiv autor zapisa.

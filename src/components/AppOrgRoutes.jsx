@@ -33,6 +33,7 @@ import ProtectiveGear from "../pages/ProtectiveGear";
 import HydrantMap from "../pages/HydrantMap";
 import Korisnici from "../pages/Korisnici";
 import SigurnosneKopije from "../pages/SigurnosneKopije";
+import {AnnouncementBoard,NotificationCenter,SocietySettings} from "../pages/Communication";
 import ReportSettings from "../pages/ReportSettings";
 
 function LegacyEquipmentQR(){
@@ -43,6 +44,7 @@ function LegacyEquipmentQR(){
 export default function AppOrgRoutes(props) {
   const session=useActiveOrg(),{orgId,role}=session;
   const elements={
+    oglasnaPloca:<AnnouncementBoard/>,postavkeDrustva:<SocietySettings/>,
     kalendar:<FutureCalendar key="calendar"/>,najamDoma:<FutureCalendar key="rentals" rentals/>,preglediVozila:<VehicleChecks/>,prijedlozi:<Planning key="proposals" kind="prijedlozi"/>,zadaci:<Planning key="tasks" kind="zadaci"/>,popisOpreme:<EquipmentDirectory/>,qrOprema:<EquipmentLabels/>,gorivo:<Fuel/>,osobnaOprema:<ProtectiveGear/>,hidranti:<HydrantMap/>,
     dogadaji:<Dogadaji {...props}/>,oprema:<DogadajiOprema/>,aktivnosti:<DogadajiPopisAktivnosti {...props}/>,
     statistika:<Statistika/>,clanovi:<Clanovi/>,podmladak:<Podmladak/>,vozila:<Vozila/>,kilometraza:<VehicleLedger key="mileage" module="kilometraza"/>,odrzavanjeVozila:<VehicleLedger key="maintenance" module="odrzavanjeVozila"/>,zaduzenja:<KnjigaZaduzenja {...props}/>,posudbe:<Posudbe/>,
@@ -51,6 +53,7 @@ export default function AppOrgRoutes(props) {
   return <Routes>
     <Route path="/" element={role==="admin"?<Pocetna {...props}/>:<LimitedHome/>}/>
     {MODULES.map(([key,,path])=><Route key={key} path={path} element={key==="qrOprema"?<LegacyEquipmentQR/>:<PermissionPage module={key}>{elements[key]}</PermissionPage>}/>)}
+    <Route path="/obavijesti" element={session.active?<NotificationCenter/>:<Navigate to={`/app/${orgId}`} replace/>}/>
     <Route path="/intervencije" element={<PermissionPage module="dogadaji" interventionsOnly><Dogadaji key="interventions" {...props} interventionsOnly/></PermissionPage>}/>
     <Route path="/masovno-zaduzivanje" element={mayEdit(session,"zaduzenja")?<PermissionPage module="zaduzenja"><MasovnoZaduzenje {...props}/></PermissionPage>:<Navigate to={`/app/${orgId}/knjiga-zaduzenja`} replace/>}/>
     <Route path="/korisnici" element={role==="admin"?<Korisnici/>:<Navigate to={`/app/${orgId}`} replace/>}/>

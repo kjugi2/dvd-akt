@@ -1,5 +1,6 @@
 /* Small, dependency-free outline icons shared by navigation and the dashboard. */
 const shapes={
+  megaphone:<><path d="M3 9v6h5l11 5V4L8 9zm5 6 2 6h3l-2-5"/></>,
   bell:<><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></>,
   pin:<><path d="M12 22s-7-8-7-13a7 7 0 1 1 14 0c0 5-7 13-7 13z"/><circle cx="12" cy="9" r="2"/></>,
   qr:<><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h4v4h-7z"/></>,
@@ -35,6 +36,7 @@ const shapes={
   clock:<><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
 };
 export const MODULE_ICONS=Object.freeze({
+  oglasnaPloca:"megaphone",postavkeDrustva:"settings",
   prijedlozi:"document",zadaci:"clipboard",kalendar:"calendar",najamDoma:"building",preglediVozila:"checkbook",popisOpreme:"boxes",qrOprema:"qr",gorivo:"fuel",osobnaOprema:"shield",hidranti:"pin",
   dogadaji:"calendar",oprema:"equipment",aktivnosti:"list",statistika:"chart",
   clanovi:"users",podmladak:"youth",vozila:"truck",kilometraza:"gauge",odrzavanjeVozila:"wrench",zaduzenja:"clipboard",posudbe:"loan",

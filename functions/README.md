@@ -70,3 +70,15 @@ firebase.cmd deploy --only hosting:firetrack-hr --project firetrack-d9b65
 Prvo potvrdi troškove i postavi upozorenja naplate. Na stvarnom Androidu i iPhoneu
 testiraj uključivanje, testnu poruku dok je aplikacija zatvorena, isključivanje
 i promjenu prava korisnika. iPhone zahtijeva instalaciju na početni zaslon.
+
+## Oglasna ploča i centar obavijesti
+
+- Novi modul `oglasnaPloca`: razine 1 pregled, 2 objavljivanje/uređivanje/arhiva, 3 brisanje. Dodijeliti postojeće račune iz Korisnici i dozvole.
+- `postavkeDrustva`: razina 1 pregled, 2 uređivanje službenih podataka i zajedničkog push prekidača. Logo se i dalje uređuje kao prije.
+- Obavijesti unutar aplikacije rade bez FCM-a; potvrde čitanja privatne su po UID-u i društvu. Ne ulaze u backup poslovnih evidencija.
+- `notifyFireTrackAnnouncement`: samo nova objava s odabranim slanjem, samo uređaji s uključenom kategorijom i trenutnom ovlasti pregleda oglasne ploče. Generička poruka; najviše jedna u minuti po uređaju, bez jamstva isporuke. Promjena, arhiviranje i vratiti iz arhive ne šalju push. Postavka društva može zaustaviti slanje svih kategorija.
+- Korisnici koji su prije uključili push trebaju posebno uključiti novu kategoriju Oglasna ploča. Postojeći VAPID ključ ostaje isti.
+
+Prije objave ponoviti provjere pravila (uključujući communication-firestore.test.mjs).
+Uz postojeće push funkcije potrebno je objaviti i `functions:notifyFireTrackAnnouncement`.
+Ne objavljivati Cloud Functions niti aktivirati naplatu bez potvrde vlasnika projekta.

@@ -92,6 +92,7 @@ function AppLayout({
         />
 
         <Route path="/moj-profil" element={<MojProfil />} />
+        <Route path="/obavijesti" element={<OrgRedirect to="/obavijesti"/>}/>
         {/* Legacy rute (Sidebar linkovi) */}
         <Route path="/" element={<OrgRedirect to="/" />} />
         <Route path="/dogadaji" element={<OrgRedirect to="/dogadaji" />} />

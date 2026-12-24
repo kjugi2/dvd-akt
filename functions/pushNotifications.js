@@ -10,7 +10,7 @@ const SUPER_UID="fiQ0Iy6XszdCrRa2xCNYsWo9IfX2";
 const REGION="europe-west1";
 const OPTIONS={region:REGION,maxInstances:3};
 const DAY=86400000;
-export const CATEGORIES=["tasks","calendar","deadlines"];
+export const CATEGORIES=["tasks","calendar","deadlines","announcements"];
 export function cleanPreferences(value){
   return Object.fromEntries(CATEGORIES.map(k=>[k,value?.[k]===true]));
 }
@@ -60,8 +60,8 @@ async function membership(uid,expectedOrg){
   const email=user.email.toLowerCase(),index=(await db().doc("userIndex/"+email).get()).data();
   if(!index?.orgId||expectedOrg&&index.orgId!==expectedOrg)return null;
   const org=db().collection("orgs").doc(index.orgId);
-  const [m,o]=await Promise.all([org.collection("members").doc(email).get(),org.get()]);
-  return validMembership(index,m.data(),o.data(),index.orgId)?{orgId:index.orgId,member:m.data()}:null;
+  const [m,o,settings]=await Promise.all([org.collection("members").doc(email).get(),org.get(),org.collection("postavkeDrustva").doc("main").get()]);
+  return validMembership(index,m.data(),o.data(),index.orgId)?{orgId:index.orgId,member:m.data(),pushEnabled:settings.data()?.pushEnabled!==false}:null;
 }
 async function caller(request){
   if(!request.auth?.token.email_verified)throw new HttpsError("unauthenticated","Potvrdi e-mail i prijavi se.");
@@ -77,7 +77,7 @@ export const setFireTrackPushDevice=onCall(OPTIONS,async req=>{
     const old=(await tx.get(ref)).data();
     const existing=await tx.get(db().collection("pushDevices").where("uid","==",uid).limit(11));
     if(existing.size>=10&&!existing.docs.some(s=>s.id===ref.id))throw new HttpsError("resource-exhausted","Dostignut je broj uređaja. Isključi obavijesti na drugom uređaju.");
-    tx.set(ref,{uid,orgId:access.orgId,token:req.data.token,preferences,expiresAt:now+60*DAY,lastTestAt:old?.uid===uid?old.lastTestAt||0:0,lastDaily:old?.uid===uid?old.lastDaily||"":"",lastAssignment:old?.uid===uid?old.lastAssignment||0:0});
+    tx.set(ref,{uid,orgId:access.orgId,token:req.data.token,preferences,expiresAt:now+60*DAY,lastTestAt:old?.uid===uid?old.lastTestAt||0:0,lastDaily:old?.uid===uid?old.lastDaily||"":"",lastAssignment:old?.uid===uid?old.lastAssignment||0:0,lastBoardAt:old?.uid===uid?old.lastBoardAt||0:0,lastBoardId:old?.uid===uid?old.lastBoardId||"":""});
   });
   return {ok:true};
 });
@@ -88,7 +88,7 @@ export const removeFireTrackPushDevice=onCall(OPTIONS,async req=>{
   return {ok:true};
 });
 export function messageFor(token){
-  return {token,notification:{title:"FireTrack",body:"Imaš novu obavijest. Otvori FireTrack."},webpush:{headers:{TTL:"3600"},notification:{icon:"/icons/firetrack-192.png",tag:"firetrack-notice"},fcmOptions:{link:"https://firetrack-hr.web.app/"}}};
+  return {token,notification:{title:"FireTrack",body:"Imaš novu obavijest. Otvori FireTrack."},webpush:{headers:{TTL:"3600"},notification:{icon:"/icons/firetrack-192.png",tag:"firetrack-notice"},fcmOptions:{link:"https://firetrack-hr.web.app/#/obavijesti"}}};
 }
 async function deliver(ref,device){
   try{await getMessaging().send(messageFor(device.token));return true;}
@@ -108,6 +108,7 @@ async function claim(ref,device,field,value,eligible){
 }
 export const testFireTrackPushDevice=onCall(OPTIONS,async req=>{
   const access=await caller(req),ref=deviceRef(req.data?.token),now=Date.now();
+  if(!access.pushEnabled)throw new HttpsError("failed-precondition","Društvo je isključilo push obavijesti.");
   const d=await claim(ref,{uid:req.auth.uid,orgId:access.orgId},"lastTestAt",now,x=>now-(x.lastTestAt||0)>=60000);
   if(!d)throw new HttpsError("failed-precondition","Uređaj nije aktivan ili pričekaj minutu prije ponovnog testa.");
   if(!await deliver(ref,d))throw new HttpsError("unavailable","Slanje nije uspjelo. Ponovno uključi obavijesti.");
@@ -122,7 +123,7 @@ export const notifyFireTrackTask=onDocumentWritten({...OPTIONS,document:"orgs/{o
   const devices=await db().collection("pushDevices").where("orgId","==",orgId).get(),now=Date.now();
   for(const s of devices.docs){
     const d=s.data();if(d.expiresAt<=now||!d.preferences?.tasks)continue;
-    const a=await membership(d.uid,orgId);if(!a||!assignedTask(before,current,a.member))continue;
+    const a=await membership(d.uid,orgId);if(!a||!a.pushEnabled||!assignedTask(before,current,a.member))continue;
     const claimed=await claim(s.ref,d,"lastAssignment",now,x=>x.preferences?.tasks&&now-(x.lastAssignment||0)>=300000);
     if(claimed)await deliver(s.ref,claimed);
   }
@@ -142,7 +143,7 @@ export const remindFireTrackDaily=onSchedule({...OPTIONS,schedule:"0 8 * * *",ti
     const rows={};const keys=["zadaci","kalendar","clanovi","atesti","vozila"];
     // Load only modules needed by at least one currently authorized subscriber.
     const active=[];
-    for(const s of list){const a=await membership(s.data().uid,orgId);if(a)active.push([s,a.member]);}
+    for(const s of list){const a=await membership(s.data().uid,orgId);if(a?.pushEnabled)active.push([s,a.member]);}
     for(const key of keys){
       const pref=key==="zadaci"?"tasks":key==="kalendar"?"calendar":"deadlines";
       rows[key]=active.some(([s,m])=>s.data().preferences?.[pref]&&mayRead(m,key))?(await org.collection(key).get()).docs.map(s=>s.data()):[];
@@ -152,5 +153,27 @@ export const remindFireTrackDaily=onSchedule({...OPTIONS,schedule:"0 8 * * *",ti
       const claimed=await claim(s.ref,d,"lastDaily",today,x=>x.lastDaily!==today&&hasDailyAlert(x.preferences||{},member,rows,today));
       if(claimed)await deliver(s.ref,claimed);
     }
+  }
+});
+
+// Publish only new board posts; edits and archive restoration are in-app only.
+export const shouldNotifyBoard=(before,after,member)=>!before&&after?.notify===true&&after.archived===false&&mayRead(member,"oglasnaPloca");
+export const notifyFireTrackAnnouncement=onDocumentWritten({...OPTIONS,document:"orgs/{orgId}/oglasnaPloca/{id}"},async event=>{
+  const before=event.data?.before.data(),after=event.data?.after.data(),{orgId,id}=event.params;
+  if(before||!after?.notify||after.archived)return;
+  const current=(await db().doc("orgs/"+orgId+"/oglasnaPloca/"+id).get()).data();
+  if(!current||current.archived||!current.notify)return;
+  const devices=await db().collection("pushDevices").where("orgId","==",orgId).get(),now=Date.now();
+  for(const s of devices.docs){
+    const d=s.data();if(d.expiresAt<=now||!d.preferences?.announcements)continue;
+    const a=await membership(d.uid,orgId);
+    if(!a?.pushEnabled||!shouldNotifyBoard(before,current,a.member))continue;
+    // At-least-once trigger, one best-effort dispatch per post/device and a short spam guard.
+    const claimed=await db().runTransaction(async tx=>{
+      const fresh=(await tx.get(s.ref)).data(),post=(await tx.get(db().doc("orgs/"+orgId+"/oglasnaPloca/"+id))).data();
+      if(!fresh||fresh.uid!==d.uid||fresh.orgId!==orgId||fresh.expiresAt<=now||!fresh.preferences?.announcements||fresh.lastBoardId===id||now-(fresh.lastBoardAt||0)<60000||!post||post.archived||!post.notify)return null;
+      tx.update(s.ref,{lastBoardId:id,lastBoardAt:now});return fresh;
+    });
+    if(claimed)await deliver(s.ref,claimed);
   }
 });

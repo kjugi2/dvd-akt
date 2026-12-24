@@ -10,9 +10,9 @@ const modules=Object.fromEntries(MODULES.map(([key,label,path])=>[key,{key,label
 export default function Sidebar({onClose}){
   const session=useActiveOrg(),{orgId,role,active,isSuperAdmin}=session;
   const {pathname}=useLocation(),base="/app/"+orgId;
-  const [expanded,setExpanded]=useState({calendar:true,events:true,vehicles:true,equipment:true,members:true,planning:true,admin:false});
+  const [expanded,setExpanded]=useState({calendar:true,events:true,vehicles:true,equipment:true,members:true,planning:true,communication:true,admin:false});
   const visible=key=>key==="podmladak"?mayViewYouth(session):mayView(session,key);
-  const adminItems=[{key:"reportSettings",path:"/postavke-izvjesca",label:"Postavke izvješća",icon:"settings"},{key:"accounts",path:"/korisnici",label:"Korisnici i dozvole",icon:"key"},{key:"backup",path:"/sigurnosne-kopije",label:"Sigurnosne kopije",icon:"backup"}];
+  const adminItems=[{key:"societySettings",path:"/postavke-drustva",label:"Postavke društva",icon:"settings"},{key:"reportSettings",path:"/postavke-izvjesca",label:"Postavke izvješća",icon:"settings"},{key:"accounts",path:"/korisnici",label:"Korisnici i dozvole",icon:"key"},{key:"backup",path:"/sigurnosne-kopije",label:"Sigurnosne kopije",icon:"backup"}];
   useEffect(()=>{
     const group=NAV_GROUPS.find(g=>g.keys.some(k=>pathname===base+modules[k].path));
     const key=(pathname===base+"/intervencije"?"events":group?.id)||(adminItems.some(m=>pathname===base+m.path)?"admin":null);
@@ -45,7 +45,8 @@ export default function Sidebar({onClose}){
       {role==="superadmin"?<NavLink to="/superadmin" className={linkClass(false)}><FireTrackIcon name="building"/><span>DVD društva</span></NavLink>:active&&orgId&&<>
         {isSuperAdmin&&link("/superadmin","Povratak u SuperAdmin","shield")}
         {link(base+"/","Početna","home")}
-        {NAV_GROUPS.map(group)}
+        {link(base+"/obavijesti","Obavijesti","bell")}
+        {NAV_GROUPS.filter(g=>g.id!=="society"||role!=="admin").map(group)}
         {role==="admin"&&<div className="ft-nav-group ft-nav-admin">
           <button type="button" className="ft-nav-section" aria-expanded={!!expanded.admin} aria-controls="ft-nav-admin" onClick={()=>toggle("admin")}><FireTrackIcon name="settings"/><span>Administracija</span><FireTrackIcon name="chevronDown" className="ft-nav-arrow"/></button>
           <div className="ft-nav-children" id="ft-nav-admin" hidden={!expanded.admin}>{adminItems.map(m=>link(base+m.path,m.label,null,m.key,true))}</div>

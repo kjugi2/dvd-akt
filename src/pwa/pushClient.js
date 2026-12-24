@@ -3,7 +3,7 @@ import {getFunctions,httpsCallable} from "firebase/functions";
 import {auth} from "../lib/firebase";
 import {registerWorker} from "./PwaProvider";
 const KEY="ft-push-device-v1";
-export const categories={tasks:"Moji zadaci",calendar:"Buduće aktivnosti",deadlines:"Liječnički, atesti i rokovi vozila"};
+export const categories={tasks:"Moji zadaci",calendar:"Buduće aktivnosti",deadlines:"Liječnički, atesti i rokovi vozila",announcements:"Oglasna ploča društva"};
 const vapid=import.meta.env.VITE_FIREBASE_VAPID_KEY;
 export const configured=!!vapid&&import.meta.env.PROD;
 export function savedPush(uid){
@@ -54,6 +54,6 @@ export async function testPush(uid){
 export async function foregroundPush(uid){
   const c=await context();
   return c.sdk.onMessage(c.messaging,()=>{
-    if(auth.currentUser?.uid===uid&&savedPush(uid)&&Notification.permission==="granted")void c.reg.showNotification("FireTrack",{body:"Imaš novu obavijest. Otvori FireTrack.",icon:"/icons/firetrack-192.png",tag:"firetrack-notice"}).catch(()=>{});
+    if(auth.currentUser?.uid===uid&&savedPush(uid)&&Notification.permission==="granted")void c.reg.showNotification("FireTrack",{body:"Imaš novu obavijest. Otvori FireTrack.",icon:"/icons/firetrack-192.png",tag:"firetrack-notice",data:{firetrackCenter:true}}).catch(()=>{});
   });
 }

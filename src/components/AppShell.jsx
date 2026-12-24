@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link,useLocation } from "react-router-dom";
 import { useActiveOrg } from "../hooks/useActiveOrg";
+import {CommunicationProvider,NotificationBell} from "./CommunicationCenter";
 import Sidebar from "./Sidebar";
 import Footer from "./Footer";
 import UserBadge from "./UserBadge";
@@ -33,7 +34,7 @@ export default function AppShell({ children, title, icon = "building" }) {
   function chooseTheme(next){setThemeState({key:themeKey,theme:next});try{if(themeKey)localStorage.setItem(themeKey,next);}catch{}}
 
   return (
-    <div className={"app-container"+(menuOpen?" ft-menu-open":"")} data-ft-theme={theme}>
+    <CommunicationProvider><div className={"app-container"+(menuOpen?" ft-menu-open":"")} data-ft-theme={theme}>
       <Sidebar onClose={closeMenu} />
       {menuOpen&&<button type="button" className="ft-menu-backdrop" aria-label="Zatvori izbornik" tabIndex={-1} onClick={closeMenu}/>}
 
@@ -49,7 +50,7 @@ export default function AppShell({ children, title, icon = "building" }) {
           <div className="ft-topbar-right">
             <div className="ft-theme-switch" role="group" aria-label="Tema aplikacije">
               {["light","dark"].map(mode=><button type="button" key={mode} aria-pressed={mode===theme} title={mode==="light"?"Svijetla tema":"Tamna tema"} className="ft-theme-option" onClick={()=>chooseTheme(mode)}><FireTrackIcon name={mode==="light"?"sun":"moon"}/><span>{mode==="light"?"Svijetla":"Tamna"}</span></button>)}
-            </div><UserBadge showOrganization={false}/>
+            </div><NotificationBell/><UserBadge showOrganization={false}/>
           </div>
         </div>
 
@@ -60,6 +61,6 @@ export default function AppShell({ children, title, icon = "building" }) {
 
         <Footer />
       </div>
-    </div>
+    </div></CommunicationProvider>
   );
 }
