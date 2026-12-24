@@ -12,7 +12,7 @@ export default function Sidebar({onClose}){
   const {pathname}=useLocation(),base="/app/"+orgId;
   const [expanded,setExpanded]=useState({calendar:true,events:true,vehicles:true,equipment:true,members:true,planning:true,communication:true,admin:false});
   const visible=key=>key==="podmladak"?mayViewYouth(session):mayView(session,key);
-  const adminItems=[{key:"societySettings",path:"/postavke-drustva",label:"Postavke društva",icon:"settings"},{key:"reportSettings",path:"/postavke-izvjesca",label:"Postavke izvješća",icon:"settings"},{key:"accounts",path:"/korisnici",label:"Korisnici i dozvole",icon:"key"},{key:"backup",path:"/sigurnosne-kopije",label:"Sigurnosne kopije",icon:"backup"}];
+  const adminItems=[{key:"societySettings",path:"/postavke-drustva",label:"Postavke društva",icon:"settings"},{key:"reportSettings",path:"/postavke-izvjesca",label:"Postavke izvješća",icon:"document"},{key:"accounts",path:"/korisnici",label:"Korisnici i dozvole",icon:"key"},{key:"backup",path:"/sigurnosne-kopije",label:"Sigurnosne kopije",icon:"backup"}];
   useEffect(()=>{
     const group=NAV_GROUPS.find(g=>g.keys.some(k=>pathname===base+modules[k].path));
     const key=(pathname===base+"/intervencije"?"events":group?.id)||(adminItems.some(m=>pathname===base+m.path)?"admin":null);
@@ -20,8 +20,8 @@ export default function Sidebar({onClose}){
   },[pathname,base]);
   const toggle=id=>setExpanded(old=>({...old,[id]:!old[id]}));
   const linkClass=child=>({isActive})=>"navlink"+(child?" nav-child":"")+(isActive?" active":"");
-  const link=(to,label,icon,key=to,child=false)=><NavLink key={key} end to={to} className={linkClass(child)}>{icon&&<FireTrackIcon name={icon}/>}<span>{label}</span></NavLink>;
-  const item=(key,child=false)=>{const m=modules[key];return link(base+m.path,child?(shortLabels[key]||m.label):m.label,child&&!["kilometraza","odrzavanjeVozila"].includes(key)?null:MODULE_ICONS[key],key,child);};
+  const link=(to,label,icon,key=to,child=false)=><NavLink key={key} end to={to} className={linkClass(child)}><FireTrackIcon name={icon}/><span>{label}</span></NavLink>;
+  const item=(key,child=false)=>{const m=modules[key];return link(base+m.path,child?(shortLabels[key]||m.label):m.label,MODULE_ICONS[key],key,child);};
   const group=g=>{
     const keys=g.keys.filter(key=>visible(key));
     if(!keys.length)return null;
@@ -35,7 +35,7 @@ export default function Sidebar({onClose}){
         {main?item(main):<button type="button" className="ft-nav-section" onClick={()=>toggle(g.id)} aria-expanded={open} aria-controls={control}><FireTrackIcon name={g.icon}/><span>{g.label}</span><FireTrackIcon name="chevronDown" className="ft-nav-arrow"/></button>}
         {main&&hasChildren&&<button type="button" aria-label={(open?"Zatvori ":"Otvori ")+g.label} className="ft-nav-expand" onClick={()=>toggle(g.id)} aria-controls={control} aria-expanded={open}><FireTrackIcon name="chevronDown"/></button>}
       </div>
-      {hasChildren&&<div className="ft-nav-children" id={control} hidden={!open}>{interventionLink&&link(base+"/intervencije","Intervencije","shield","intervencije",true)}{children.map(k=>item(k,true))}</div>}
+      {hasChildren&&<div className="ft-nav-children" id={control} hidden={!open}>{interventionLink&&link(base+"/intervencije","Intervencije","flame","intervencije",true)}{children.map(k=>item(k,true))}</div>}
     </div>;
   };
   return <aside id="ft-sidebar" className="sidebar" aria-label="Glavni izbornik">
@@ -49,10 +49,10 @@ export default function Sidebar({onClose}){
         {NAV_GROUPS.filter(g=>g.id!=="society"||role!=="admin").map(group)}
         {role==="admin"&&<div className="ft-nav-group ft-nav-admin">
           <button type="button" className="ft-nav-section" aria-expanded={!!expanded.admin} aria-controls="ft-nav-admin" onClick={()=>toggle("admin")}><FireTrackIcon name="settings"/><span>Administracija</span><FireTrackIcon name="chevronDown" className="ft-nav-arrow"/></button>
-          <div className="ft-nav-children" id="ft-nav-admin" hidden={!expanded.admin}>{adminItems.map(m=>link(base+m.path,m.label,null,m.key,true))}</div>
+          <div className="ft-nav-children" id="ft-nav-admin" hidden={!expanded.admin}>{adminItems.map(m=>link(base+m.path,m.label,m.icon,m.key,true))}</div>
         </div>}
       </>}
-      {active&&link("/moj-profil","Moj profil","users")}
+      {active&&link("/moj-profil","Moj profil","user")}
     </nav>
   </aside>;
 }

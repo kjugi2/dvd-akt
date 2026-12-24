@@ -12,6 +12,11 @@
 .ft-pwa-offline{border-color:#d09a4c}
 .ft-pwa-update{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .ft-pwa-update button{padding:9px 13px!important;border:1px solid #b72924!important;background:#b72924!important;color:#fff!important;font-size:13px!important;border-radius:8px!important;white-space:nowrap;min-width:0!important}
+.ft-pwa-update-copy{flex:1;min-width:0;overflow-wrap:break-word}
+.ft-pwa-update button{flex-shrink:0}
+.ft-pwa-update button.ft-pwa-dismiss{display:grid;place-items:center;flex:0 0 34px;width:34px;height:40px;padding:0!important;border:1px solid transparent!important;background:transparent!important;color:#e5e5e5!important;box-shadow:none!important}
+.ft-pwa-update button.ft-pwa-dismiss:hover:not(:disabled){background:#41464d!important;border-color:#555b62!important;color:#fff!important}
+.ft-pwa-update button.ft-pwa-dismiss:focus-visible{outline:2px solid #ff8078;outline-offset:1px}
 .ft-pwa-update button:disabled{opacity:.55}
 .home-heading-actions{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}
 @media(max-width:600px){.home-heading-actions{width:100%}.home-heading-actions .fi-primary{flex:1}.ft-pwa-notice{right:10px;width:calc(100% - 20px)}}

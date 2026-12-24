@@ -61,6 +61,9 @@ test("Svaki modul ima ikonu, a navigacija zadržava postojeće kontrole pristupa
   const sidebar=readFileSync("src/components/Sidebar.jsx","utf8");
   const map=icons.split("MODULE_ICONS=Object.freeze({")[1].split("});")[0];
   for(const [key] of MODULES)assert.match(map,new RegExp("\\b"+key+':"'));
+  assert.match(sidebar,/MODULE_ICONS\[key\],key,child/);
+  assert.match(sidebar,/adminItems\.map\(m=>link\(base\+m\.path,m\.label,m\.icon,m\.key,true\)\)/);
+  assert.match(sidebar,/className=\{linkClass\(child\)\}><FireTrackIcon name=\{icon\}\/>/);
   assert.match(sidebar,/mayView\(session,key\)/);
   assert.match(sidebar,/mayViewYouth\(session\)/);
   assert.match(sidebar,/role==="admin"/);

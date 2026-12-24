@@ -21,9 +21,9 @@
 #ft-sidebar .ft-nav-expand{width:33px;min-height:33px;display:grid;place-items:center;flex-shrink:0;border:0;background:transparent;border-radius:6px;color:#b9bec5;padding:0}
 #ft-sidebar .ft-nav-arrow,#ft-sidebar .ft-nav-expand svg{width:14px;height:14px;transition:transform .15s ease}
 #ft-sidebar [aria-expanded=false] .ft-nav-arrow,#ft-sidebar .ft-nav-expand[aria-expanded=false] svg{transform:rotate(-90deg)}
-#ft-sidebar .ft-nav-children{display:grid;gap:1px;margin:0 0 0 17px;padding-left:9px;border-left:1px solid #474747}
+#ft-sidebar .ft-nav-children{display:grid;gap:1px;margin:0 0 0 15px;padding-left:6px;border-left:1px solid #474747}
 #ft-sidebar .ft-nav-children[hidden]{display:none}
-#ft-sidebar .nav-child{min-height:30px;font-size:12px;padding:6px 8px;color:#cecece}
+#ft-sidebar .nav-child{min-height:30px;font-size:12px;padding:6px 7px;gap:8px;color:#cecece}
 #ft-sidebar .nav-child.active{color:#fff}
 #ft-sidebar .nav-child .ft-line-icon{width:14px;height:14px;flex-basis:14px}
 #ft-sidebar .ft-nav-admin{border-top:1px solid #414141;padding-top:5px;margin-top:5px}

@@ -37,7 +37,7 @@ export default function MojProfil(){
   const events=useServerProfileData(canEvents?collection(db,"orgs",orgId,"dogadaji"):null,scope+":events:"+canEvents);
   const avatar=useProfilePhoto(session),avatarScope=(isSuperAdmin?"super":orgId)+":"+user?.uid;
   const [year,setYear]=useState(String(new Date().getFullYear())),[draft,setDraft]=useState(null),[photoDraft,setPhotoDraft]=useState(null),[notice,setNotice]=useState(null),[busy,setBusy]=useState(""),[revision,setRevision]=useState(0);
-  const scopeRef=useRef(null);scopeRef.current=avatarScope;
+  const photoInput=useRef(null),scopeRef=useRef(null);scopeRef.current=avatarScope;
   useEffect(()=>{setDraft(null);setPhotoDraft(null);setNotice(null);setBusy("");},[scope,avatarScope]);
   if(loading)return <p>Učitavanje profila…</p>;
   if(!active||!user)return <p>Nemaš aktivan pristup. Javi se administratoru.</p>;
@@ -45,6 +45,12 @@ export default function MojProfil(){
   const contactSource=isSuperAdmin?(avatar.status==="ready"?avatar.data:null):member;
   const photo=avatar.data?.photo||"",preview=photoDraft?.value??photo;
   const canEditContact=!!contactSource;
+  const contactUnavailable=isSuperAdmin
+    ? (avatar.status==="loading"?"Učitavanje privatnih kontaktnih podataka…":"Privatni kontaktni podaci nisu dostupni. Provjeri je li objavljena najnovija verzija Firestore pravila.")
+    : !clanId?"Račun nije povezan sa zapisom člana. Administrator treba povezati postojeći račun s članom u kartici Korisnici i dozvole."
+    : personal.status==="loading"?"Učitavanje osobnih podataka…"
+    : personal.status==="error"?"Osobne podatke nije moguće učitati. Provjeri pristup i sigurnosna pravila."
+    :"Povezani zapis člana nije pronađen. Obrati se administratoru.";
   function editContact(){setDraft({original:profileContact(contactSource),value:profileContact(contactSource)});setNotice(null);}
   async function pickPhoto(e){
     const file=e.target.files?.[0];e.target.value="";if(!file||busy||avatar.status!=="ready")return;
@@ -85,21 +91,22 @@ export default function MojProfil(){
   return <div className="ft-profile" data-account-revision={revision}>
     <header className="ft-profile-heading"><div><h1>Moj profil</h1><p>Osobni podaci, načini prijave i moje evidencije.</p></div></header>
     <section className="ft-profile-card ft-profile-identity"><div className="ft-profile-avatar">{preview?<img src={preview} alt="Profilna fotografija"/>:<FireTrackIcon name="users" size={30}/>}</div><div className="ft-profile-identity-copy"><h2>{name}</h2><p>{isSuperAdmin?roleNames.superadmin:roleNames[role]}{orgName?" · "+orgName:""}</p><p>{user.email}</p>
-      <div className="ft-profile-actions"><label className="ft-profile-upload"><FireTrackIcon name="users" size={15}/> {photo?"Promijeni fotografiju":"Dodaj profilnu fotografiju"}<input type="file" accept="image/jpeg,image/png,image/webp" disabled={!!busy||avatar.status!=="ready"} onChange={pickPhoto}/></label>
+      <div className="ft-profile-actions"><input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" hidden disabled={!!busy||avatar.status!=="ready"} onChange={pickPhoto}/>
+      <button type="button" className="ft-profile-primary ft-profile-upload" disabled={!!busy||avatar.status!=="ready"} onClick={()=>photoInput.current?.click()}><FireTrackIcon name="user" size={16}/> {photo?"Promijeni fotografiju":"Dodaj profilnu fotografiju"}</button>
       {photo&&!photoDraft&&<button type="button" className="ft-profile-secondary" disabled={!!busy} onClick={()=>setPhotoDraft({original:photo,value:""})}>Ukloni</button>}
       {photoDraft&&<><button type="button" className="ft-profile-primary" disabled={!!busy} onClick={()=>void action("photo")}>Spremi fotografiju</button><button type="button" className="ft-profile-secondary" disabled={!!busy} onClick={()=>setPhotoDraft(null)}>Odustani</button></>}</div>
-      {avatar.status==="loading"&&<p>Učitavanje fotografije…</p>}{avatar.status==="error"&&<p>Fotografija trenutno nije dostupna.</p>}
+      {avatar.status==="loading"&&<p>Učitavanje fotografije…</p>}{avatar.status==="error"&&<p role="alert">Fotografija trenutno nije dostupna. Provjeri najnovija sigurnosna pravila. <button type="button" className="ft-profile-secondary" onClick={avatar.retry}>Pokušaj ponovno</button></p>}
     </div></section>
     {notice&&<p role={notice.ok?"status":"alert"} className={"ft-profile-notice "+(notice.ok?"ok":"error")}>{notice.text}</p>}
     <div className="ft-profile-grid">
     <section className="ft-profile-card"><h2>Osobni podaci</h2>
       <dl><dt>E-mail za prijavu</dt><dd>{user.email||"—"}</dd></dl>
       {member&&<dl><dt>Ime i prezime</dt><dd>{[member.ime,member.prezime].filter(Boolean).join(" ")||name}</dd><dt>Uloga</dt><dd>{displayMemberRole(member.uloga)||"—"}</dd><dt>Datum rođenja</dt><dd>{formatMemberDate(member.datumRodenja)||"—"}</dd><dt>OIB</dt><dd>{member.oib||"—"}</dd><dt>Čin</dt><dd>{member.cin||"—"}</dd><dt>Dužnosti</dt><dd>{normalizeSpecialties(member.duznosti).join(", ")||"—"}</dd><dt>Specijalnosti</dt><dd>{normalizeSpecialties(member.specijalnosti).join(", ")||"—"}</dd><dt>Liječnički vrijedi do</dt><dd>{formatMemberDate(member.lijecnicki)||"—"}</dd></dl>}
-      {canEditContact?<><div className="ft-profile-section-head"><h2>Kontaktni podaci</h2>{!draft&&<button type="button" className="ft-profile-secondary" disabled={!!busy} onClick={editContact}>Uredi podatke</button>}</div>
-      {draft?<form onSubmit={e=>{e.preventDefault();void action("contact");}}>{PROFILE_CONTACT_KEYS.map(k=><label key={k}>{PROFILE_LABELS[k]}<input type={k==="email"?"email":k==="telefon"?"tel":"text"} maxLength={k==="email"?160:k==="telefon"?40:180} autoComplete={k==="adresa"?"street-address":k==="telefon"?"tel":"email"} value={draft.value[k]} disabled={!!busy} onChange={e=>setDraft(d=>({...d,value:{...d.value,[k]:e.target.value}}))}/></label>)}
+      <div className="ft-profile-section-head"><h2>Kontaktni podaci</h2>{!draft&&<button type="button" className="ft-profile-primary" disabled={!!busy||!canEditContact} onClick={editContact}>Uredi podatke</button>}</div>
+      {canEditContact?<>{draft?<form onSubmit={e=>{e.preventDefault();void action("contact");}}>{PROFILE_CONTACT_KEYS.map(k=><label key={k}>{PROFILE_LABELS[k]}<input type={k==="email"?"email":k==="telefon"?"tel":"text"} maxLength={k==="email"?160:k==="telefon"?40:180} autoComplete={k==="adresa"?"street-address":k==="telefon"?"tel":"email"} value={draft.value[k]} disabled={!!busy} onChange={e=>setDraft(d=>({...d,value:{...d.value,[k]:e.target.value}}))}/></label>)}
       <p className="ft-profile-muted">Kontaktni e-mail ne mijenja e-mail za prijavu.{!isSuperAdmin?" Administrator će dobiti obavijest o izmijenjenim poljima.":""}</p><div className="ft-profile-actions"><button type="submit" className="ft-profile-primary" disabled={!!busy}>Spremi podatke</button><button type="button" className="ft-profile-secondary" disabled={!!busy} onClick={()=>setDraft(null)}>Odustani</button></div></form>:<dl>{PROFILE_CONTACT_KEYS.map(k=><div className="ft-profile-contact-row" key={k}><dt>{PROFILE_LABELS[k]}</dt><dd>{contactSource[k]||"—"}</dd></div>)}</dl>}
       {!isSuperAdmin&&<p className="ft-profile-muted">Za izmjene službenih podataka poput imena, datuma rođenja, OIB-a, čina, dužnosti, specijalnosti i liječničkog obrati se ovlaštenoj osobi.</p>}
-      {isSuperAdmin&&<p className="ft-profile-muted">Ovo su privatni kontaktni podaci SuperAdmin računa, nisu povezani s članskom evidencijom pojedinog DVD-a.</p>}</>:<p>{personal.status==="loading"||isSuperAdmin&&avatar.status==="loading"?"Učitavanje podataka…":personal.status==="error"||isSuperAdmin&&avatar.status==="error"?"Podaci nisu dostupni.":"Račun nije povezan sa zapisom člana. Za povezivanje se obrati administratoru."}</p>}
+      {isSuperAdmin&&<p className="ft-profile-muted">Ovo su privatni kontaktni podaci SuperAdmin računa, nisu povezani s članskom evidencijom pojedinog DVD-a.</p>}</>:<p role="status">{contactUnavailable}</p>}
     </section>
     <section className="ft-profile-card"><h2>Prijava i sigurnost</h2>
       <div className="ft-profile-auth"><GoogleMark/><div><strong>Google račun</strong><p>{linkedGoogle?linkedGoogle.email||"Povezan":"Nije povezan"}</p></div></div>

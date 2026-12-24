@@ -1,5 +1,8 @@
 /* Small, dependency-free outline icons shared by navigation and the dashboard. */
 const shapes={
+  flame:<path d="M12 22c-4.4 0-7.5-3-7.5-7 0-3.5 2-5.8 4.2-8-.1 2.5 1 3.8 2.2 4.6-.3-3.5 1.1-7 4.1-10.1-.1 4 1.1 6 2.8 8.2 1.2 1.5 1.7 3.2 1.7 5.3 0 4-3.1 7-7.5 7zM12 22c-2.2-.5-3.4-2-3.4-4 0-1.6 1-3.1 3.4-5.1 2.4 2 3.4 3.5 3.4 5.1 0 2-1.2 3.5-3.4 4z"/>,
+  user:<><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></>,
+  memberCard:<><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8" cy="10" r="2"/><path d="M5 16v-1a3 3 0 0 1 6 0v1M14 10h4m-4 4h4"/></>,
   megaphone:<><path d="M3 9v6h5l11 5V4L8 9zm5 6 2 6h3l-2-5"/></>,
   bell:<><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></>,
   pin:<><path d="M12 22s-7-8-7-13a7 7 0 1 1 14 0c0 5-7 13-7 13z"/><circle cx="12" cy="9" r="2"/></>,
@@ -37,7 +40,7 @@ const shapes={
 };
 export const MODULE_ICONS=Object.freeze({
   oglasnaPloca:"megaphone",postavkeDrustva:"settings",
-  prijedlozi:"document",zadaci:"clipboard",kalendar:"calendar",najamDoma:"building",preglediVozila:"checkbook",popisOpreme:"boxes",qrOprema:"qr",gorivo:"fuel",osobnaOprema:"shield",hidranti:"pin",
+  prijedlozi:"document",zadaci:"clipboard",kalendar:"calendar",najamDoma:"building",preglediVozila:"checkbook",popisOpreme:"boxes",qrOprema:"qr",gorivo:"fuel",osobnaOprema:"memberCard",hidranti:"pin",
   dogadaji:"calendar",oprema:"equipment",aktivnosti:"list",statistika:"chart",
   clanovi:"users",podmladak:"youth",vozila:"truck",kilometraza:"gauge",odrzavanjeVozila:"wrench",zaduzenja:"clipboard",posudbe:"loan",
   kontrolnaKnjiga:"checkbook",inventar:"boxes",atesti:"shield",izvjestajiSjednica:"document",

@@ -1,4 +1,6 @@
 import {createContext,useContext,useEffect,useRef,useState} from "react";
+import {onAuthStateChanged} from "firebase/auth";
+import {auth} from "../lib/firebase";
 import {installedMode,installHelp} from "./pwaUtils";
 import "./Pwa.css";
 
@@ -18,7 +20,10 @@ export function PwaProvider({children}){
   const [prompt,setPrompt]=useState(null),[installed,setInstalled]=useState(()=>installedMode());
   const [online,setOnline]=useState(()=>navigator.onLine!==false);
   const [waiting,setWaiting]=useState(null),[updating,setUpdating]=useState(false);
+  const [dismissedWorker,setDismissedWorker]=useState(null);
   const requested=useRef(false);
+  // Postponing an update is temporary: the next sign-in can show it again.
+  useEffect(()=>onAuthStateChanged(auth,user=>{if(user)setDismissedWorker(null);}),[]);
   useEffect(()=>{
     const capture=e=>{e.preventDefault();setPrompt(e);};
     const done=()=>{setInstalled(true);setPrompt(null);};
@@ -70,11 +75,12 @@ export function PwaProvider({children}){
     try{waiting.postMessage({type:"FT_ACTIVATE_UPDATE"});}
     catch{requested.current=false;setUpdating(false);}
   }
+  const showUpdate=!!waiting && (updating || waiting!==dismissedWorker);
   return <PwaContext.Provider value={{installed,install,canPrompt:!!prompt}}>
     {children}
-    {(!online||waiting)&&<aside className="ft-pwa-notice" aria-live="polite">
+    {(!online||showUpdate)&&<aside className="ft-pwa-notice" aria-live="polite">
       {!online&&<div className="ft-pwa-offline"><strong>Nema internetske veze</strong><span>Pričekaj vezu prije unosa ili spremanja podataka.</span></div>}
-      {waiting&&<div className="ft-pwa-update"><div><strong>Dostupna je nova verzija FireTracka</strong><span>Spremi promjene prije ažuriranja.</span></div><button type="button" onClick={update} disabled={updating||!online}>{updating?"Ažuriranje…":"Ažuriraj"}</button></div>}
+      {showUpdate&&<div className="ft-pwa-update"><div className="ft-pwa-update-copy"><strong>Dostupna je nova verzija FireTracka</strong><span>Spremi promjene prije ažuriranja.</span></div><button type="button" onClick={update} disabled={updating||!online}>{updating?"Ažuriranje…":"Ažuriraj"}</button><button type="button" className="ft-pwa-dismiss" onClick={()=>setDismissedWorker(waiting)} disabled={updating} aria-label="Zatvori obavijest o ažuriranju do sljedeće prijave" title="Podsjeti pri sljedećoj prijavi"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>}
     </aside>}
   </PwaContext.Provider>;
 }

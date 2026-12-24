@@ -64,3 +64,13 @@ test("Obavijest o profilu vidi admin, ne otkriva nove vrijednosti ni tuđu fotog
   assert(!JSON.stringify(result).includes("Skriveno"));
   assert.equal(makeNotices({...session,role:"member",permissions:{clanovi:3}},data,ready).find(x=>x.kind==="profile"),undefined);
 });
+
+test("Profil prikazuje jasne kontrole neovisno o povezivanju; uređivanje članstva ostaje zaštićeno",()=>{
+ const page=readFileSync("src/pages/MojProfil.jsx","utf8");
+ assert.match(page,/className="ft-profile-primary ft-profile-upload" disabled=\{!!busy\|\|avatar.status!=="ready"\} onClick=\{\(\)=>photoInput.current\?\.click\(\)\}/);
+ assert.match(page,/hidden disabled=\{!!busy\|\|avatar.status!=="ready"\}/);
+ assert.match(page,/disabled=\{!!busy\|\|!canEditContact\} onClick=\{editContact\}>Uredi podatke/);
+ assert.match(page,/isSuperAdmin\?\(avatar.status==="ready"\?avatar.data:null\):member/);
+ assert.match(page,/!clanId\?"Račun nije povezan/);
+ assert.match(page,/onClick=\{avatar.retry\}/);
+});

@@ -35,10 +35,11 @@
 .ft-profile-avatar img,.ft-user-avatar img{width:100%;height:100%;object-fit:cover;display:block}
 .ft-user-avatar{overflow:hidden}
 .ft-profile-identity-copy{min-width:0;flex:1}
+.ft-profile input[type=file][hidden]{display:none!important}
 .ft-profile-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
-.ft-profile-upload{display:inline-flex;align-items:center;gap:6px;position:relative;cursor:pointer;padding:9px 12px;border:1px solid var(--ft-border,#ddd);background:var(--ft-muted-surface,#f8f9fb);color:var(--ft-text,#222);border-radius:8px;font-size:13px;font-weight:650;overflow:hidden}
-.ft-profile-upload input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
-.ft-profile-upload:focus-within{outline:2px solid #b72924;outline-offset:2px}.ft-profile-upload:has(input:disabled){opacity:.5;cursor:not-allowed}
+.ft-profile-upload{display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;font-size:13px;font-weight:650;white-space:normal;text-align:center}
+.ft-profile button:disabled{opacity:.55;cursor:not-allowed}
+.ft-profile-upload:focus-visible{outline:2px solid #e45b53;outline-offset:2px}
 .ft-profile-contact-row{display:contents}
 .ft-profile form input{box-sizing:border-box;width:100%;padding:10px 12px;border-radius:8px;font-family:inherit}
 .ft-profile .ft-profile-section-head h2{margin:0}

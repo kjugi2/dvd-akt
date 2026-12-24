@@ -53,3 +53,12 @@ test("Instalacija i dobrovoljno ažuriranje povezani su s prijavom i početnom; 
  for(const path of ["src/pages/Prijava.jsx","src/pages/Pocetna.jsx"])assert.match(readFileSync(path,"utf8"),/<PwaInstall\/>/);
  assert.match(readFileSync("vite.config.js","utf8"),/fileName:'sw.js'/);
 });
+
+test("Zatvaranje obavijesti ne aktivira ažuriranje i nova prijava ponovno prikazuje verziju",()=>{
+ const source=readFileSync("src/pwa/PwaProvider.jsx","utf8");
+ assert.match(source,/onAuthStateChanged\(auth,user=>\{if\(user\)setDismissedWorker\(null\);\}\)/);
+ assert.match(source,/showUpdate=!!waiting && \(updating \|\| waiting!==dismissedWorker\)/);
+ assert.match(source,/\(!online\|\|showUpdate\)/);
+ assert.match(source,/className="ft-pwa-dismiss" onClick=\{\(\)=>setDismissedWorker\(waiting\)\} disabled=\{updating\}/);
+ assert.doesNotMatch(source,/sessionStorage|localStorage/);
+});

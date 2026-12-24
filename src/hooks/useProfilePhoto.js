@@ -5,7 +5,8 @@ import {avatarRef} from "../services/profile";
 import {validAvatar} from "../pages/profileUtils";
 export default function useProfilePhoto(session){
   const scope=session.active&&!session.loading&&session.user?.uid&&(session.isSuperAdmin||session.orgId)?(session.isSuperAdmin?"super":session.orgId)+":"+session.user.uid:null;
-  const [state,setState]=useState({scope:null,status:"loading",data:null});
+  const [state,setState]=useState({scope:null,status:"loading",data:null}),[revision,setRevision]=useState(0);
+  const retry=()=>{setState({scope:null,status:"loading",data:null});setRevision(v=>v+1);};
   useEffect(()=>{
     if(!scope)return;
     let live=true;
@@ -15,6 +16,6 @@ export default function useProfilePhoto(session){
       setState({scope,status:"ready",data:{...data,photo:validAvatar(data.photo)?data.photo:""}});
     },()=>{if(live)setState({scope,status:"error",data:null});});
     return()=>{live=false;stop();};
-  },[scope]);
-  return scope&&state.scope===scope?state:{status:scope?"loading":"unavailable",data:null};
+  },[scope,revision]);
+  return {...(scope&&state.scope===scope?state:{status:scope?"loading":"unavailable",data:null}),retry};
 }
