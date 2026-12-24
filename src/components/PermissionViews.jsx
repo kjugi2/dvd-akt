@@ -1,3 +1,6 @@
+import InterventionLockAction from "./InterventionLockAction";
+import useInterventionUnlock from "../hooks/useInterventionUnlock";
+import {isInterventionLocked} from "../pages/interventionLockUtils";
 import PushSettings from "../pwa/PushSettings";
 import {useState} from "react";
 import {Link} from "react-router-dom";
@@ -68,26 +71,27 @@ function InventoryArchive({orgId,record}){
   }
   return <>{!rows&&<button className="perm-quiet" onClick={load}>Prikaži stavke zapisnika</button>}{error&&<Notice error>{error}</Notice>}{rows&&<Detail value={rows}/>}</>;
 }
-export function ReadonlyModule({module}){
-  const {orgId}=useActiveOrg();
+export function ReadonlyModule({module,interventionsOnly=false}){
+  const session=useActiveOrg(),{orgId}=session,canUnlock=useInterventionUnlock(session);
   const names=module==="aktivnosti"?["aktivnostiKategorije","aktivnosti"]:module==="zaduzenja"?["zaduzenja","skladiste"]:module==="inventar"?["inventar","inventure"]:[module];
   const {data,ready,error}=useBookData(orgId,names);
   const [search,setSearch]=useState(""),[selected,setSelected]=useState(null),[tab,setTab]=useState(module);
   const collection=names.includes(tab)?tab:module;
-  const rows=(data[collection]||[]).filter(r=>r.id!=="__firetrack_book_revision"&&r.id!==INTERVENTION_CATALOG_ID).map(r=>({...r,...(collection==="dogadaji"?{vrstaDogadaja:eventGroupLabel(eventGroup(r))}:{}),...(collection==="clanovi"?{uloga:displayMemberRole(r.uloga)}:{}),...(collection==="vozila"?{name:vehicleLabel(r),...Object.fromEntries(VEHICLE_SPEC_FIELDS.map(f=>[f.key,vehicleSpecDisplay(r[f.key])]))}:{}),...(collection==="aktivnosti"?{kategorijaId:data.aktivnostiKategorije?.find(c=>c.id===r.kategorijaId)?.naziv||r.kategorijaId}:{})}));
+  const rows=(data[collection]||[]).filter(r=>r.id!=="__firetrack_book_revision"&&r.id!==INTERVENTION_CATALOG_ID&&(!interventionsOnly||eventGroup(r)==="intervention")).map(r=>({...r,...(collection==="dogadaji"?{vrstaDogadaja:eventGroupLabel(eventGroup(r))}:{}),...(collection==="clanovi"?{uloga:displayMemberRole(r.uloga)}:{}),...(collection==="vozila"?{name:vehicleLabel(r),...Object.fromEntries(VEHICLE_SPEC_FIELDS.map(f=>[f.key,vehicleSpecDisplay(r[f.key])]))}:{}),...(collection==="aktivnosti"?{kategorijaId:data.aktivnostiKategorije?.find(c=>c.id===r.kategorijaId)?.naziv||r.kategorijaId}:{})}));
   const visible=rows.filter(r=>JSON.stringify(r).toLocaleLowerCase("hr").includes(search.toLocaleLowerCase("hr")));
   const selectedRow=rows.find(r=>r.id===selected);
+  const rawEvent=collection==="dogadaji"?(data.dogadaji||[]).find(r=>r.id===selected):null;
   const columns=(layouts[collection]||[["naziv","Naziv"],["inv","Inv. broj"],["kolicina","Količina"]]).map(([key,label])=>({key,label,render:r=>display(r[key])}));
-  return <div className="perm-page ft-insights"><header className="perm-header"><div><h2>{LABELS[module]}</h2><p>Pristup za pregled evidencije.</p></div></header>
+  return <div className="perm-page ft-insights"><header className="perm-header"><div><h2>{interventionsOnly?"Intervencije":LABELS[module]}</h2><p>Pristup za pregled evidencije.</p></div></header>
     {module==="aktivnosti"&&<div className="ft-books ft-catalog"><InterventionCatalog orgId={orgId} catalog={interventionCatalogState(data.aktivnostiKategorije?.find(r=>r.id===INTERVENTION_CATALOG_ID))} ready={ready} canEdit={false} canDelete={false} query={search}/></div>}
     {names.length>1&&<div className="perm-presets">{names.map(n=><button type="button" className="perm-quiet" key={n} onClick={()=>{setTab(n);setSelected(null);}}>{({aktivnostiKategorije:"Kategorije",aktivnosti:"Aktivnosti",zaduzenja:"Zaduženja",skladiste:"Ručna zaliha",inventar:"Trenutno stanje",inventure:"Zapisnici inventure"})[n]}</button>)}</div>}
     <section className="perm-panel"><input aria-label="Pretraži evidenciju" type="search" placeholder="Pretraži evidenciju…" value={search} onChange={e=>setSearch(e.target.value)}/>
       {error?<Notice error>{error}</Notice>:!ready?<Notice>Učitavanje…</Notice>:<Table rows={visible} columns={[...columns,{key:"detail",label:"Pregled",render:r=><button className="perm-quiet" onClick={()=>setSelected(r.id)}>Detalji</button>}]} empty="Nema zapisa za ovaj prikaz."/>}
     </section>
-    {selectedRow&&<section className="perm-panel"><div className="perm-form-head"><h3>Detalji zapisa</h3><button className="perm-quiet" onClick={()=>setSelected(null)}>Zatvori</button></div><Detail value={selectedRow}/>{collection==="inventure"&&<InventoryArchive orgId={orgId} record={selectedRow}/>}</section>}
+    {selectedRow&&<section className="perm-panel"><div className="perm-form-head"><h3>Detalji zapisa</h3><button className="perm-quiet" onClick={()=>setSelected(null)}>Zatvori</button></div><Detail value={selectedRow}/>{rawEvent&&(eventGroup(rawEvent)==="intervention"||isInterventionLocked(rawEvent))&&<><p>{isInterventionLocked(rawEvent)?"🔒 Intervencija je zaključana.":"Intervencija nije zaključana."}</p><InterventionLockAction event={rawEvent} session={session} canLock={mayEdit(session,"dogadaji")} canUnlock={canUnlock} className="perm-quiet"/></>}{collection==="inventure"&&<InventoryArchive orgId={orgId} record={selectedRow}/>}</section>}
   </div>;
 }
-export function PermissionPage({module,children}){
+export function PermissionPage({module,children,interventionsOnly=false}){
   const session=useActiveOrg();
   if(session.loading)return <p>Učitavanje pristupa…</p>;
   if(!mayView(session,module))return <div className="perm-page"><div className="perm-notice perm-error"><strong>Nemaš pristup ovoj kartici.</strong><p>Za pristup se obrati administratoru DVD-a.</p></div><Link to={"/app/"+session.orgId}>Natrag na početnu</Link></div>;
@@ -98,5 +102,5 @@ export function PermissionPage({module,children}){
   if(["statistika","izvjestajiSjednica","podmladak","kilometraza","odrzavanjeVozila"].includes(module)&&!dependencies)return <div className="perm-page"><Notice>Za izračun izvještaja administrator mora dodijeliti povezane preglede: {(DEPENDENCIES[module]||[]).filter(k=>!mayView(session,k)).map(k=>LABELS[k]).join(", ")}.</Notice></div>;
   if(["podmladak","kilometraza","odrzavanjeVozila"].includes(module))return children;
   if(module==="posudbe"||module==="clanovi"||module==="statistika"||module==="atesti"||module==="izvjestajiSjednica"||(["dogadaji","oprema","aktivnosti"].includes(module)||mayEdit(session,module))&&dependencies)return <>{!mayEdit(session,module)&&<div className="perm-notice">Način pregleda – promjene su dopuštene samo prema dodijeljenim ovlastima.</div>}{children}</>;
-  return <ReadonlyModule module={module}/>;
+  return <ReadonlyModule module={module} interventionsOnly={interventionsOnly}/>;
 }

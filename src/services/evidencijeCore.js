@@ -263,6 +263,7 @@ function removeOperationalEvent(org,id){
   return mutate(org,["dogadaji","vozila"],data=>{
     const row=data.dogadaji.find(e=>e.id===id);
     if(!row)throw Error("Događaj više nije dostupan.");
+    if(row.interventionLock?.locked===true)throw Error("Intervencija je zaključana.");
     if(data.vozila.some(v=>(v.operativniIzlasci||[]).some(t=>t.eventId===id)))throw Error("Događaj ima povezanu povijest izlazaka vozila i ne može se obrisati.");
     return {checks:[docCheck("dogadaji",row)],writes:[{name:"dogadaji",id,remove:true,removePhotos:!!row.intervencijaFotoCount}]};
   });

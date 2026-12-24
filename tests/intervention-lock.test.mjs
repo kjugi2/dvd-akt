@@ -1,0 +1,34 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {isCommander,isInterventionLocked,mayUnlockIntervention,mayLockIntervention} from "../src/pages/interventionLockUtils.js";
+import {filterEvents} from "../src/pages/dogadajiUtils.js";
+const member={role:"member",active:true,loading:false,clanId:"x",permissions:{dogadaji:3}};
+test("Samo administrator ili povezan stvarni zapovjednik s pristupom događajima smije otključati",()=>{
+ const commander={id:"x",duznosti:["Zapovjednik"]};
+ assert.equal(mayUnlockIntervention(member,commander),true);
+ assert.equal(mayUnlockIntervention({...member,permissions:{dogadaji:1}},commander),true);
+ for(const m of [{id:"x",duznosti:["Zamjenik zapovjednika"]},{id:"x",duznosti:["Član zapovjedništva"]},{id:"other",duznosti:["Zapovjednik"]},null])assert.equal(mayUnlockIntervention(member,m),false);
+ assert.equal(isCommander({uloga:"Zapovjednik"}),true);
+ assert.equal(isCommander({duznosti:"Zapovjednik"}),true);
+ assert.equal(mayUnlockIntervention({...member,role:"admin"},null),true);
+ assert.equal(mayUnlockIntervention({...member,active:false},commander),false);
+ assert.equal(mayUnlockIntervention({...member,permissions:{}},commander),false);
+ assert.equal(mayLockIntervention(member),true);
+ assert.equal(mayLockIntervention({...member,permissions:{dogadaji:1}}),false);
+ assert.equal(isInterventionLocked({}),false);
+ assert.equal(isInterventionLocked({interventionLock:{locked:false}}),false);
+ assert.equal(isInterventionLocked({interventionLock:{locked:true}}),true);
+});
+test("Posebna kartica prikazuje samo intervencije i koristi isti pristup događajima",()=>{
+ const events=[{id:"a",vrstaDogadaja:"intervention"},{id:"b",vrstaDogadaja:"training"},{id:"c",vrstaDogadaja:"activity",vrstaDogadajaVersion:2}];
+ assert.deepEqual(filterEvents(events,{group:"intervention"}).map(r=>r.id),["a"]);
+ const sidebar=readFileSync("src/components/Sidebar.jsx","utf8");
+ const routes=readFileSync("src/components/AppOrgRoutes.jsx","utf8");
+ const page=readFileSync("src/pages/Dogadaji.jsx","utf8");
+ assert.match(sidebar,/g.id==="events"&&keys.includes\("dogadaji"\)/);
+ assert.match(routes,/path="\/intervencije" element=\{<PermissionPage module="dogadaji" interventionsOnly>/);
+ assert.match(page,/group:interventionsOnly\?"intervention"/);
+ assert.match(page,/canEdit=\{canEdit&&!isInterventionLocked\(d\)\}/);
+ assert.match(page,/canDelete=\{canDelete&&!isInterventionLocked\(d\)\}/);
+});

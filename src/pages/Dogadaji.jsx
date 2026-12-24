@@ -1,3 +1,6 @@
+import InterventionLockAction from "../components/InterventionLockAction";
+import useInterventionUnlock from "../hooks/useInterventionUnlock";
+import {isInterventionLocked} from "./interventionLockUtils";
 import FilterDisclosure from "../components/FilterDisclosure";
 // src/pages/Dogadaji.jsx
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -38,13 +41,14 @@ import {
   AktivnostiAPI,
 } from "../services/db";
 
-export default function Dogadaji({ dogadaji, clanovi, vozila }) {
+export default function Dogadaji({ dogadaji, clanovi, vozila, interventionsOnly=false }) {
   const { orgId } = useParams();
   const session=useActiveOrg(),canEdit=mayEdit(session,"dogadaji"),canDelete=mayDelete(session,"dogadaji");
+  const canUnlock=useInterventionUnlock(session);
   const [searchParams, setSearchParams] = useSearchParams();
   const vehicleFilter = searchParams.get("vozilo") || "";
   const linkedEvent = searchParams.get("dogadaj") || "";
-  const groupFilter=EVENT_GROUPS.some(([id])=>id===searchParams.get("skupina"))?searchParams.get("skupina"):"";
+  const groupFilter=interventionsOnly?"intervention":EVENT_GROUPS.some(([id])=>id===searchParams.get("skupina"))?searchParams.get("skupina"):"";
   const startNew = searchParams.get("novi") === "1";
   const startAttendance = searchParams.get("vrijeme") === "1";
 
@@ -241,6 +245,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
 
   const saveEvent = async (editAttendance = false) => {
     if (!requiredOk || !orgId || saving || timePickerOpen || photoBusy || photoStatus!=="ready") return;
+    if(editId&&isInterventionLocked((dogadaji||[]).find(d=>d.id===editId))){setFormError("Intervencija je zaključana. Zatvori obrazac.");return;}
     if (kraj && pocetak && kraj < pocetak) {
       setFormError("Kraj događaja ne može biti prije početka.");
       return;
@@ -295,14 +300,14 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
       }
     } catch (e) {
       console.error(e);
-      setFormError(e?.message?.includes("u međuvremenu")?e.message:"Spremanje u bazu nije uspjelo. Pokušaj ponovno.");
+      setFormError((e?.message?.includes("u međuvremenu")||e?.message?.includes("zaključana"))?e.message:"Spremanje u bazu nije uspjelo. Pokušaj ponovno.");
     } finally { setSaving(false); }
   };
 
   const uredi = (id) => {
     if(!canEdit)return;
     const d = (dogadaji || []).find((x) => x.id === id);
-    if (!d) return;
+    if (!d||isInterventionLocked(d)) return;
     editingSnapshot.current=d;setEditId(id);
     setBrojDojavnice(d.brojDojavnice||"");setIntervencijaVrsta(interventionKind(d));setRazlogUlaska(d.razlogUlaska||(eventGroup(d,katList,activityList)==="houseEntry"?d.opis||(d.aktivnostNaziv!==HOUSE_ENTRY_CATEGORY_NAME?d.aktivnostNaziv||"":""):""));
     setManualName(d.intervencijaRucniNaziv||"");setDetails(interventionDetailsDraft(d.intervencijaDetalji));setPhotos([]);setPhotosDirty(false);
@@ -331,7 +336,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   };
 
   const obrisi = async (id) => {
-    if (!orgId||!canDelete) return;
+    if (!orgId||!canDelete||isInterventionLocked((dogadaji||[]).find(d=>d.id===id))) return;
     if (!window.confirm("Sigurno obrisati događaj?")) return;
 
     try {
@@ -364,7 +369,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     equipment: new Map(opremaList.map(o => [o.id,o.naziv])),
     categories: katList, activities:activityList,
   }), [clanovi,vozila,opremaList,katList,activityList]);
-  const filtered = useMemo(() => filterEvents(allEvents, {...filters,vehicleId:vehicleFilter,group:linkedEvent?"":groupFilter}, filterLookups).filter(e=>!linkedEvent||e.id===linkedEvent),[allEvents,filters,filterLookups,vehicleFilter,linkedEvent,groupFilter]);
+  const filtered = useMemo(() => filterEvents(allEvents, {...filters,vehicleId:vehicleFilter,group:interventionsOnly?"intervention":linkedEvent?"":groupFilter}, filterLookups).filter(e=>!linkedEvent||e.id===linkedEvent),[allEvents,filters,filterLookups,vehicleFilter,linkedEvent,groupFilter,interventionsOnly]);
   const interventionCounts=interventionBreakdown(filtered,katList,activityList);
   const summary = useMemo(() => eventSummary(filtered),[filtered]);
   const years = useMemo(() => [...new Set(allEvents.map(e => eventDate(e.pocetak)?.getFullYear()).filter(Boolean))]
@@ -374,8 +379,8 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   const currentPage = Math.min(page,totalPages);
   const visible = filtered.slice((currentPage-1)*pageSize,currentPage*pageSize);
   const groupCount=key=>allEvents.filter(e=>eventGroup(e,katList,activityList)===key).length;
-  const setGroupFilter=value=>{const next=new URLSearchParams(searchParams);if(value)next.set("skupina",value);else next.delete("skupina");next.delete("dogadaj");next.delete("vrijeme");setSearchParams(next,{replace:true});setPage(1);setExpandedId(null);};
-  const hasFilters = !!(groupFilter || filters.query || filters.year || filters.month || filters.category || filters.interventionType || vehicleFilter || linkedEvent);
+  const setGroupFilter=value=>{if(interventionsOnly)return;const next=new URLSearchParams(searchParams);if(value)next.set("skupina",value);else next.delete("skupina");next.delete("dogadaj");next.delete("vrijeme");setSearchParams(next,{replace:true});setPage(1);setExpandedId(null);};
+  const hasFilters = !!((!interventionsOnly&&groupFilter) || filters.query || filters.year || filters.month || filters.category || filters.interventionType || vehicleFilter || linkedEvent);
   const setVehicleFilter = value => {
     const next = new URLSearchParams(searchParams);
     if(value)next.set("vozilo",value);else next.delete("vozilo");
@@ -391,8 +396,8 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     const next=new URLSearchParams(searchParams);next.delete("vozilo");next.delete("dogadaj");next.delete("vrijeme");next.delete("skupina");setSearchParams(next,{replace:true});
     setPage(1); setExpandedId(null);
   };
-  const newEvent = (type) => { if(!canEdit)return;resetForm();const next=EVENT_GROUPS.some(([id])=>id===type)?type:groupFilter||"activity";setGroup(next);if(next==="houseEntry"){setNaziv(HOUSE_ENTRY_CATEGORY_NAME);setLokacija("Vatrogasni dom");}setShowForm(true); };
-  const changeGroup=type=>{if(type===group)return;setGroup(type);if(type==="houseEntry"){setNaziv(prev=>prev.trim()?prev:HOUSE_ENTRY_CATEGORY_NAME);setLokacija(prev=>prev.trim()?prev:"Vatrogasni dom");}else setNaziv(prev=>prev===HOUSE_ENTRY_CATEGORY_NAME?"":prev);setKatId("");setVrstaId("");setSubId("");setManualName("");setRazlogUlaska("");setShowOtherMembers(false);};
+  const newEvent = (type) => { if(!canEdit)return;resetForm();const next=interventionsOnly?"intervention":EVENT_GROUPS.some(([id])=>id===type)?type:groupFilter||"activity";setGroup(next);if(next==="houseEntry"){setNaziv(HOUSE_ENTRY_CATEGORY_NAME);setLokacija("Vatrogasni dom");}setShowForm(true); };
+  const changeGroup=type=>{if(type===group||interventionsOnly)return;setGroup(type);if(type==="houseEntry"){setNaziv(prev=>prev.trim()?prev:HOUSE_ENTRY_CATEGORY_NAME);setLokacija(prev=>prev.trim()?prev:"Vatrogasni dom");}else setNaziv(prev=>prev===HOUSE_ENTRY_CATEGORY_NAME?"":prev);setKatId("");setVrstaId("");setSubId("");setManualName("");setRazlogUlaska("");setShowOtherMembers(false);};
   useEffect(()=>{
     if(linkedEvent){setExpandedId(linkedEvent);setPage(1);}
   },[linkedEvent]);
@@ -406,7 +411,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
   const openTimeEditor = (eventId) => {
     if(!canEdit)return;
     const ev = allEvents.find(e => e.id === eventId);
-    if (!ev) return;
+    if (!ev||isInterventionLocked(ev)) return;
     setTimeEditEvent(ev);
     setTimeEditSelectedIds(memberIds(ev));
     setShowTimeEditor(true);
@@ -428,8 +433,8 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
     <div className="ft-events">
       {reportEvent&&<EventReportDialog key={reportEvent.id} event={reportEvent} group={eventGroup(reportEvent,katList,activityList)} session={session} clanovi={clanovi} vozila={vozila} oprema={opremaList} close={()=>setReportEvent(null)}/>} 
       <header className="ev-page-header">
-        <div><h2>Događaji</h2><p>Evidencija aktivnosti, sudionika i angažirane opreme</p></div>
-        <div className="ev-header-actions"><button type="button" className="ev-primary" disabled={!canEdit} onClick={()=>newEvent()}>+ Dodaj događaj/intervenciju</button></div>
+        <div><h2>{interventionsOnly?"Intervencije":"Događaji"}</h2><p>{interventionsOnly?"Evidencija intervencija, sudionika i angažirane opreme":"Evidencija aktivnosti, sudionika i angažirane opreme"}</p></div>
+        <div className="ev-header-actions"><button type="button" className="ev-primary" disabled={!canEdit} onClick={()=>newEvent()}>{interventionsOnly?"+ Dodaj intervenciju":"+ Dodaj događaj/intervenciju"}</button></div>
       </header>
 
       <section className="ev-stats" aria-label="Sažetak prikazanih događaja">
@@ -441,9 +446,9 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
       </section>
 
       <section className="ev-panel" aria-label="Popis događaja">
-        <div className="ev-panel-header"><h3>Popis događaja</h3><span>{filtered.length} {hasFilters ? "od " + allEvents.length : ""} zapisa</span></div>
-<div className="ev-group-tabs" role="group" aria-label="Vrste događaja">{[["","Svi događaji"],...EVENT_GROUPS.map(([key,label])=>[key,key==="intervention"?"Intervencije":key==="activity"?"Ostale aktivnosti":key==="training"?"Vježbe":label])].map(([key,label])=><button type="button" key={key} className={"ev-quiet"+(groupFilter===key?" ev-group-active":"")} aria-pressed={groupFilter===key} onClick={()=>setGroupFilter(key)}>{label}{key&&<small>{groupCount(key)}</small>}</button>)}</div>
-        <FilterDisclosure active={[filters.query,filters.year,filters.month,filters.category,filters.interventionType,filters.sort!=="newest",vehicleFilter,linkedEvent,groupFilter].filter(Boolean).length} onClear={clearFilters}>
+        <div className="ev-panel-header"><h3>{interventionsOnly?"Popis intervencija":"Popis događaja"}</h3><span>{filtered.length} {hasFilters ? "od " + allEvents.length : ""} zapisa</span></div>
+{!interventionsOnly&&<div className="ev-group-tabs" role="group" aria-label="Vrste događaja">{[["","Svi događaji"],...EVENT_GROUPS.map(([key,label])=>[key,key==="intervention"?"Intervencije":key==="activity"?"Ostale aktivnosti":key==="training"?"Vježbe":label])].map(([key,label])=><button type="button" key={key} className={"ev-quiet"+(groupFilter===key?" ev-group-active":"")} aria-pressed={groupFilter===key} onClick={()=>setGroupFilter(key)}>{label}{key&&<small>{groupCount(key)}</small>}</button>)}</div>}
+        <FilterDisclosure active={[filters.query,filters.year,filters.month,filters.category,filters.interventionType,filters.sort!=="newest",vehicleFilter,linkedEvent,!interventionsOnly&&groupFilter].filter(Boolean).length} onClear={clearFilters}>
         <div className="ev-filters">
           <label className="ev-search"><span>Pretraga</span><input type="search" value={filters.query} onChange={e => updateFilter("query",e.target.value)} placeholder="Naziv, član, lokacija, vozilo…" /></label>
           <label><span>Godina</span><select value={filters.year} onChange={e => updateFilter("year",e.target.value)}><option value="">Sve godine</option>{years.map(y => <option key={y} value={String(y)}>{y}.</option>)}</select></label>
@@ -460,7 +465,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
           <div className="ev-list">
             {visible.map(d => (
               <EventRow key={d.id} d={d} fmt={fmt} expandedId={expandedId} setExpandedId={setExpandedId}
-                canEdit={canEdit} canDelete={canDelete} uredi={uredi} obrisi={obrisi} openTimeEditor={openTimeEditor} onPrintPDF={generatePdf}
+                session={session} canUnlock={canUnlock} canEdit={canEdit&&!isInterventionLocked(d)} canDelete={canDelete&&!isInterventionLocked(d)} uredi={uredi} obrisi={obrisi} openTimeEditor={openTimeEditor} onPrintPDF={generatePdf}
                 clanovi={clanovi} vozila={vozila} oprema={opremaList} categories={katList} activities={activityList}/>
             ))}
           </div>
@@ -476,7 +481,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
           <div className="ev-empty-symbol" aria-hidden="true">▤</div>
           <h4>{hasFilters ? "Nema odgovarajućih događaja" : "Još nema događaja"}</h4>
           <p>{hasFilters ? "Promijeni kriterije pretrage ili ukloni filtre." : "Dodaj prvi događaj i započni voditi evidenciju aktivnosti društva."}</p>
-          <button type="button" className={hasFilters ? "ev-quiet" : "ev-primary"} disabled={!hasFilters&&!canEdit} onClick={hasFilters ? clearFilters : newEvent}>{hasFilters ? "Očisti filtre" : "+ Dodaj događaj/intervenciju"}</button>
+          <button type="button" className={hasFilters ? "ev-quiet" : "ev-primary"} disabled={!hasFilters&&!canEdit} onClick={hasFilters ? clearFilters : newEvent}>{hasFilters ? "Očisti filtre" : interventionsOnly?"+ Dodaj intervenciju":"+ Dodaj događaj/intervenciju"}</button>
         </div>}
       </section>
 
@@ -527,7 +532,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
               {/* Aktivnost */}
               <section className="card ev-form-card">
                 <div className="card-title">Vrsta događaja</div>
-                <div className="ev-group-tabs ev-form-groups" role="group" aria-label="Vrsta događaja">{EVENT_GROUPS.map(([key,label])=><button type="button" key={key} className={"ev-quiet"+(group===key?" ev-group-active":"")} aria-pressed={group===key} onClick={()=>changeGroup(key)}>{label}</button>)}</div>
+                <div className="ev-group-tabs ev-form-groups" role="group" aria-label="Vrsta događaja">{EVENT_GROUPS.filter(([key])=>!interventionsOnly||key==="intervention").map(([key,label])=><button type="button" key={key} className={"ev-quiet"+(group===key?" ev-group-active":"")} aria-pressed={group===key} onClick={()=>changeGroup(key)}>{label}</button>)}</div>
                 {group==="intervention"&&(!catalogReady||interventionCatalog.error)&&<p className="ev-group-note" role="status">{catalogLoadError||interventionCatalog.error||"Učitavanje kataloga intervencija…"}</p>}
                 <div className="grid-2">
                   {!houseEntry&&<div className="form-col">
@@ -733,13 +738,13 @@ export default function Dogadaji({ dogadaji, clanovi, vozila }) {
 
 function EventRow({
   d, fmt, expandedId, setExpandedId, uredi, obrisi, openTimeEditor, onPrintPDF,
-  clanovi, vozila, oprema, categories, activities, canEdit, canDelete
+  clanovi, vozila, oprema, categories, activities, canEdit, canDelete, session, canUnlock
 }) {
   const {orgId}=useParams();
   const connectedTrips=(vozila||[]).flatMap(v=>(Array.isArray(v.operativniIzlasci)?v.operativniIzlasci:[]).filter(t=>t.eventId===d.id).map(t=>({v,t})));
   const expanded = expandedId === d.id;
   const activity = d.aktivnostNaziv || d.tip || eventGroupLabel(eventGroup(d,categories,activities));
-  const group=eventGroup(d,categories,activities);
+  const group=eventGroup(d,categories,activities),locked=isInterventionLocked(d);
   const category = categoryName(d,categories);
   const start = eventDate(d.pocetak);
   const duration = eventDuration(d);
@@ -760,14 +765,14 @@ function EventRow({
   return (
     <article className={"ev-event" + (expanded ? " ev-expanded" : "")}>
       <div className="ev-row-grid ev-row">
-        <div className="ev-event-name"><button type="button" className="ev-title-button" onClick={toggle} aria-expanded={expanded}>{d.naziv || "Događaj bez naziva"}</button>{d.voditelj && <small>{d.voditelj}</small>}</div>
+        <div className="ev-event-name"><button type="button" className="ev-title-button" onClick={toggle} aria-expanded={expanded}>{d.naziv || "Događaj bez naziva"}</button>{d.voditelj && <small>{d.voditelj}</small>}{locked&&<span className="ev-lock-badge">🔒 Zaključano</span>}</div>
         <div className="ev-activity"><span className={"ev-activity-badge ev-tone-"+(group==="intervention"?"red":group==="youth"?"green":activityTone(d))}>{group==="intervention"?(interventionKind(d)?interventionKindLabel(d):"Intervencija"):group==="youth"||group==="training"||group==="houseEntry"?eventGroupLabel(group):activity}</span>{(["intervention","youth","training","houseEntry"].includes(group))&&activity!==eventGroupLabel(group)&&<small>{activity}</small>}{d.intervencijaPodvrstaNaziv&&group==="intervention"&&<small>{d.intervencijaPodvrstaNaziv}</small>}{d.intervencijaRucniNaziv&&group==="intervention"&&d.intervencijaRucniNaziv!==activity&&<small>{d.intervencijaRucniNaziv}</small>}{category !== activity && category!=="Bez kategorije"&&category!==eventGroupLabel(group)&&<small>{category}</small>}</div>
         <div className="ev-date">{start ? <><strong>{format(start,"dd.MM.yyyy.")}</strong><small>{format(start,"HH:mm")}{d.kraj ? " · " + durationLabel(duration) : ""}</small></> : <span className="ev-muted">Bez datuma</span>}</div>
         <div className="ev-location"><span className="ev-mobile-label">Lokacija</span><span>{d.lokacija || "—"}</span>{d.adresa&&<small>{d.adresa}</small>}</div>
         <div className="ev-participants"><span className="ev-mobile-label">Članovi</span><strong>{members.length}</strong>{members.length>0&&<small className={progress.missing?"ev-attention-text":""}>{progress.recorded}/{progress.total} s vremenom</small>}</div>
         <div className="ev-row-actions">
           <button type="button" className="ev-quiet ev-detail-toggle" aria-expanded={expanded} onClick={toggle}>{expanded ? "Sakrij ↑" : "Detalji ↓"}</button>
-          <button type="button" className="ev-quiet" disabled={!canEdit} onClick={() => uredi(d.id)}>Uredi</button>
+          {!locked&&<button type="button" className="ev-quiet" disabled={!canEdit} onClick={() => uredi(d.id)}>Uredi</button>}
           {canEdit&&members.length>0&&<button type="button" className={"ev-quiet ev-attendance-link"+(progress.missing?" ev-attendance-pending":"")} onClick={()=>openTimeEditor(d.id)}>Vrijeme članova</button>}
         </div>
       </div>
@@ -792,9 +797,11 @@ function EventRow({
           {group==="intervention"&&<section className="ev-detail-card"><h4>Sredstva za gašenje i dodatne službe</h4><dl>{interventionDetailRows(d.intervencijaDetalji).map(([label,value])=><div key={label}><dt>{label}</dt><dd style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{value}</dd></div>)}</dl></section>}
           {!!d.intervencijaFotoCount&&<section className="ev-detail-card ev-detail-description"><h4>Fotografije <span>{d.intervencijaFotoCount}</span></h4><PhotoGallery orgId={orgId} event={d}/></section>}
         </div>
+        {locked&&<p className="ev-lock-info">Intervencija je zaključana{d.interventionLock?.at?" · "+fmt(d.interventionLock.at):""}. Izmjene i brisanje nisu dopušteni.</p>}
         <div className="ev-detail-footer">
           <button type="button" className="ev-quiet" onClick={() => onPrintPDF(d)}>Izvješće (PDF)</button>
-          <button type="button" className="ev-delete" disabled={!canDelete} onClick={() => obrisi(d.id)}>Obriši događaj</button>
+          {(group==="intervention"||locked)&&<InterventionLockAction key={String(locked)} event={d} session={session} canLock={canEdit} canUnlock={canUnlock}/>}
+          {!locked&&<button type="button" className="ev-delete" disabled={!canDelete} onClick={() => obrisi(d.id)}>Obriši događaj</button>}
         </div>
       </div>}
     </article>

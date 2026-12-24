@@ -51,6 +51,7 @@ export default function AppOrgRoutes(props) {
   return <Routes>
     <Route path="/" element={role==="admin"?<Pocetna {...props}/>:<LimitedHome/>}/>
     {MODULES.map(([key,,path])=><Route key={key} path={path} element={key==="qrOprema"?<LegacyEquipmentQR/>:<PermissionPage module={key}>{elements[key]}</PermissionPage>}/>)}
+    <Route path="/intervencije" element={<PermissionPage module="dogadaji" interventionsOnly><Dogadaji key="interventions" {...props} interventionsOnly/></PermissionPage>}/>
     <Route path="/masovno-zaduzivanje" element={mayEdit(session,"zaduzenja")?<PermissionPage module="zaduzenja"><MasovnoZaduzenje {...props}/></PermissionPage>:<Navigate to={`/app/${orgId}/knjiga-zaduzenja`} replace/>}/>
     <Route path="/korisnici" element={role==="admin"?<Korisnici/>:<Navigate to={`/app/${orgId}`} replace/>}/>
     <Route path="/postavke-izvjesca" element={role==="admin"&&session.active?<ReportSettings key={orgId+":"+session.user?.uid}/>:<Navigate to={`/app/${orgId}`} replace/>}/>

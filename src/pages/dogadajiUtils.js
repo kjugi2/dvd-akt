@@ -37,6 +37,7 @@ export function categoryGroup(category={}){
   return "activity";
 }
 export function eventGroup(event={},categories=[],activities=[]){
+  if(event.interventionLock?.locked===true)return "intervention";
   const explicit=event.vrstaDogadaja;
   if(explicit&&EVENT_GROUPS.some(([id])=>id===explicit)&&(explicit!=="activity"||event.vrstaDogadajaVersion===2))return explicit;
   const cat=categories.find(c=>c.id===event.aktivnostKategorijaId);

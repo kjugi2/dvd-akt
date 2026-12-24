@@ -1,3 +1,4 @@
+import {isCommander} from "./interventionLockUtils";
 import FilterDisclosure from "../components/FilterDisclosure";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -27,7 +28,7 @@ function MemberField({ label, name, form, setForm, required = false, ...props })
   );
 }
 
-function MemberEditor({ member, members, onClose, onSave, medicalEditable,initialRole="" }) {
+function MemberEditor({ member, members, onClose, onSave, medicalEditable,commanderEditable,initialRole="" }) {
   const [form, setForm] = useState(() => {const draft=memberForm(member || {uloga:initialRole});return {...draft,uloga:MEMBER_ROLES.includes(draft.uloga)?draft.uloga:""};});
   const [specialty, setSpecialty] = useState("");
   const [dutiesText,setDutiesText]=useState(()=>normalizeSpecialties([...normalizeSpecialties(member?.duznosti),...(!MEMBER_ROLES.includes(displayMemberRole(member?.uloga))&&DUTY_OPTIONS.includes(member?.uloga)?[member.uloga]:[])]).join(", "));
@@ -71,10 +72,11 @@ function MemberEditor({ member, members, onClose, onSave, medicalEditable,initia
     setError("");
     try {
       const payload=memberPayload({...form,duznosti:normalizeSpecialties(dutiesText)}, specialty, member || {});
+      if(!commanderEditable&&isCommander(payload)!==isCommander(member))throw Error("Samo administrator može dodijeliti ili ukloniti dužnost zapovjednika.");
       if(!medicalEditable){delete payload.lijecnicki;delete payload.lijecnickiDatum;}
       await onSave(payload);
     } catch (e) {
-      setError(e?.message==="Datum isteka liječničkog ne može biti prije obavljenog pregleda."?e.message:"Spremanje nije uspjelo. Provjeri vezu i pokušaj ponovno.");
+      setError((e?.message==="Datum isteka liječničkog ne može biti prije obavljenog pregleda."||e?.message?.startsWith("Samo administrator"))?e.message:"Spremanje nije uspjelo. Provjeri vezu i pokušaj ponovno.");
       savingRef.current = false;
       setSaving(false);
     }
@@ -105,7 +107,7 @@ function MemberEditor({ member, members, onClose, onSave, medicalEditable,initia
               <MemberField {...common} label="Ime roditelja" name="imeRoditelja" />
               <label className="cm-field"><span>Dodatne dužnosti (odvoji zarezom)</span><input value={dutiesText} disabled={saving} onChange={e=>setDutiesText(e.target.value)} placeholder="Upiši dužnosti ili ih odaberi ispod"/></label>
             </div>
-            <div className="cm-choice-list" role="group" aria-label="Odabir dužnosti">{DUTY_OPTIONS.map(duty=><button type="button" className={"cm-choice"+(hasChoice(dutiesText,duty)?" is-selected":"")} aria-pressed={hasChoice(dutiesText,duty)} key={duty} disabled={saving} onClick={()=>setDutiesText(prev=>toggleChoice(prev,duty).join(", "))}>{hasChoice(dutiesText,duty)?"✓ ":""}{duty}</button>)}</div>
+            <div className="cm-choice-list" role="group" aria-label="Odabir dužnosti">{DUTY_OPTIONS.map(duty=><button type="button" className={"cm-choice"+(hasChoice(dutiesText,duty)?" is-selected":"")} aria-pressed={hasChoice(dutiesText,duty)} key={duty} disabled={saving||(!commanderEditable&&duty==="Zapovjednik")} title={!commanderEditable&&duty==="Zapovjednik"?"Samo administrator":undefined} onClick={()=>setDutiesText(prev=>toggleChoice(prev,duty).join(", "))}>{hasChoice(dutiesText,duty)?"✓ ":""}{duty}</button>)}</div>
           </section>
           <section className="cm-form-section">
             <h4>Kontakt i osobni podaci</h4>
@@ -392,7 +394,7 @@ function MemberList({ orgId }) {
                         {mayView(session,"zaduzenja")&&<Link className="cm-book-link" to={`/app/${orgId}/knjiga-zaduzenja?clan=${encodeURIComponent(member.id)}`}>Zaduženja</Link>}
                         {mayView(session,"posudbe")&&<Link className="cm-book-link" to={`/app/${orgId}/posudbe?clan=${encodeURIComponent(member.id)}`}>Posudbe</Link>}
                         {canEdit&&<button className="cm-quiet" onClick={() => setEditor({ member })} disabled={!!deleting}>Uredi</button>}{canMedical&&!canEdit&&<button className="cm-quiet" onClick={()=>setMedicalMember(member)}>Liječnički</button>}
-                        {canDelete&&<button className="cm-danger" onClick={() => remove(member)} disabled={!!deleting}>{deleting === member.id ? "Brisanje…" : "Obriši"}</button>}
+                        {canDelete&&(!isCommander(member)||session.role==="admin"||session.role==="superadmin")&&<button className="cm-danger" onClick={() => remove(member)} disabled={!!deleting}>{deleting === member.id ? "Brisanje…" : "Obriši"}</button>}
                       </div></td>
                     </tr>;
                   })}
@@ -408,7 +410,7 @@ function MemberList({ orgId }) {
       </section>
       {showImport&&<MemberImport orgId={orgId} members={members} onClose={closeImport} onSuccess={(added,skipped,medical)=>{setShowImport(false);clearFilters();setImportNotice((medical?"Ažurirano liječničkih pregleda: ":"Dodano članova: ")+added+". Preskočeno: "+skipped+".");}}/>}
       {profile&&<MemberProfile key={profile.id} member={profile} orgId={orgId} today={today} close={()=>setProfileId("")}/>}
-      {medicalMember&&canMedical&&<MedicalEditor member={medicalMember} orgId={orgId} close={()=>setMedicalMember(null)}/>}{editor&&canEdit&&<MemberEditor member={editor.member} members={members} onClose={closeEditor} onSave={save} medicalEditable={canMedical} initialRole={editor.initialRole}/>}
+      {medicalMember&&canMedical&&<MedicalEditor member={medicalMember} orgId={orgId} close={()=>setMedicalMember(null)}/>}{editor&&canEdit&&<MemberEditor member={editor.member} members={members} onClose={closeEditor} onSave={save} medicalEditable={canMedical} commanderEditable={session.role==="admin"||session.role==="superadmin"} initialRole={editor.initialRole}/>}
     </div>
   );
 }

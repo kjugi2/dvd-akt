@@ -15,7 +15,7 @@ export default function Sidebar({onClose}){
   const adminItems=[{key:"reportSettings",path:"/postavke-izvjesca",label:"Postavke izvješća",icon:"settings"},{key:"accounts",path:"/korisnici",label:"Korisnici i dozvole",icon:"key"},{key:"backup",path:"/sigurnosne-kopije",label:"Sigurnosne kopije",icon:"backup"}];
   useEffect(()=>{
     const group=NAV_GROUPS.find(g=>g.keys.some(k=>pathname===base+modules[k].path));
-    const key=group?.id||(adminItems.some(m=>pathname===base+m.path)?"admin":null);
+    const key=(pathname===base+"/intervencije"?"events":group?.id)||(adminItems.some(m=>pathname===base+m.path)?"admin":null);
     if(key)setExpanded(old=>({...old,[key]:true}));
   },[pathname,base]);
   const toggle=id=>setExpanded(old=>({...old,[id]:!old[id]}));
@@ -27,13 +27,15 @@ export default function Sidebar({onClose}){
     if(!keys.length)return null;
     if(!g.icon)return keys.map(key=>item(key));
     const main=g.main&&keys.includes(g.main)?g.main:null,children=keys.filter(k=>k!==main);
+    const interventionLink=g.id==="events"&&keys.includes("dogadaji");
+    const hasChildren=children.length>0||interventionLink;
     const open=!!expanded[g.id],control="ft-nav-"+g.id;
     return <div className="ft-nav-group" key={g.id}>
       <div className="ft-nav-group-head">
         {main?item(main):<button type="button" className="ft-nav-section" onClick={()=>toggle(g.id)} aria-expanded={open} aria-controls={control}><FireTrackIcon name={g.icon}/><span>{g.label}</span><FireTrackIcon name="chevronDown" className="ft-nav-arrow"/></button>}
-        {main&&children.length>0&&<button type="button" aria-label={(open?"Zatvori ":"Otvori ")+g.label} className="ft-nav-expand" onClick={()=>toggle(g.id)} aria-controls={control} aria-expanded={open}><FireTrackIcon name="chevronDown"/></button>}
+        {main&&hasChildren&&<button type="button" aria-label={(open?"Zatvori ":"Otvori ")+g.label} className="ft-nav-expand" onClick={()=>toggle(g.id)} aria-controls={control} aria-expanded={open}><FireTrackIcon name="chevronDown"/></button>}
       </div>
-      {children.length>0&&<div className="ft-nav-children" id={control} hidden={!open}>{children.map(k=>item(k,true))}</div>}
+      {hasChildren&&<div className="ft-nav-children" id={control} hidden={!open}>{interventionLink&&link(base+"/intervencije","Intervencije","shield","intervencije",true)}{children.map(k=>item(k,true))}</div>}
     </div>;
   };
   return <aside id="ft-sidebar" className="sidebar" aria-label="Glavni izbornik">

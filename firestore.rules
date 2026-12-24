@@ -554,6 +554,57 @@ service cloud.firestore {
             permitted(orgId,'aktivnosti',3));
         allow delete: if false;
       }
+      // Zaključavanje intervencije: zapovjednik je točno određena dužnost
+      // povezanog člana, nikad samoprijavljena ovlast ili zamjenik.
+      function commanderDuty(d) {
+        return d.get('uloga','') == 'Zapovjednik' ||
+          d.get('duznosti','') == 'Zapovjednik' ||
+          (d.get('duznosti',[]) is list && d.get('duznosti',[]).hasAny(['Zapovjednik']));
+      }
+      function linkedCommander() {
+        let linked = memberData(orgId).get('clanId','');
+        return linked is string && linked.size() > 0 &&
+          exists(/databases/$(database)/documents/orgs/$(orgId)/clanovi/$(linked)) &&
+          commanderDuty(get(/databases/$(database)/documents/orgs/$(orgId)/clanovi/$(linked)).data);
+      }
+      function mayUnlockEvent() {
+        return canAdmin(orgId) || (verifiedEmail() && may(orgId,'dogadaji',1) && linkedCommander());
+      }
+      function eventLocked(d) {
+        return d.get('interventionLock',{}).get('locked',false) == true;
+      }
+      function eventLockUnchanged() {
+        return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['interventionLock']);
+      }
+      function interventionLabel(value) {
+        return value is string && value.lower().matches('.*intervenc.*') &&
+          !value.lower().matches('.*(vjezb|vježb|obuk|osposoblj).*');
+      }
+      function legacyIntervention(d) {
+        let category = d.get('aktivnostKategorijaId','');
+        return !(d.get('vrstaDogadaja','') in ['intervention','activity','training','youth','houseEntry']) &&
+          (interventionLabel(d.get('aktivnostKategorijaNaziv','')) ||
+            interventionLabel(d.get('aktivnostNaziv','')) || interventionLabel(d.get('tip','')) ||
+            interventionLabel(d.get('vrsta','')) || interventionLabel(d.get('category','')) ||
+            (category is string && category.size() > 0 &&
+              exists(/databases/$(database)/documents/orgs/$(orgId)/aktivnostiKategorije/$(category)) &&
+              (get(/databases/$(database)/documents/orgs/$(orgId)/aktivnostiKategorije/$(category)).data.get('vrstaDogadaja','') == 'intervention' ||
+                interventionLabel(get(/databases/$(database)/documents/orgs/$(orgId)/aktivnostiKategorije/$(category)).data.get('naziv','')))));
+      }
+      function validEventLockTransition() {
+        let lock = request.resource.data.interventionLock;
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['interventionLock','updatedAt']) &&
+          lock is map && lock.keys().hasOnly(['locked','at','by']) &&
+          lock.locked is bool && lock.locked != eventLocked(resource.data) &&
+          lock.at == request.time && lock.by == request.auth.uid &&
+          request.resource.data.updatedAt == request.time &&
+          (lock.locked ? permitted(orgId,'dogadaji',2) &&
+            (resource.data.get('vrstaDogadaja','') == 'intervention' || legacyIntervention(resource.data)) : mayUnlockEvent());
+      }
+      function photoEventUnlocked(eventId) {
+        return (!exists(eventPath(eventId)) || !eventLocked(get(eventPath(eventId)).data)) &&
+          (!existsAfter(eventPath(eventId)) || !eventLocked(getAfter(eventPath(eventId)).data));
+      }
       // Fotografije nisu dio popisa događaja. Čitanje i izmjene su ograničeni
       // na isto društvo i iste ovlasti kao događaj, uključujući atomsko brisanje.
       function eventPath(eventId) {
@@ -597,11 +648,11 @@ service cloud.firestore {
       }
       match /dogadaji/{eventId}/prilozi/fotografije {
         allow read: if permitted(orgId,'dogadaji',1) && exists(eventPath(eventId));
-        allow create,update: if permitted(orgId,'dogadaji',2) && validPhotos(request.resource.data) &&
+        allow create,update: if permitted(orgId,'dogadaji',2) && photoEventUnlocked(eventId) && validPhotos(request.resource.data) &&
           getAfter(eventPath(eventId)).data.intervencijaFotoCount == request.resource.data.images.size();
-        allow delete: if (permitted(orgId,'dogadaji',2) && existsAfter(eventPath(eventId)) &&
+        allow delete: if photoEventUnlocked(eventId) && ((permitted(orgId,'dogadaji',2) && existsAfter(eventPath(eventId)) &&
           getAfter(eventPath(eventId)).data.get('intervencijaFotoCount',0) == 0) ||
-          (permitted(orgId,'dogadaji',3) && !existsAfter(eventPath(eventId)));
+          (permitted(orgId,'dogadaji',3) && !existsAfter(eventPath(eventId))));
       }
       // Jedna fotografija po vozilu, čuva se izvan operativnog dokumenta.
       function vehiclePath(vehicleId) {
@@ -630,16 +681,19 @@ service cloud.firestore {
           getAfter(vehiclePath(vehicleId)).data.get('voziloFotoId','') == '') ||
           (permitted(orgId,'vozila',3) && !existsAfter(vehiclePath(vehicleId)));
       }
+      match /dogadaji/{eventId} {
+        allow update: if validEventLockTransition();
+      }
       match /{module}/{documentId} {
         allow read: if knownModule(module) && permitted(orgId,moduleKey(module),1);
         allow create: if knownModule(module) && !isBookLock(module,documentId) && !isInterventionCatalog(module,documentId) &&
-          permitted(orgId,moduleKey(module),2) && (module != 'dogadaji' || eventPhotoCountValid(documentId)) &&
+          permitted(orgId,moduleKey(module),2) && (module != 'dogadaji' || (!('interventionLock' in request.resource.data) && eventPhotoCountValid(documentId))) &&
           (module != 'vozila' || vehiclePhotoMarkerValid(documentId));
         allow update: if knownModule(module) && !isBookLock(module,documentId) && !isInterventionCatalog(module,documentId) &&
-          permitted(orgId,moduleKey(module),2) && (module != 'dogadaji' || eventPhotoCountValid(documentId)) &&
+          permitted(orgId,moduleKey(module),2) && (module != 'dogadaji' || (!eventLocked(resource.data) && eventLockUnchanged() && eventPhotoCountValid(documentId))) &&
           (module != 'vozila' || sameVehiclePhotoMarker() || vehiclePhotoMarkerValid(documentId));
         allow delete: if knownModule(module) && !isBookLock(module,documentId) && !isInterventionCatalog(module,documentId) &&
-          permitted(orgId,moduleKey(module),3) && (module != 'dogadaji' || !existsAfter(eventPhotoPath(documentId))) && (module != 'vozila' ||
+          permitted(orgId,moduleKey(module),3) && (module != 'dogadaji' || (!eventLocked(resource.data) && !existsAfter(eventPhotoPath(documentId)))) && (module != 'vozila' ||
             (!existsAfter(vehiclePhotoPath(documentId)) && !existsAfter(ledgerStatePath('kilometraza',documentId)) && !existsAfter(ledgerStatePath('odrzavanjeVozila',documentId))));
         // Kvar opreme može se evidentirati iz kontrolne knjige. Ne daje pravo
         // na dodavanje/brisanje opreme niti izmjene njezinih inventarnih podataka.
@@ -778,17 +832,19 @@ service cloud.firestore {
         // Običan unos/izmjena člana ne traži dodatnu ovlast za liječnički.
         // Podaci liječničkog ostaju zaštićeni i kod dodavanja i kod izmjene.
         allow create: if permitted(orgId,'clanovi',2) &&
+          (!commanderDuty(request.resource.data) || canAdmin(orgId)) &&
           (((!('lijecnicki' in request.resource.data) || request.resource.data.lijecnicki == '') &&
             (!('lijecnickiDatum' in request.resource.data) || request.resource.data.lijecnickiDatum == '')) ||
            permitted(orgId,'lijecnicki',2));
         allow update: if
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['lijecnicki','lijecnickiDatum']) &&
-          permitted(orgId,'clanovi',2);
-        allow update: if permitted(orgId,'clanovi',2) && permitted(orgId,'lijecnicki',2);
+          permitted(orgId,'clanovi',2) && (commanderDuty(resource.data) == commanderDuty(request.resource.data) || canAdmin(orgId));
+        allow update: if permitted(orgId,'clanovi',2) && permitted(orgId,'lijecnicki',2) &&
+          (commanderDuty(resource.data) == commanderDuty(request.resource.data) || canAdmin(orgId));
         allow update: if
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lijecnicki','lijecnickiDatum','updatedAt']) &&
           permitted(orgId,'clanovi',1) && permitted(orgId,'lijecnicki',2);
-        allow delete: if permitted(orgId,'clanovi',3);
+        allow delete: if permitted(orgId,'clanovi',3) && (!commanderDuty(resource.data) || canAdmin(orgId));
       }
 
       // Trajni inventar: broj fizičke stavke je ujedno nepromjenjiv ID.

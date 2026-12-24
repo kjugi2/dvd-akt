@@ -1,4 +1,5 @@
 import {doc,collection,writeBatch,runTransaction,serverTimestamp} from "firebase/firestore";
+import {isInterventionLocked} from "../pages/interventionLockUtils.js";
 import {attendanceVersion,attendancePayload} from "../pages/attendanceUtils.js";
 
 import {photoRef,validatePhotos} from "./interventionPhotos.js";
@@ -12,6 +13,8 @@ export function saveEventAttendanceInDb(db,orgId,event,drafts) {
     const snapshot=await tx.get(ref);
     if(!snapshot.exists())throw Error("Događaj više ne postoji.");
     const latest=snapshot.data();
+    if(isInterventionLocked(latest))throw Error("Intervencija je zaključana.");
+    if(!sameBookValue(latest.interventionLock??null,event.interventionLock??null))throw Error("Status intervencije se u međuvremenu promijenio. Ponovno otvori zapis.");
     if(attendanceVersion(latest)!==attendanceVersion(event))throw Error("Događaj je u međuvremenu izmijenjen. Zatvori i ponovno otvori vrijeme članova.");
     const updated=attendancePayload(latest,drafts);
     tx.update(ref,{...updated,updatedAt:serverTimestamp()});
@@ -25,6 +28,7 @@ export function saveEventDetailsInDb(db,orgId,event,payload,images){
   return runTransaction(db,async tx=>{
     const snapshot=await tx.get(ref);
     if(!snapshot.exists())throw Error("Događaj više ne postoji.");
+    if(isInterventionLocked(snapshot.data()))throw Error("Intervencija je zaključana.");
     if(attendanceVersion(snapshot.data())!==attendanceVersion(event))throw Error("Vrijeme ili članovi su u međuvremenu izmijenjeni. Osvježi prikaz i pokušaj ponovno.");
     if(!sameBookValue(snapshot.data().updatedAt??null,event.updatedAt??null))throw Error("Događaj je u međuvremenu izmijenjen. Ponovno otvori događaj.");
     const fields=Object.fromEntries(Object.entries(payload).map(([k,v])=>[k,typeof v==="string"?v.trim():v]));
