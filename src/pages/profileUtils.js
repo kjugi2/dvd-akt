@@ -14,7 +14,29 @@ export function ownAssignments(rows,clanId){
 }
 export function profilePhone(raw){
   const value=String(raw??"").trim();
-  if(value.length>40||!/^[+\d\s()./-]*$/.test(value))throw Error("Upiši valjani broj telefona (do 40 znakova).");
+  if(value.length>40||!/^[+\d ()./-]*$/.test(value))throw Error("Upiši valjani broj telefona (do 40 znakova).");
   return value;
 }
 export {durationLabel};
+
+// Contact email is separate from the verified Firebase login and membership index.
+export const PROFILE_CONTACT_KEYS=["telefon","email","adresa"];
+export const PROFILE_LABELS={telefon:"Broj telefona",email:"Kontaktni e-mail",adresa:"Adresa",photo:"Profilna fotografija"};
+export function profileContact(value={}){
+  return Object.fromEntries(PROFILE_CONTACT_KEYS.map(k=>[k,String(value[k]??"")]));
+}
+export function cleanProfileContact(value){
+  const result=profileContact(value);
+  for(const key of PROFILE_CONTACT_KEYS)result[key]=result[key].trim();
+  result.telefon=profilePhone(result.telefon);
+  if(result.email.length>160||result.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(result.email))throw Error("Provjeri kontaktni e-mail.");
+  if(result.adresa.length>180)throw Error("Adresa može imati najviše 180 znakova.");
+  return result;
+}
+export function changedProfileContact(original,value){
+  const clean=cleanProfileContact(value),before=profileContact(original);
+  return Object.fromEntries(PROFILE_CONTACT_KEYS.filter(k=>before[k]!==clean[k]).map(k=>[k,clean[k]]));
+}
+export function validAvatar(value){
+  return typeof value==="string"&&value.length<=100000&&(value===""||/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value));
+}

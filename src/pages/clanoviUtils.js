@@ -2,7 +2,7 @@
 import { normalizeCalendarDate as normalizeMemberDate, formatCalendarDate as formatMemberDate, deadlineStatus as medicalStatus, DEFAULT_WARNING_DAYS } from "./calendarDates.js";
 export { normalizeMemberDate, formatMemberDate, medicalStatus };
 const string = (v) => v == null ? "" : String(v).trim();
-const textFields = ["ime", "prezime", "uloga", "telefon", "email", "oib", "cin", "imeRoditelja"];
+const textFields = ["ime", "prezime", "uloga", "telefon", "email", "adresa", "oib", "cin", "imeRoditelja"];
 const dateFields = ["datumRodenja", "lijecnicki", "lijecnickiDatum"];
 const collator = new Intl.Collator("hr", { sensitivity: "base", numeric: true });
 

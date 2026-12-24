@@ -114,6 +114,7 @@ function MemberEditor({ member, members, onClose, onSave, medicalEditable,comman
             <div className="cm-field-grid">
               <MemberField {...common} label="Broj telefona" name="telefon" type="tel" autoComplete="tel" placeholder="+385…" />
               <MemberField {...common} label="E-mail" name="email" type="email" autoComplete="email" />
+              <MemberField {...common} label="Adresa" name="adresa" autoComplete="street-address" />
               <MemberField {...common} label="Datum rođenja" name="datumRodenja" type="date" />
               <MemberField {...common} label="OIB" name="oib" inputMode="numeric" autoComplete="off" placeholder="OIB člana" />
             </div>
@@ -210,6 +211,7 @@ function MemberProfile({member,close,today,orgId}){
             <ProfileField label="OIB">{member.oib}</ProfileField>
             <ProfileField label="Telefon">{member.telefon}</ProfileField>
             <ProfileField label="E-mail" wide>{member.email}</ProfileField>
+            <ProfileField label="Adresa" wide>{member.adresa}</ProfileField>
           </dl>
         </section>
         <section className="cm-form-section">

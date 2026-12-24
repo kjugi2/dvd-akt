@@ -16,6 +16,33 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == 'fiQ0Iy6XszdCrRa2xCNYsWo9IfX2';
     }
 
+    function avatarValid(value) {
+      return value is string && value.size() <= 100000 &&
+        (value == '' || value.matches('data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}'));
+    }
+    function contactPhoneValid(value) {
+      return value is string && value.size() <= 40 && value.matches('^[+0-9 .()/-]*$');
+    }
+    function contactEmailValid(value) {
+      return value is string && value.size() <= 160 &&
+        (value == '' || value.matches('^[^ @]+@[^ @]+[.][^ @]+$'));
+    }
+    function contactAddressValid(value) {
+      return value is string && value.size() <= 180;
+    }
+    // The global SuperAdmin account is not part of a DVD and has its own private profile.
+    match /superProfile/{uid} {
+      allow get: if isSuperAdmin() && request.auth.uid == uid;
+      allow create,update: if isSuperAdmin() && request.auth.uid == uid &&
+        request.resource.data.keys().hasOnly(['photo','telefon','email','adresa','updatedAt']) &&
+        avatarValid(request.resource.data.photo) &&
+        contactPhoneValid(request.resource.data.telefon) &&
+        contactEmailValid(request.resource.data.email) &&
+        contactAddressValid(request.resource.data.adresa) &&
+        request.resource.data.updatedAt == request.time;
+      allow list,delete: if false;
+    }
+
     // Immutable receipt for app terms; unverified registration may record its own receipt.
     // Acceptance is not a permission grant and does not change existing operational rules.
     match /legalAcceptances/{uid}/versions/{version} {
@@ -275,6 +302,85 @@ service cloud.firestore {
         allow create, update: if ownNoticeState(uid) && id.size() <= 900 &&
           request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
         allow delete: if ownNoticeState(uid);
+      }
+
+      // A member profile write and its immutable admin notice must be atomic.
+      function ownActiveProfile(uid) {
+        return verifiedEmail() && request.auth.uid == uid &&
+          matchingOrgRole(orgId,['admin','member']);
+      }
+      function profileLinkedId() {
+        let linked = memberData(orgId).get('clanId','');
+        return linked is string ? linked : '';
+      }
+      function profileChangePath(id) {
+        return /databases/$(database)/documents/orgs/$(orgId)/profileChanges/$(id);
+      }
+      function profileAvatarPath(uid) {
+        return /databases/$(database)/documents/orgs/$(orgId)/profileAvatars/$(uid);
+      }
+      function profileClanPath(clanId) {
+        return /databases/$(database)/documents/orgs/$(orgId)/clanovi/$(clanId);
+      }
+      function receiptMatches(id,fields,clanId) {
+        let r = getAfter(profileChangePath(id)).data;
+        return id is string && id.size() > 0 && id.size() <= 80 &&
+          !exists(profileChangePath(id)) && r.actorUid == request.auth.uid &&
+          r.actorEmail == emailId() && r.clanId == clanId && r.at == request.time &&
+          fields.hasAll(r.fields) && fields.hasOnly(r.fields) && fields.size() == r.fields.size();
+      }
+      function profileContactChanges(before,after) {
+        return after.diff(before).affectedKeys().difference(['profileChangeId','updatedAt'].toSet());
+      }
+      function ownContactValid(clanId) {
+        let fields = profileContactChanges(resource.data,request.resource.data);
+        return ownLinkedClan(clanId) && fields.size() > 0 && fields.hasOnly(['telefon','email','adresa']) &&
+          (!fields.hasAny(['telefon']) || contactPhoneValid(request.resource.data.telefon)) &&
+          (!fields.hasAny(['email']) || contactEmailValid(request.resource.data.email)) &&
+          (!fields.hasAny(['adresa']) || contactAddressValid(request.resource.data.adresa)) &&
+          request.resource.data.updatedAt == request.time &&
+          receiptMatches(request.resource.data.profileChangeId,fields,clanId);
+      }
+      function contactReceiptProof(id,r) {
+        let before = get(profileClanPath(r.clanId)).data;
+        let after = getAfter(profileClanPath(r.clanId)).data;
+        return r.clanId != '' && after.profileChangeId == id &&
+          before.get('profileChangeId','') != id && after.updatedAt == request.time &&
+          profileContactChanges(before,after).hasAll(r.fields) &&
+          profileContactChanges(before,after).hasOnly(r.fields) && profileContactChanges(before,after).size() == r.fields.size() &&
+          (after.diff(before).affectedKeys()).hasOnly(['telefon','email','adresa','updatedAt','profileChangeId']);
+      }
+      function photoReceiptProof(id,r) {
+        let after = getAfter(profileAvatarPath(request.auth.uid)).data;
+        return after.profileChangeId == id && after.updatedAt == request.time &&
+          (exists(profileAvatarPath(request.auth.uid)) ?
+            get(profileAvatarPath(request.auth.uid)).data.photo != after.photo : after.photo != '');
+      }
+      match /profileChanges/{id} {
+        allow get,list: if canAdmin(orgId);
+        allow create: if ownActiveProfile(request.auth.uid) &&
+          request.resource.data.keys().hasOnly(['actorUid','actorEmail','clanId','fields','at']) &&
+          request.resource.data.actorUid == request.auth.uid &&
+          request.resource.data.actorEmail == emailId() &&
+          request.resource.data.clanId == profileLinkedId() &&
+          request.resource.data.at == request.time &&
+          request.resource.data.fields is list && request.resource.data.fields.size() > 0 &&
+          request.resource.data.fields.size() <= 3 &&
+          (request.resource.data.fields == ['photo'] ? photoReceiptProof(id,request.resource.data) :
+            request.resource.data.fields.hasOnly(['telefon','email','adresa']) && contactReceiptProof(id,request.resource.data));
+        allow update,delete: if false;
+      }
+      function ownAvatarValid(uid) {
+        let d = request.resource.data;
+        return ownActiveProfile(uid) && d.keys().hasOnly(['photo','profileChangeId','updatedAt']) &&
+          avatarValid(d.photo) && d.updatedAt == request.time &&
+          receiptMatches(d.profileChangeId,['photo'].toSet(),profileLinkedId());
+      }
+      match /profileAvatars/{uid} {
+        allow get: if ownActiveProfile(uid);
+        allow create: if ownAvatarValid(uid) && request.resource.data.photo != '';
+        allow update: if ownAvatarValid(uid) && request.resource.data.photo != resource.data.photo;
+        allow list,delete: if false;
       }
 
       // Samostalne ovlasti za nove evidencije i nepromjenjiv autor zapisa.
@@ -867,11 +973,7 @@ service cloud.firestore {
       }
       match /clanovi/{clanId} {
         allow get: if ownLinkedClan(clanId);
-        allow update: if ownLinkedClan(clanId) &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['telefon','updatedAt']) &&
-          request.resource.data.telefon is string && request.resource.data.telefon.size() <= 40 &&
-          request.resource.data.telefon.matches('^[+0-9 .()/-]*$') &&
-          request.resource.data.updatedAt == request.time;
+        allow update: if ownContactValid(clanId);
         allow read: if permitted(orgId,'clanovi',1);
         // Običan unos/izmjena člana ne traži dodatnu ovlast za liječnički.
         // Podaci liječničkog ostaju zaštićeni i kod dodavanja i kod izmjene.
@@ -881,9 +983,10 @@ service cloud.firestore {
             (!('lijecnickiDatum' in request.resource.data) || request.resource.data.lijecnickiDatum == '')) ||
            permitted(orgId,'lijecnicki',2));
         allow update: if
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['lijecnicki','lijecnickiDatum']) &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['lijecnicki','lijecnickiDatum','profileChangeId']) &&
           permitted(orgId,'clanovi',2) && (commanderDuty(resource.data) == commanderDuty(request.resource.data) || canAdmin(orgId));
         allow update: if permitted(orgId,'clanovi',2) && permitted(orgId,'lijecnicki',2) &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['profileChangeId']) &&
           (commanderDuty(resource.data) == commanderDuty(request.resource.data) || canAdmin(orgId));
         allow update: if
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lijecnicki','lijecnickiDatum','updatedAt']) &&

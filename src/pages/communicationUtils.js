@@ -1,6 +1,7 @@
 import {normalizeCalendarDate,formatCalendarDate} from "./calendarDates.js";
 import {homeNotices} from "./homeUtils.js";
 import {orgRoute} from "./insightsUtils.js";
+import {PROFILE_LABELS} from "./profileUtils.js";
 import {mayView} from "./permissionsUtils.js";
 
 export const BOARD_FIELDS={title:120,body:4000};
@@ -28,8 +29,8 @@ export function cleanOrgSettings(value){
 export function stamp(value){return value?.toMillis?.()??0;}
 export function boardOrder(a,b){return Number(!!b.pinned)-Number(!!a.pinned)||stamp(b.createdAt)-stamp(a.createdAt)||a.id.localeCompare(b.id);}
 export function boardRows(rows,archived=false){return (rows||[]).filter(r=>!!r.archived===archived).sort(boardOrder);}
-export const COMM_COLLECTIONS=["oglasnaPloca","zadaci","kalendar","clanovi","atesti","vozila","inventar","skladiste","posudbe","kontrolnaKnjiga","kilometrazaStanje","odrzavanjeStanje"];
-export const NOTICE_TYPES={board:"Oglasna ploča",task:"Moji zadaci",calendar:"Kalendar",deadline:"Rokovi i operativa"};
+export const COMM_COLLECTIONS=["profileChanges","oglasnaPloca","zadaci","kalendar","clanovi","atesti","vozila","inventar","skladiste","posudbe","kontrolnaKnjiga","kilometrazaStanje","odrzavanjeStanje"];
+export const NOTICE_TYPES={board:"Oglasna ploča",task:"Moji zadaci",calendar:"Kalendar",deadline:"Rokovi i operativa",profile:"Promjene profila"};
 // Read receipts are keyed by version/change, not by translated text or user data.
 function noticeId(kind,id,version){
   const result=[kind,id,version].map(s=>encodeURIComponent(String(s))).join(":");
@@ -52,6 +53,12 @@ export function makeNotices(session,data={},readyBy={},now=new Date()){
     add("task",r.id,version(r),r.title||"Dodijeljeni zadatak",r.due?"Rok "+formatCalendarDate(r.due):"Nema zadanog roka",go("zadaci",{zadatak:r.id}),"clipboard",!!r.due&&r.due<today,stamp(r.updatedAt));
   for(const r of arr("kalendar"))if(r.kind==="activity"&&["planned","confirmed"].includes(r.status)&&typeof r.start==="string"&&r.start.slice(0,10)>=today&&r.start.slice(0,10)<=future)
     add("calendar",r.id,version(r),r.title||"Buduća aktivnost",formatCalendarDate(r.start.slice(0,10))+" · "+r.start.slice(11,16),go("kalendar",{termin:r.id,datum:r.start.slice(0,10)}),"calendar",false,stamp(r.updatedAt));
+  // The admin-only receipts contain the changed field names, never the old/new personal values.
+  if(session.role==="admin"||session.role==="superadmin")for(const r of arr("profileChanges")){
+    const person=arr("clanovi").find(c=>c.id===r.clanId),name=person?[person.ime,person.prezime].filter(Boolean).join(" "):r.actorEmail;
+    const fields=(r.fields||[]).map(k=>PROFILE_LABELS[k]).filter(Boolean);
+    add("profile",r.id,1,(name||"Član")+" · Promjena profila",fields.join(", "),r.clanId?go("clanovi",{clan:r.clanId}):go("korisnici"),"users",false,stamp(r.at));
+  }
   const safeData=Object.fromEntries(COMM_COLLECTIONS.map(k=>[k,arr(k)]));
   const safeReady=Object.fromEntries(COMM_COLLECTIONS.map(k=>[k,!!readyBy[k]&&mayView(session,k)]));
   for(const group of homeNotices(org,safeData,safeReady,now)){

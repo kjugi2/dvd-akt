@@ -91,7 +91,7 @@ function AppLayout({
           }
         />
 
-        <Route path="/moj-profil" element={<MojProfil />} />
+        <Route path="/moj-profil" element={<MojProfil key={scope+":"+session.clanId}/>} />
         <Route path="/obavijesti" element={<OrgRedirect to="/obavijesti"/>}/>
         {/* Legacy rute (Sidebar linkovi) */}
         <Route path="/" element={<OrgRedirect to="/" />} />

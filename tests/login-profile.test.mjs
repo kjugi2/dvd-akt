@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {isMobileDevice,rememberAllowed,loginDestination,authError} from "../src/pages/loginUtils.js";
-import {personalStatistics,ownAssignments,profilePhone} from "../src/pages/profileUtils.js";
+import {personalStatistics,ownAssignments,profilePhone,cleanProfileContact,changedProfileContact,validAvatar} from "../src/pages/profileUtils.js";
+import {makeNotices} from "../src/pages/communicationUtils.js";
 import {SITE_ORIGIN,LEGACY_ORIGIN,AUTH_ACTION_SETTINGS} from "../src/constants/site.js";
 import {directoryQRLink,parseEquipmentScan} from "../src/pages/equipmentDirectoryUtils.js";
 import {equipmentQRLink} from "../src/pages/qrUtils.js";
@@ -40,4 +41,26 @@ test("Nova domena za pozivnice, povrat iz e-pošte i QR; stari QR demo i dalje s
   assert.equal(cfg.hosting.target,"firetrack-hr");
   assert.deepEqual(rc.targets["firetrack-d9b65"].hosting["firetrack-hr"],["firetrack-hr"]);
   assert.match(readFileSync("index.html","utf8"),/<title>FireTrack<\/title>/);
+});
+
+test("Kontaktni podaci su odvojeni od prijave i službenih podataka; izmjena je minimalna",()=>{
+  assert.deepEqual(cleanProfileContact({telefon:" 091 111 ",email:"a@example.test",adresa:" Ulica 1 ",role:"admin",ime:"A"}),{telefon:"091 111",email:"a@example.test",adresa:"Ulica 1"});
+  assert.deepEqual(changedProfileContact({telefon:"091",email:"a@example.test"},{telefon:"091",email:"a@example.test",adresa:"Ulica"}),{adresa:"Ulica"});
+  assert.throws(()=>cleanProfileContact({email:"ne-email"}));
+  assert.throws(()=>cleanProfileContact({adresa:"x".repeat(181)}));
+  assert.equal(validAvatar("data:image/jpeg;base64,AAAA"),true);
+  assert.equal(validAvatar(""),true);
+  assert.equal(validAvatar("https://example.test/a.jpg"),false);
+  assert.equal(validAvatar("data:image/svg+xml;base64,AAAA"),false);
+});
+test("Obavijest o profilu vidi admin, ne otkriva nove vrijednosti ni tuđu fotografiju",()=>{
+  const entry={id:"p",actorEmail:"x@example.test",clanId:"x",fields:["email","adresa"],at:{toMillis:()=>1000}},session={active:true,role:"admin",orgId:"a"};
+  const data={profileChanges:[entry],clanovi:[{id:"x",ime:"Ana",prezime:"Test",email:"private@example.test",adresa:"Skriveno"}]};
+  const ready={profileChanges:true,clanovi:true};
+  const result=makeNotices(session,data,ready).find(x=>x.kind==="profile");
+  assert.match(result.title,/Ana Test/);assert.match(result.detail,/E-mail|e-mail/);
+  assert.equal(result.to,"/app/a/clanovi?clan=x");
+  assert(!JSON.stringify(result).includes("private@example.test"));
+  assert(!JSON.stringify(result).includes("Skriveno"));
+  assert.equal(makeNotices({...session,role:"member",permissions:{clanovi:3}},data,ready).find(x=>x.kind==="profile"),undefined);
 });

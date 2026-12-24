@@ -1,15 +1,17 @@
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {GoogleAuthProvider,linkWithPopup,reload,sendPasswordResetEmail} from "firebase/auth";
-import {doc,onSnapshot,collection,query,where,updateDoc,serverTimestamp} from "firebase/firestore";
+import {doc,onSnapshot,collection,query,where} from "firebase/firestore";
 import {useActiveOrg} from "../hooks/useActiveOrg";
 import {auth,db} from "../lib/firebase";
 import {mayView} from "./permissionsUtils";
-import {profilePhone,personalStatistics,ownAssignments,durationLabel} from "./profileUtils";
+import {PROFILE_CONTACT_KEYS,PROFILE_LABELS,profileContact,personalStatistics,ownAssignments,durationLabel} from "./profileUtils";
 import {displayMemberRole,normalizeSpecialties,formatMemberDate} from "./clanoviUtils";
 import {authError} from "./loginUtils";
 import {AUTH_ACTION_SETTINGS} from "../constants/site";
 import {GoogleMark} from "./Prijava";
 import FireTrackIcon from "../components/FireTrackIcon";
+import useProfilePhoto from "../hooks/useProfilePhoto";
+import {prepareProfilePhoto,saveProfileContact,saveProfilePhoto} from "../services/profile";
 import "./MojProfil.css";
 
 function useServerProfileData(ref,scope){
@@ -33,18 +35,31 @@ export default function MojProfil(){
   const assignments=useServerProfileData(scope?query(collection(db,"orgs",orgId,"zaduzenja"),where("clanId","==",clanId)):null,scope+":assign");
   const canEvents=!!scope&&mayView(session,"dogadaji");
   const events=useServerProfileData(canEvents?collection(db,"orgs",orgId,"dogadaji"):null,scope+":events:"+canEvents);
-  const [year,setYear]=useState(String(new Date().getFullYear())),[phone,setPhone]=useState(null),[notice,setNotice]=useState(null),[busy,setBusy]=useState(""),[revision,setRevision]=useState(0);
-  useEffect(()=>{setPhone(null);setNotice(null);},[scope,user?.uid]);
+  const avatar=useProfilePhoto(session),avatarScope=(isSuperAdmin?"super":orgId)+":"+user?.uid;
+  const [year,setYear]=useState(String(new Date().getFullYear())),[draft,setDraft]=useState(null),[photoDraft,setPhotoDraft]=useState(null),[notice,setNotice]=useState(null),[busy,setBusy]=useState(""),[revision,setRevision]=useState(0);
+  const scopeRef=useRef(null);scopeRef.current=avatarScope;
+  useEffect(()=>{setDraft(null);setPhotoDraft(null);setNotice(null);setBusy("");},[scope,avatarScope]);
   if(loading)return <p>Učitavanje profila…</p>;
   if(!active||!user)return <p>Nemaš aktivan pristup. Javi se administratoru.</p>;
   const member=personal.data,name=fullName||user.displayName||user.email||"Korisnik";
+  const contactSource=isSuperAdmin?(avatar.status==="ready"?avatar.data:null):member;
+  const photo=avatar.data?.photo||"",preview=photoDraft?.value??photo;
+  const canEditContact=!!contactSource;
+  function editContact(){setDraft({original:profileContact(contactSource),value:profileContact(contactSource)});setNotice(null);}
+  async function pickPhoto(e){
+    const file=e.target.files?.[0];e.target.value="";if(!file||busy||avatar.status!=="ready")return;
+    const g=avatarScope;setBusy("photo-pick");setNotice(null);
+    try{const value=await prepareProfilePhoto(file);if(scopeRef.current===g)setPhotoDraft({original:photo,value});}
+    catch(error){if(scopeRef.current===g)setNotice({ok:false,text:error.message||"Fotografiju nije moguće otvoriti."});}
+    finally{if(scopeRef.current===g)setBusy("");}
+  }
   const stats=events.status==="ready"?personalStatistics(events.data,clanId,year):null;
   const equipment=assignments.status==="ready"?ownAssignments(assignments.data,clanId):null;
   const providers=(auth.currentUser?.uid===user.uid?auth.currentUser:user).providerData||[];
   const linkedGoogle=providers.find(p=>p.providerId==="google.com");
   async function action(kind){
     if(busy)return;
-    setBusy(kind);setNotice(null);
+    const g=avatarScope;setBusy(kind);setNotice(null);
     const current=auth.currentUser;
     try{
       if(!current||current.uid!==user.uid)throw Error("Ponovno se prijavi.");
@@ -57,21 +72,34 @@ export default function MojProfil(){
       }else if(kind==="reset"){
         await sendPasswordResetEmail(auth,current.email,AUTH_ACTION_SETTINGS);
         setNotice({ok:true,text:"Poslana je poveznica za postavljanje nove lozinke."});
-      }else if(kind==="phone"&&scope&&member){
-        await updateDoc(doc(db,"orgs",orgId,"clanovi",clanId),{telefon:profilePhone(phone??member.telefon),updatedAt:serverTimestamp()});
-        setPhone(null);setNotice({ok:true,text:"Broj telefona je spremljen."});
+      }else if(kind==="contact"&&draft&&canEditContact){
+        const changed=await saveProfileContact(db,session,draft.original,draft.value);
+        if(scopeRef.current===g){setDraft(null);setNotice({ok:true,text:changed?(isSuperAdmin?"Kontaktni podaci su spremljeni.":"Kontaktni podaci su spremljeni. Administrator društva dobio je obavijest."):"Nema izmjena za spremanje."});}
+      }else if(kind==="photo"&&photoDraft){
+        const changed=await saveProfilePhoto(db,session,photoDraft.value,photoDraft.original);
+        if(scopeRef.current===g){setPhotoDraft(null);setNotice({ok:true,text:changed?(isSuperAdmin?"Profilna fotografija je spremljena.":"Profilna fotografija je spremljena. Administrator društva dobio je obavijest."):"Nema izmjena za spremanje."});}
       }
-    }catch(error){setNotice({ok:false,text:error?.code?authError(error.code):error.message||"Radnja nije uspjela."});}
-    finally{setBusy("");}
+    }catch(error){if(scopeRef.current===g)setNotice({ok:false,text:error?.code?.startsWith("auth/")?authError(error.code):error?.code==="permission-denied"?"Spremanje nije dopušteno. Provjeri je li objavljena najnovija verzija Firestore pravila.":error.message||"Radnja nije uspjela."});}
+    finally{if(scopeRef.current===g)setBusy("");}
   }
   return <div className="ft-profile" data-account-revision={revision}>
     <header className="ft-profile-heading"><div><h1>Moj profil</h1><p>Osobni podaci, načini prijave i moje evidencije.</p></div></header>
-    <section className="ft-profile-card ft-profile-identity"><div className="ft-profile-avatar"><FireTrackIcon name="users" size={28}/></div><div><h2>{name}</h2><p>{isSuperAdmin?roleNames.superadmin:roleNames[role]}{orgName?" · "+orgName:""}</p><p>{user.email}</p></div></section>
+    <section className="ft-profile-card ft-profile-identity"><div className="ft-profile-avatar">{preview?<img src={preview} alt="Profilna fotografija"/>:<FireTrackIcon name="users" size={30}/>}</div><div className="ft-profile-identity-copy"><h2>{name}</h2><p>{isSuperAdmin?roleNames.superadmin:roleNames[role]}{orgName?" · "+orgName:""}</p><p>{user.email}</p>
+      <div className="ft-profile-actions"><label className="ft-profile-upload"><FireTrackIcon name="users" size={15}/> {photo?"Promijeni fotografiju":"Dodaj profilnu fotografiju"}<input type="file" accept="image/jpeg,image/png,image/webp" disabled={!!busy||avatar.status!=="ready"} onChange={pickPhoto}/></label>
+      {photo&&!photoDraft&&<button type="button" className="ft-profile-secondary" disabled={!!busy} onClick={()=>setPhotoDraft({original:photo,value:""})}>Ukloni</button>}
+      {photoDraft&&<><button type="button" className="ft-profile-primary" disabled={!!busy} onClick={()=>void action("photo")}>Spremi fotografiju</button><button type="button" className="ft-profile-secondary" disabled={!!busy} onClick={()=>setPhotoDraft(null)}>Odustani</button></>}</div>
+      {avatar.status==="loading"&&<p>Učitavanje fotografije…</p>}{avatar.status==="error"&&<p>Fotografija trenutno nije dostupna.</p>}
+    </div></section>
     {notice&&<p role={notice.ok?"status":"alert"} className={"ft-profile-notice "+(notice.ok?"ok":"error")}>{notice.text}</p>}
     <div className="ft-profile-grid">
     <section className="ft-profile-card"><h2>Osobni podaci</h2>
       <dl><dt>E-mail za prijavu</dt><dd>{user.email||"—"}</dd></dl>
-      {member?<><dl><dt>Ime i prezime</dt><dd>{[member.ime,member.prezime].filter(Boolean).join(" ")||name}</dd><dt>Uloga</dt><dd>{displayMemberRole(member.uloga)||"—"}</dd><dt>Datum rođenja</dt><dd>{formatMemberDate(member.datumRodenja)||"—"}</dd><dt>Čin</dt><dd>{member.cin||"—"}</dd><dt>Specijalnosti</dt><dd>{normalizeSpecialties(member.specijalnosti).join(", ")||"—"}</dd></dl><form onSubmit={e=>{e.preventDefault();void action("phone");}}><label>Broj telefona<input type="tel" maxLength={40} value={phone??member.telefon??""} onChange={e=>setPhone(e.target.value)}/></label><button className="ft-profile-primary" disabled={!!busy||phone===null} type="submit">Spremi telefon</button></form></>:<p>{personal.status==="loading"?"Učitavanje članskih podataka…":personal.status==="error"?"Članski podaci nisu dostupni.":"Račun nije povezan sa zapisom člana. Za povezivanje se obrati administratoru."}</p>}
+      {member&&<dl><dt>Ime i prezime</dt><dd>{[member.ime,member.prezime].filter(Boolean).join(" ")||name}</dd><dt>Uloga</dt><dd>{displayMemberRole(member.uloga)||"—"}</dd><dt>Datum rođenja</dt><dd>{formatMemberDate(member.datumRodenja)||"—"}</dd><dt>OIB</dt><dd>{member.oib||"—"}</dd><dt>Čin</dt><dd>{member.cin||"—"}</dd><dt>Dužnosti</dt><dd>{normalizeSpecialties(member.duznosti).join(", ")||"—"}</dd><dt>Specijalnosti</dt><dd>{normalizeSpecialties(member.specijalnosti).join(", ")||"—"}</dd><dt>Liječnički vrijedi do</dt><dd>{formatMemberDate(member.lijecnicki)||"—"}</dd></dl>}
+      {canEditContact?<><div className="ft-profile-section-head"><h2>Kontaktni podaci</h2>{!draft&&<button type="button" className="ft-profile-secondary" disabled={!!busy} onClick={editContact}>Uredi podatke</button>}</div>
+      {draft?<form onSubmit={e=>{e.preventDefault();void action("contact");}}>{PROFILE_CONTACT_KEYS.map(k=><label key={k}>{PROFILE_LABELS[k]}<input type={k==="email"?"email":k==="telefon"?"tel":"text"} maxLength={k==="email"?160:k==="telefon"?40:180} autoComplete={k==="adresa"?"street-address":k==="telefon"?"tel":"email"} value={draft.value[k]} disabled={!!busy} onChange={e=>setDraft(d=>({...d,value:{...d.value,[k]:e.target.value}}))}/></label>)}
+      <p className="ft-profile-muted">Kontaktni e-mail ne mijenja e-mail za prijavu.{!isSuperAdmin?" Administrator će dobiti obavijest o izmijenjenim poljima.":""}</p><div className="ft-profile-actions"><button type="submit" className="ft-profile-primary" disabled={!!busy}>Spremi podatke</button><button type="button" className="ft-profile-secondary" disabled={!!busy} onClick={()=>setDraft(null)}>Odustani</button></div></form>:<dl>{PROFILE_CONTACT_KEYS.map(k=><div className="ft-profile-contact-row" key={k}><dt>{PROFILE_LABELS[k]}</dt><dd>{contactSource[k]||"—"}</dd></div>)}</dl>}
+      {!isSuperAdmin&&<p className="ft-profile-muted">Za izmjene službenih podataka poput imena, datuma rođenja, OIB-a, čina, dužnosti, specijalnosti i liječničkog obrati se ovlaštenoj osobi.</p>}
+      {isSuperAdmin&&<p className="ft-profile-muted">Ovo su privatni kontaktni podaci SuperAdmin računa, nisu povezani s članskom evidencijom pojedinog DVD-a.</p>}</>:<p>{personal.status==="loading"||isSuperAdmin&&avatar.status==="loading"?"Učitavanje podataka…":personal.status==="error"||isSuperAdmin&&avatar.status==="error"?"Podaci nisu dostupni.":"Račun nije povezan sa zapisom člana. Za povezivanje se obrati administratoru."}</p>}
     </section>
     <section className="ft-profile-card"><h2>Prijava i sigurnost</h2>
       <div className="ft-profile-auth"><GoogleMark/><div><strong>Google račun</strong><p>{linkedGoogle?linkedGoogle.email||"Povezan":"Nije povezan"}</p></div></div>

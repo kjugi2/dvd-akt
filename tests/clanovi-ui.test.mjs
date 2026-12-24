@@ -10,7 +10,7 @@ test("Samo ime, prezime i uloga su obavezni", () => {
   const form = memberForm({ ime: " Ana ", prezime: " Horvat ", uloga: " Član " });
   assert.equal(memberRequiredOk(form), true);
   assert.deepEqual(memberPayload(form), {
-    ime: "Ana", prezime: "Horvat", uloga: "Član", telefon: "", email: "",
+    ime: "Ana", prezime: "Horvat", uloga: "Član", telefon: "", email: "", adresa: "",
     oib: "", cin: "", imeRoditelja: "", datumRodenja: "", lijecnicki: "", lijecnickiDatum: "", specijalnosti: [], duznosti: [],
   });
   assert.throws(() => memberPayload({ ...form, uloga: " " }));
@@ -27,7 +27,7 @@ test("Stara i nova polja se zadržavaju pri uređivanju", () => {
   const form = memberForm(original);
   assert.equal(form.oib, "01234567890");
   assert.deepEqual(memberPayload(form, "Prva pomoć, vozač", original), {
-    ...original, imeRoditelja: "", duznosti: [], lijecnickiDatum: "", specijalnosti: ["prva pomoć", "voditelj", "vozač"],
+    ...original, adresa: "", imeRoditelja: "", duznosti: [], lijecnickiDatum: "", specijalnosti: ["prva pomoć", "voditelj", "vozač"],
   });
   assert.deepEqual(normalizeSpecialties(["A", "B", "a", "", "C, D"]), ["A", "B", "C", "D"]);
   const legacy = { ...original, lijecnicki: "nepoznato" };

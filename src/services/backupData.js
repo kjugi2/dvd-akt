@@ -23,7 +23,7 @@ export const BACKUP_GROUPS = Object.freeze([
   {key:"hidranti",label:"Hidrantska mreža",description:"Lokacije, fotografije i pregledi hidranata.",collections:["hidranti","hidrantPregledi"]},
   {key:"planiranje",label:"Prijedlozi i zadaci",description:"Prijedlozi članova, odluke, nabava, odgovorne osobe i izvršenje zadataka.",collections:["prijedlozi","zadaci"]},
   {key:"oglasnaPloca",label:"Oglasna ploča",description:"Aktivne i arhivirane objave društva.",collections:["oglasnaPloca"]},
-  {key:"postavke",label:"Postavke društva i dozvole",description:"Postavke DVD-a, članstva korisničkih računa i dnevnik pristupa, bez lozinki.",collections:["members","accountAudit","postavkeIzvjestaja","postavkeDrustva"],org:true},
+  {key:"postavke",label:"Postavke društva i dozvole",description:"Postavke DVD-a, članstva korisničkih računa i dnevnik pristupa, bez lozinki.",collections:["members","accountAudit","postavkeIzvjestaja","postavkeDrustva","profileChanges"],org:true},
 ]);
 export const SHEET_NAMES = {
   oglasnaPloca:"Oglasna ploča",postavkeDrustva:"Postavke društva",postavkeIzvjestaja:"Postavke izvješća",prijedlozi:"Prijedlozi",zadaci:"Zadaci",
@@ -32,7 +32,7 @@ export const SHEET_NAMES = {
   aktivnosti:"Vrste aktivnosti",oprema:"Oprema za događaje",vozila:"Vozila",kilometraza:"Kilometar knjižica",kilometrazaStanje:"Stanje kilometara",odrzavanjeVozila:"Održavanje vozila",odrzavanjeStanje:"Servisni rokovi",inventar:"Inventar",
   inventarBrojaci:"Brojači inventara",inventure:"Inventure",stavke:"Stavke inventura",
   zaduzenja:"Zaduženja",skladiste:"Skladište",posudbe:"Posudbe",kontrolnaKnjiga:"Kontrolna knjiga",
-  atesti:"Atesti",izvjestajiSjednica:"Izvještaji sjednica",members:"Korisnici i dozvole",accountAudit:"Dnevnik pristupa"
+  atesti:"Atesti",izvjestajiSjednica:"Izvještaji sjednica",members:"Korisnici i dozvole",accountAudit:"Dnevnik pristupa",profileChanges:"Promjene profila"
 };
 export function backupPlan(selected){
   if(!Array.isArray(selected)||selected.some(key=>!BACKUP_GROUPS.some(g=>g.key===key)))throw Error("Nepoznata evidencija.");

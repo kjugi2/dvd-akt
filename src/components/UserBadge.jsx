@@ -1,11 +1,14 @@
 import { Link } from "react-router-dom";
 import { useActiveOrg } from "../hooks/useActiveOrg";
+import useProfilePhoto from "../hooks/useProfilePhoto";
 import LogoutButton from "./LogoutButton";
 
 const roleNames = { admin: "Administrator", member: "Član", superadmin: "Superadministrator" };
 
 export default function UserBadge({ showOrganization = true }) {
-  const { loading, role, orgName, user, fullName,isSuperAdmin } = useActiveOrg();
+  const session=useActiveOrg();
+  const { loading, role, orgName, user, fullName,isSuperAdmin } = session;
+  const photo=useProfilePhoto(session).data?.photo;
   if (loading || !user) return null;
 
   const name = fullName?.trim() || user.displayName?.trim() || user.email || "Korisnik";
@@ -18,7 +21,7 @@ export default function UserBadge({ showOrganization = true }) {
   return (
     <div className="ft-user-badge">
       <Link to="/moj-profil" className="ft-user-profile ft-profile-link" title="Moj profil" aria-label="Moj profil">
-        <span className="ft-user-avatar" aria-hidden="true">{initials}</span>
+        <span className="ft-user-avatar" aria-hidden="true">{photo?<img src={photo} alt=""/>:initials}</span>
         <div className="ft-user-info">
           <span className="ft-user-name">{name}</span>
           <span className="ft-user-role">{roleLabel}{showOrganization && orgName ? " · " + orgName : ""}</span>
