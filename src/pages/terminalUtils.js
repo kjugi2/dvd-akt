@@ -14,22 +14,38 @@ export function terminalReturnPath(path){
 }
 export const TERMINAL_COLLECTIONS=["terminalPresence","vozila","posudbe","inventar","skladiste","kontrolnaKnjiga","oglasnaPloca","kalendar"];
 export const TERMINAL_ACTIONS=[
-  {label:"Unos intervencije",icon:"flame",tone:"red",module:"dogadaji",path:"intervencije",params:{novi:1,novaVrsta:"intervention"}},
-  {label:"Unos vježbe",icon:"checkbook",tone:"blue",module:"dogadaji",path:"dogadaji",params:{novi:1,novaVrsta:"training"}},
-  {label:"Ostala aktivnost",icon:"calendar",tone:"blue",module:"dogadaji",path:"dogadaji",params:{novi:1,novaVrsta:"activity"}},
-  {label:"Izlazak vozila",icon:"truck",module:"vozila",path:"vozila",params:{operativa:"tripStart"}},
-  {label:"Povratak vozila",icon:"truck",module:"vozila",path:"vozila",params:{operativa:"tripEnd"}},
-  {label:"Posudi opremu",icon:"loan",module:"posudbe",path:"posudbe",params:{novi:1}},
-  {label:"Vrati opremu",icon:"equipment",module:"posudbe",path:"posudbe"},
-  {label:"Pregled opreme",icon:"checkbook",module:"kontrolnaKnjiga",path:"kontrolna-knjiga"},
-  {label:"Pregled vozila",icon:"clipboard",module:"preglediVozila",path:"kontrolne-liste"},
-  {label:"Kvar opreme",icon:"wrench",tone:"amber",module:"inventar",path:"inventura",params:{operativa:"faultStart"}},
-  {label:"Kvar vozila",icon:"warning",tone:"amber",module:"vozila",path:"vozila",params:{operativa:"faultStart"}},
-  {label:"Evidentiraj gorivo",icon:"fuel",module:"gorivo",path:"gorivo",params:{novi:1}},
+  {id:"intervention",group:"events",label:"Unos intervencije",icon:"flame",tone:"red",module:"dogadaji",path:"intervencije",params:{novi:1,novaVrsta:"intervention"}},
+  {id:"training",group:"events",label:"Unos vježbe",icon:"checkbook",tone:"blue",module:"dogadaji",path:"dogadaji",params:{novi:1,novaVrsta:"training"}},
+  {id:"activity",label:"Ostala aktivnost",icon:"calendar",tone:"blue",module:"dogadaji",path:"dogadaji",params:{novi:1,novaVrsta:"activity"}},
+  {id:"tripStart",group:"trips",label:"Izlazak vozila",icon:"truck",module:"vozila",path:"vozila",params:{operativa:"tripStart"}},
+  {id:"tripEnd",group:"trips",label:"Povratak vozila",icon:"truck",module:"vozila",path:"vozila",params:{operativa:"tripEnd"}},
+  {id:"loanStart",group:"loans",label:"Posudi opremu",icon:"loan",module:"posudbe",path:"posudbe",params:{novi:1}},
+  {id:"loanEnd",group:"loans",label:"Vrati opremu",icon:"equipment",module:"posudbe",path:"posudbe"},
+  {id:"equipmentCheck",label:"Pregled opreme",icon:"checkbook",module:"kontrolnaKnjiga",path:"kontrolna-knjiga"},
+  {id:"vehicleCheck",label:"Pregled vozila",icon:"clipboard",module:"preglediVozila",path:"kontrolne-liste"},
+  {id:"equipmentFault",label:"Kvar opreme",icon:"wrench",tone:"amber",module:"inventar",path:"inventura",params:{operativa:"faultStart"}},
+  {id:"vehicleFault",label:"Kvar vozila",icon:"warning",tone:"amber",module:"vozila",path:"vozila",params:{operativa:"faultStart"}},
+  {id:"fuel",label:"Evidentiraj gorivo",icon:"fuel",module:"gorivo",path:"gorivo",params:{novi:1}},
 ];
 export function terminalActions(session){
   if(!mayEdit(session,"terminal"))return [];
   return TERMINAL_ACTIONS.filter(a=>mayEdit(session,a.module)&&fullPage(session,a.module)).map(a=>({...a,to:orgRoute(session.orgId,a.path,{...a.params,terminal:1})}));
+}
+const TERMINAL_GROUPS={
+  events:{label:"Unos intervencije / vježbe",icon:"flame",tone:"red"},
+  trips:{label:"Izlazak / povratak vozila",icon:"truck"},
+  loans:{label:"Posudba / povrat opreme",icon:"loan"},
+};
+// Group only already authorized links: a grouped button never grants a right.
+export function terminalActionGroups(session){
+  const tiles=[];
+  for(const action of terminalActions(session)){
+    if(!action.group){tiles.push({...action});continue;}
+    const existing=tiles.find(tile=>tile.id===action.group);
+    if(existing)existing.choices.push(action);
+    else tiles.push({id:action.group,...TERMINAL_GROUPS[action.group],choices:[action]});
+  }
+  return tiles;
 }
 export const canRecordPresence=session=>!!(mayEdit(session,"terminal")&&!session.isSuperAdmin&&session.clanId&&session.user?.uid&&session.user?.email);
 const dateFormat=new Intl.DateTimeFormat("hr-HR",{timeZone:"Europe/Zagreb",weekday:"long",day:"numeric",month:"long",year:"numeric"});

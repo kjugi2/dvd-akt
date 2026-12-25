@@ -70,3 +70,20 @@
 @media(max-width:1250px){.ft-term-metrics{grid-template-columns:repeat(3,minmax(0,1fr));}.ft-term-actions{grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media(max-width:800px){.ft-term-main{grid-template-columns:minmax(0,1fr);}.ft-term-header{grid-template-columns:minmax(0,1fr) auto;}.ft-term-header-actions{grid-column:1/-1;justify-content:flex-start;}.ft-term-metrics{grid-template-columns:repeat(2,minmax(0,1fr));}.ft-term-session{flex-wrap:wrap;}.ft-term-action{font-size:14px;padding:10px;grid-template-columns:auto minmax(0,1fr);}.ft-term-action>svg:last-child{display:none;}}
 @media(max-width:380px){.ft-term-header{grid-template-columns:1fr;}.ft-term-clock{text-align:left;}.ft-term-actions,.ft-term-presence-buttons{grid-template-columns:1fr;}.ft-term-history>div{grid-template-columns:1fr 1fr;}}
+/* One touch tile per operation family; presence is always the primary action. */
+.ft-terminal button.ft-term-action{display:grid;grid-template-columns:auto minmax(0,1fr) auto;justify-content:stretch;min-height:76px;padding:13px;border-radius:10px;background:var(--ft-muted-surface);font-size:16px;text-align:left;}
+.ft-terminal button.ft-term-action.red{background:#b9292c;border-color:#b9292c;color:#fff!important;}
+.ft-terminal button.ft-term-action.blue{border-left:3px solid #456b9d;}
+.ft-terminal button.ft-term-presence-hero{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:18px;text-align:left;justify-content:stretch;min-height:112px;width:100%;padding:20px;border-radius:13px;background:#13774b;border:1px solid #13774b;color:#fff;}
+.ft-term-hero-icon{display:grid;place-items:center;flex:none;width:66px;height:66px;border-radius:13px;background:#ffffff25;}
+.ft-term-hero-label{display:grid;gap:5px;}
+.ft-term-hero-label strong{font-size:clamp(20px,2.4vw,30px);line-height:1.2;font-weight:800;}
+.ft-term-hero-label small{font-size:14px;line-height:1.4;font-weight:500;opacity:.92;}
+.ft-term-dialog{width:min(600px,calc(100% - 28px));max-height:calc(100dvh - 28px);margin:auto;overflow:auto;padding:20px;border:1px solid var(--ft-border);border-radius:16px;background:var(--ft-surface);color:var(--ft-text);box-shadow:0 20px 70px #0005;}
+.ft-term-dialog::backdrop{background:#101820a0;}
+.ft-term-dialog>header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:15px;}
+.ft-term-dialog>header h2{display:flex;align-items:center;gap:10px;margin:0;font-size:21px;line-height:1.25;color:var(--ft-text);}
+.ft-term-dialog>header button{min-width:42px;font-size:24px;}
+.ft-term-dialog-body,.ft-term-choices{display:grid;gap:14px;}
+.ft-term-choices .ft-term-action{min-height:82px;}
+@media(max-width:800px){.ft-terminal button.ft-term-action{font-size:14px;padding:10px;grid-template-columns:auto minmax(0,1fr);}.ft-terminal button.ft-term-presence-hero{min-height:96px;gap:12px;padding:14px;}.ft-term-hero-icon{width:53px;height:53px;}.ft-term-hero-icon svg{width:32px;height:32px;}.ft-term-dialog{padding:15px;}.ft-term-choices .ft-term-action{grid-template-columns:auto minmax(0,1fr) auto;}.ft-term-choices .ft-term-action>svg:last-child{display:block;}}

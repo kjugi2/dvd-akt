@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {NavLink,useLocation} from "react-router-dom";
+import {NavLink} from "react-router-dom";
 import {useActiveOrg} from "../hooks/useActiveOrg";
 import {MODULES,NAV_GROUPS,mayView,mayViewYouth} from "../pages/permissionsUtils";
 import FireTrackIcon,{MODULE_ICONS} from "./FireTrackIcon";
@@ -9,15 +9,13 @@ const shortLabels={oprema:"Oprema",aktivnosti:"Popis aktivnosti",vozila:"Popis v
 const modules=Object.fromEntries(MODULES.map(([key,label,path])=>[key,{key,label,path}]));
 export default function Sidebar({onClose}){
   const session=useActiveOrg(),{orgId,role,active,isSuperAdmin}=session;
-  const {pathname}=useLocation(),base="/app/"+orgId;
-  const [expanded,setExpanded]=useState({calendar:true,events:true,vehicles:true,equipment:true,members:true,planning:true,communication:true,admin:false});
+  const base="/app/"+orgId;
+  const [expanded,setExpanded]=useState({});
   const visible=key=>key==="podmladak"?mayViewYouth(session):mayView(session,key);
   const adminItems=[{key:"societySettings",path:"/postavke-drustva",label:"Postavke društva",icon:"settings"},{key:"reportSettings",path:"/postavke-izvjesca",label:"Postavke izvješća",icon:"document"},{key:"accounts",path:"/korisnici",label:"Korisnici i dozvole",icon:"key"},{key:"backup",path:"/sigurnosne-kopije",label:"Sigurnosne kopije",icon:"backup"}];
-  useEffect(()=>{
-    const group=NAV_GROUPS.find(g=>g.keys.some(k=>pathname===base+modules[k].path));
-    const key=(pathname===base+"/intervencije"?"events":group?.id)||(adminItems.some(m=>pathname===base+m.path)?"admin":null);
-    if(key)setExpanded(old=>({...old,[key]:true}));
-  },[pathname,base]);
+  // Every account/workspace starts collapsed. Opening groups is deliberate,
+  // and navigation within the same workspace preserves the user's selection.
+  useEffect(()=>setExpanded({}),[orgId,session.user?.uid]);
   const toggle=id=>setExpanded(old=>({...old,[id]:!old[id]}));
   const linkClass=child=>({isActive})=>"navlink"+(child?" nav-child":"")+(isActive?" active":"");
   const link=(to,label,icon,key=to,child=false)=><NavLink key={key} end to={to} className={linkClass(child)}><FireTrackIcon name={icon}/><span>{label}</span></NavLink>;
