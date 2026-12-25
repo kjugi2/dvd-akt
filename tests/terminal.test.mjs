@@ -61,3 +61,14 @@ test("Izbornik je sklopljen pri prijavi, a prisutnost je prvi gumb",()=>{
   assert.match(terminal,/selection==="presence"&&<TerminalDialog/);
   assert.match(terminal,/selectedGroup\.choices\.map/);
 });
+
+test("Terminal boje nadjačavaju naslijeđeni globalni sivi stil gumba",()=>{
+  const css=readFileSync("src/pages/Terminal.css","utf8");
+  assert.match(css,/^\.ft-terminal button\.ft-term-presence-hero\{[^}]*min-height:112px;/m);
+  // Strong scope (four class/attribute selectors before the control) and
+  // explicit important declarations also win against the legacy hover rule.
+  assert.match(css,/\.app-container\.ft-terminal-shell\[data-ft-theme\] \.ft-terminal :is\(button,a\.ft-term-action,\.ft-term-header-actions a\)\s*\{[^}]*background:var\(--term-button-bg,var\(--ft-surface\)\)!important;[^}]*color:var\(--term-button-ink,var\(--ft-text\)\)!important;/);
+  assert.match(css,/\.ft-terminal :is\(\.ft-term-presence-hero,\.ft-term-presence-buttons \.arrival\)\s*\{[^}]*--term-button-bg:#13774b;[^}]*--term-button-ink:#fff;/);
+  assert.match(css,/\.ft-terminal :is\(\.ft-term-action\.red,\.ft-term-presence-buttons \.departure\)\s*\{[^}]*--term-button-bg:#b9292c;[^}]*--term-button-ink:#fff;/);
+  assert.match(css,/\.ft-terminal \.ft-term-action\.amber\s*\{[^}]*--term-button-bg:var\(--ft-amber-soft\);/);
+});

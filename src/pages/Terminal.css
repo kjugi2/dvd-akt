@@ -11,7 +11,7 @@
 .ft-term-clock time{font-size:clamp(36px,5vw,68px);font-weight:800;letter-spacing:-2px;line-height:1.1;font-variant-numeric:tabular-nums;}
 .ft-term-clock>span{font-size:clamp(14px,1.4vw,20px);text-transform:capitalize;}
 .ft-term-header-actions{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:7px;}
-.ft-terminal button,.ft-term-header-actions a,.ft-term-history-toggle{border:1px solid var(--ft-border);border-radius:8px;color:var(--ft-text);background:var(--ft-surface);padding:10px 12px;font-size:14px;font-weight:650;display:inline-flex;align-items:center;justify-content:center;gap:7px;text-decoration:none;cursor:pointer;min-height:42px;}
+.ft-terminal button,.ft-term-header-actions a,.ft-term-history-toggle{border:1px solid var(--ft-border);border-radius:8px;padding:10px 12px;font-size:14px;font-weight:650;display:inline-flex;align-items:center;justify-content:center;gap:7px;text-decoration:none;cursor:pointer;min-height:42px;}
 .ft-terminal button:disabled{opacity:.42;cursor:not-allowed;}
 .ft-term-session,.ft-term-notice{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 15px;border:1px solid var(--ft-border);border-radius:10px;background:var(--ft-surface);}
 .ft-term-session>div{display:flex;align-items:center;gap:10px;overflow-wrap:anywhere;}
@@ -32,10 +32,8 @@
 .ft-term-panel h2{display:flex;align-items:center;gap:8px;margin:0;font-size:18px;color:var(--ft-text);line-height:1.25;}
 .ft-term-panel>header a{color:var(--ft-red-text);font-size:13px;font-weight:650;text-decoration:none;}
 .ft-term-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}
-.ft-term-action{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;min-height:76px;padding:13px;border:1px solid var(--ft-border);border-radius:10px;color:var(--ft-text)!important;background:var(--ft-muted-surface);font-size:16px;line-height:1.3;font-weight:700;text-decoration:none!important;overflow-wrap:normal;}
-.ft-term-action.red{background:#b9292c;border-color:#b9292c;color:#fff!important;}
-.ft-term-action.blue{background:var(--ft-muted-surface);border-left:3px solid #456b9d;}
-.ft-term-action.amber{background:var(--ft-amber-soft);color:var(--ft-amber-text)!important;}
+.ft-term-action{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;min-height:76px;padding:13px;border:1px solid var(--ft-border);border-radius:10px;font-size:16px;line-height:1.3;font-weight:700;text-decoration:none!important;overflow-wrap:normal;}
+.ft-term-action.blue{border-left-width:3px;}
 .ft-term-action:hover,.ft-terminal button:not(:disabled):hover,.ft-term-header-actions a:hover{filter:brightness(.94);}
 .ft-term-action:focus-visible,.ft-terminal button:focus-visible,.ft-terminal a:focus-visible{outline:3px solid #5b9df5;outline-offset:2px;}
 .ft-term-empty{font-size:14px;color:var(--ft-muted);margin:0;padding:5px 0;}
@@ -46,8 +44,6 @@
 .ft-term-reason input{width:100%;background:var(--ft-muted-surface);color:var(--ft-text);border:1px solid var(--ft-border);border-radius:8px;padding:12px;font:inherit;}
 .ft-term-presence-buttons{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
 .ft-term-presence-buttons button{padding:15px;min-height:60px;font-size:16px;}
-.ft-term-presence-buttons .arrival{background:#13774b;border-color:#13774b;color:#fff;}
-.ft-term-presence-buttons .departure{background:var(--ft-muted-surface);}
 .ft-term-caption{margin:0;line-height:1.5;}
 .ft-term-alerts{display:grid;gap:8px;}
 .ft-term-alert{display:flex;align-items:center;gap:10px;padding:10px;border-radius:8px;background:var(--ft-muted-surface);font-size:14px;overflow-wrap:anywhere;}
@@ -71,10 +67,8 @@
 @media(max-width:800px){.ft-term-main{grid-template-columns:minmax(0,1fr);}.ft-term-header{grid-template-columns:minmax(0,1fr) auto;}.ft-term-header-actions{grid-column:1/-1;justify-content:flex-start;}.ft-term-metrics{grid-template-columns:repeat(2,minmax(0,1fr));}.ft-term-session{flex-wrap:wrap;}.ft-term-action{font-size:14px;padding:10px;grid-template-columns:auto minmax(0,1fr);}.ft-term-action>svg:last-child{display:none;}}
 @media(max-width:380px){.ft-term-header{grid-template-columns:1fr;}.ft-term-clock{text-align:left;}.ft-term-actions,.ft-term-presence-buttons{grid-template-columns:1fr;}.ft-term-history>div{grid-template-columns:1fr 1fr;}}
 /* One touch tile per operation family; presence is always the primary action. */
-.ft-terminal button.ft-term-action{display:grid;grid-template-columns:auto minmax(0,1fr) auto;justify-content:stretch;min-height:76px;padding:13px;border-radius:10px;background:var(--ft-muted-surface);font-size:16px;text-align:left;}
-.ft-terminal button.ft-term-action.red{background:#b9292c;border-color:#b9292c;color:#fff!important;}
-.ft-terminal button.ft-term-action.blue{border-left:3px solid #456b9d;}
-.ft-terminal button.ft-term-presence-hero{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:18px;text-align:left;justify-content:stretch;min-height:112px;width:100%;padding:20px;border-radius:13px;background:#13774b;border:1px solid #13774b;color:#fff;}
+.ft-terminal button.ft-term-action{display:grid;grid-template-columns:auto minmax(0,1fr) auto;justify-content:stretch;min-height:76px;padding:13px;border-radius:10px;font-size:16px;text-align:left;}
+.ft-terminal button.ft-term-presence-hero{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:18px;text-align:left;justify-content:stretch;min-height:112px;width:100%;padding:20px;border-radius:13px;border:1px solid var(--ft-border);}
 .ft-term-hero-icon{display:grid;place-items:center;flex:none;width:66px;height:66px;border-radius:13px;background:#ffffff25;}
 .ft-term-hero-label{display:grid;gap:5px;}
 .ft-term-hero-label strong{font-size:clamp(20px,2.4vw,30px);line-height:1.2;font-weight:800;}
@@ -87,3 +81,33 @@
 .ft-term-dialog-body,.ft-term-choices{display:grid;gap:14px;}
 .ft-term-choices .ft-term-action{min-height:82px;}
 @media(max-width:800px){.ft-terminal button.ft-term-action{font-size:14px;padding:10px;grid-template-columns:auto minmax(0,1fr);}.ft-terminal button.ft-term-presence-hero{min-height:96px;gap:12px;padding:14px;}.ft-term-hero-icon{width:53px;height:53px;}.ft-term-hero-icon svg{width:32px;height:32px;}.ft-term-dialog{padding:15px;}.ft-term-choices .ft-term-action{grid-template-columns:auto minmax(0,1fr) auto;}.ft-term-choices .ft-term-action>svg:last-child{display:block;}}
+
+/* Terminal palette deliberately outranks App.css's legacy global
+   button:not(...){background:#666!important} and its hover rule.
+   Scope the reset to the terminal, leaving every other page untouched. */
+.app-container.ft-terminal-shell[data-ft-theme] .ft-terminal :is(button,a.ft-term-action,.ft-term-header-actions a){
+  background:var(--term-button-bg,var(--ft-surface))!important;
+  color:var(--term-button-ink,var(--ft-text))!important;
+  border-color:var(--term-button-border,var(--ft-border))!important;
+  box-shadow:none;
+}
+.ft-terminal .ft-term-action{
+  --term-button-bg:var(--ft-muted-surface);
+}
+.ft-terminal :is(.ft-term-presence-hero,.ft-term-presence-buttons .arrival){
+  --term-button-bg:#13774b;
+  --term-button-ink:#fff;
+  --term-button-border:#13774b;
+}
+.ft-terminal :is(.ft-term-action.red,.ft-term-presence-buttons .departure){
+  --term-button-bg:#b9292c;
+  --term-button-ink:#fff;
+  --term-button-border:#b9292c;
+}
+.ft-terminal .ft-term-action.amber{
+  --term-button-bg:var(--ft-amber-soft);
+  --term-button-ink:var(--ft-amber-text);
+}
+.app-container.ft-terminal-shell[data-ft-theme] .ft-terminal .ft-term-action.blue{
+  border-left:3px solid #456b9d!important;
+}
