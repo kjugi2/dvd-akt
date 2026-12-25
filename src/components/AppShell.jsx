@@ -6,13 +6,15 @@ import Sidebar from "./Sidebar";
 import Footer from "./Footer";
 import UserBadge from "./UserBadge";
 import FireTrackIcon from "./FireTrackIcon";
+import {mayView} from "../pages/permissionsUtils";
+import {isTerminalPath,terminalReturnPath} from "../pages/terminalUtils";
 
 // Both DVD workspaces and superadmin share the same navigation, theme and account header.
 export default function AppShell({ children, title, icon = "building" }) {
   const [menuOpen,setMenuOpen]=useState(false);
   const menuButton=useRef(null);
   const contentRef=useRef(null);
-  const {pathname}=useLocation();
+  const {pathname,search}=useLocation();
   const closeMenu=()=>{setMenuOpen(false);if(window.matchMedia("(max-width: 800px)").matches)menuButton.current?.focus();};
   useEffect(()=>{setMenuOpen(false);if(title)contentRef.current?.scrollTo(0,0);},[pathname,title]);
   useEffect(()=>{
@@ -25,7 +27,8 @@ export default function AppShell({ children, title, icon = "building" }) {
     media.addEventListener("change",resize);
     return()=>{document.removeEventListener("keydown",key);media.removeEventListener("change",resize);};
   },[menuOpen]);
-  const { orgName, user,isSuperAdmin,orgId } = useActiveOrg();
+  const session=useActiveOrg();
+  const { orgName, user,isSuperAdmin,orgId } = session;
   const heading = title || orgName || "FireTrack";
   const themeKey=user?.uid?"firetrack:theme:"+user.uid:null;
   const [themeState,setThemeState]=useState({key:null,theme:"light"});
@@ -33,6 +36,8 @@ export default function AppShell({ children, title, icon = "building" }) {
   const theme=themeState.key===themeKey?themeState.theme:preference();
   function chooseTheme(next){setThemeState({key:themeKey,theme:next});try{if(themeKey)localStorage.setItem(themeKey,next);}catch{}}
 
+  if(isTerminalPath(pathname))return <div className="app-container ft-terminal-shell" data-ft-theme={theme}>{children}</div>;
+  const returnTo=terminalReturnPath(pathname+search);
   return (
     <CommunicationProvider><div className={"app-container"+(menuOpen?" ft-menu-open":"")} data-ft-theme={theme}>
       <Sidebar onClose={closeMenu} />
@@ -55,6 +60,7 @@ export default function AppShell({ children, title, icon = "building" }) {
         </div>
 
         <div className="content content--fluid" ref={contentRef}>
+          {returnTo&&mayView(session,"terminal")&&<div className="ft-terminal-return"><Link to={returnTo}>← Povratak na terminal</Link><span>Prije povratka spremi unos.</span></div>}
           {isSuperAdmin&&orgId&&<div className="ft-super-workspace"><span><FireTrackIcon name="shield" size={18}/> Radiš kao SuperAdmin u društvu <strong>{orgName}</strong></span><Link to={"/superadmin/"+encodeURIComponent(orgId)}>Povratak u SuperAdmin</Link></div>}
           {children}
         </div>

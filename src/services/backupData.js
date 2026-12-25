@@ -23,10 +23,11 @@ export const BACKUP_GROUPS = Object.freeze([
   {key:"hidranti",label:"Hidrantska mreža",description:"Lokacije, fotografije i pregledi hidranata.",collections:["hidranti","hidrantPregledi"]},
   {key:"planiranje",label:"Prijedlozi i zadaci",description:"Prijedlozi članova, odluke, nabava, odgovorne osobe i izvršenje zadataka.",collections:["prijedlozi","zadaci"]},
   {key:"oglasnaPloca",label:"Oglasna ploča",description:"Aktivne i arhivirane objave društva.",collections:["oglasnaPloca"]},
+  {key:"terminal",label:"Terminal – prisutnost",description:"Evidentirani dolasci i odlasci te trenutno stanje prisutnosti.",collections:["terminalPresence","terminalLog"]},
   {key:"postavke",label:"Postavke društva i dozvole",description:"Postavke DVD-a, članstva korisničkih računa i dnevnik pristupa, bez lozinki.",collections:["members","accountAudit","postavkeIzvjestaja","postavkeDrustva","profileChanges"],org:true},
 ]);
 export const SHEET_NAMES = {
-  oglasnaPloca:"Oglasna ploča",postavkeDrustva:"Postavke društva",postavkeIzvjestaja:"Postavke izvješća",prijedlozi:"Prijedlozi",zadaci:"Zadaci",
+  terminalPresence:"Stanje prisutnosti",terminalLog:"Dolasci i odlasci",oglasnaPloca:"Oglasna ploča",postavkeDrustva:"Postavke društva",postavkeIzvjestaja:"Postavke izvješća",prijedlozi:"Prijedlozi",zadaci:"Zadaci",
   kalendar:"Kalendar",najamDoma:"Najmovi",kalendarOdazivi:"Odazivi",kalendarStanje:"Revizija kalendara",preglediVozila:"Pregledi vozila",pregledPredlosci:"Predlošci pregleda",gorivo:"Gorivo",osobnaOprema:"Osobni kartoni",osobnaOpremaZapisi:"Pregledi zaštitne opreme",hidranti:"Hidranti",hidrantPregledi:"Pregledi hidranata",
   org:"Društvo",clanovi:"Članovi",dogadaji:"Događaji",aktivnostiKategorije:"Kategorije aktivnosti",
   aktivnosti:"Vrste aktivnosti",oprema:"Oprema za događaje",vozila:"Vozila",kilometraza:"Kilometar knjižica",kilometrazaStanje:"Stanje kilometara",odrzavanjeVozila:"Održavanje vozila",odrzavanjeStanje:"Servisni rokovi",inventar:"Inventar",

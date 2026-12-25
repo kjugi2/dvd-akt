@@ -1,7 +1,7 @@
 import {PushSession} from "./pwa/PushSettings";
 // src/App.jsx
 import { useEffect, useState } from "react";
-import { Routes, Route, Navigate, Outlet } from "react-router-dom";
+import { Routes, Route, Navigate, Outlet, useLocation } from "react-router-dom";
 
 import AppShell from "./components/AppShell";
 import AuthGate from "./components/AuthGate";
@@ -32,6 +32,7 @@ import LegalPage from "./pages/LegalPage";
 import { collection, onSnapshot } from "firebase/firestore";
 import { db } from "./lib/firebase";
 import { mayView } from "./pages/permissionsUtils";
+import {isTerminalPath} from "./pages/terminalUtils";
 
 /* ========== APP LAYOUT (za org dio) ========== */
 function AppLayout({
@@ -51,19 +52,20 @@ function AppLayout({
   const session = useActiveOrg();
   const { loading, orgId, role, user, permissions } = session;
 
+  const terminal=isTerminalPath(useLocation().pathname);
   const grantKey=JSON.stringify(permissions);
-  const scope=orgId+":"+role+":"+user?.uid+":"+grantKey;
+  const scope=orgId+":"+role+":"+user?.uid+":"+grantKey+":"+terminal;
   const [dataScope,setDataScope]=useState("");
   useEffect(()=>{
     setClanovi([]);setVozila([]);setDogadaji([]);setOprema([]);setSkladiste([]);setZaduzenja([]);setDataScope(scope);
-    if(loading||!orgId||role==="superadmin")return;
+    if(loading||!orgId||role==="superadmin"||terminal)return;
     let live=true;
     const stops=[["clanovi",setClanovi],["vozila",setVozila],["dogadaji",setDogadaji]].filter(([name])=>mayView(session,name)).map(([name,set])=>
       onSnapshot(collection(db,"orgs",orgId,name),{includeMetadataChanges:true},snap=>{
         if(live&&!snap.metadata.fromCache)set(snap.docs.map(d=>({...d.data(),id:d.id})));
       },()=>{if(live)set([]);}));
     return()=>{live=false;stops.forEach(stop=>stop());};
-  },[loading,orgId,role,user?.uid,grantKey]);
+  },[loading,orgId,role,user?.uid,grantKey,terminal]);
 
   return (
     <AppShell>

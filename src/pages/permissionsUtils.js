@@ -1,5 +1,6 @@
 // Dozvola se odnosi na račun za prijavu, ne na vatrogasnu dužnost.
 export const MODULES = [
+  ["terminal","Terminal spremišta","/terminal"],
   ["oglasnaPloca","Oglasna ploča","/oglasna-ploca"],
   ["postavkeDrustva","Postavke društva","/postavke-drustva"],
   ["kalendar","Kalendar","/kalendar"],
@@ -30,6 +31,7 @@ export const MODULES = [
 ];
 // Svaka stranica ima zaseban ključ. Grupa u izborniku samo okuplja vidljive stranice.
 export const NAV_GROUPS = [
+  {id:"terminal",label:"Terminal spremišta",keys:["terminal"]},
   {id:"communication",label:"Komunikacija",keys:["oglasnaPloca"]},
   {id:"society",label:"Postavke društva",keys:["postavkeDrustva"]},
   {id:"calendar",label:"Kalendar",icon:"calendar",main:"kalendar",keys:["kalendar","najamDoma"]},
@@ -44,8 +46,8 @@ export const NAV_GROUPS = [
 export const LEVELS = ["Bez pristupa","Pregled","Unos i uređivanje","Unos, uređivanje i brisanje"];
 export const LABELS = Object.fromEntries([...MODULES.map(([id,label])=>[id,label]),["lijecnicki","Uređivanje liječničkih"]]);
 export const KEYS = [...MODULES.map(([id])=>id),"lijecnicki"];
-export const DATA_MODULE = {aktivnostiKategorije:"aktivnosti",skladiste:"zaduzenja",inventarBrojaci:"inventar",inventure:"inventar",kalendarOdazivi:"kalendar",kalendarStanje:"kalendar",pregledPredlosci:"preglediVozila",osobnaOpremaZapisi:"osobnaOprema",hidrantPregledi:"hidranti"};
-export const COLLECTIONS = [...MODULES.filter(([id])=>!["statistika","podmladak","qrOprema","popisOpreme"].includes(id)).map(([id])=>id),"aktivnostiKategorije","skladiste","inventarBrojaci","inventure","kilometrazaStanje","odrzavanjeStanje","kalendarOdazivi","kalendarStanje","pregledPredlosci","osobnaOpremaZapisi","hidrantPregledi","postavkeIzvjestaja","profileChanges"];
+export const DATA_MODULE = {terminalPresence:"terminal",aktivnostiKategorije:"aktivnosti",skladiste:"zaduzenja",inventarBrojaci:"inventar",inventure:"inventar",kalendarOdazivi:"kalendar",kalendarStanje:"kalendar",pregledPredlosci:"preglediVozila",osobnaOpremaZapisi:"osobnaOprema",hidrantPregledi:"hidranti"};
+export const COLLECTIONS = [...MODULES.filter(([id])=>!["statistika","podmladak","qrOprema","popisOpreme","terminal"].includes(id)).map(([id])=>id),"aktivnostiKategorije","skladiste","inventarBrojaci","inventure","kilometrazaStanje","odrzavanjeStanje","kalendarOdazivi","kalendarStanje","pregledPredlosci","osobnaOpremaZapisi","hidrantPregledi","postavkeIzvjestaja","profileChanges","terminalPresence","terminalLog"];
 export function cleanPermissions(value={}) {
   return Object.fromEntries(KEYS.map(key=>[key,[0,1,2,3].includes(value?.[key])?value[key]:0]));
 }

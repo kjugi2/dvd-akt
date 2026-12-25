@@ -7,7 +7,8 @@ export const rememberAllowed=(mobile,checked,isSuperAdmin=false)=>!!(mobile&&che
 export const loginDestination=(orgId,superAdmin,from)=>{
   const base=superAdmin?"/superadmin":"/app/"+encodeURIComponent(orgId);
   const isEquipment=typeof from==="string"&&/^\/app\/[a-zA-Z0-9_-]+\/(popis-opreme|qr-oprema)\?/.test(from);
-  return isEquipment&&(superAdmin||from.startsWith(base+"/"))?from:base;
+  const isTerminal=typeof from==="string"&&/^\/app\/[a-zA-Z0-9_-]+\/terminal$/.test(from);
+  return (isEquipment||isTerminal)&&(superAdmin||from.startsWith(base+"/"))?from:base;
 };
 export function authError(code){
   switch(code){

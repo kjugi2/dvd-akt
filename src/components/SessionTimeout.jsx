@@ -5,6 +5,7 @@ import {auth} from "../lib/firebase";
 import useActiveOrg from "../hooks/useActiveOrg";
 import {activityTime,sessionActivityKey,idlePhase,remainingIdle,countdownLabel} from "../pages/sessionUtils";
 import "./SessionTimeout.css";
+import {terminalReturnPath} from "../pages/terminalUtils";
 
 // Mounted outside the route shells: navigation and SuperAdmin workspace entry do not reset inactivity.
 export default function SessionTimeout({children}){
@@ -31,8 +32,9 @@ export default function SessionTimeout({children}){
       expired=true;signingOut=true;
       if(live)setNotice({key,phase:"expired"});
       try{
+        const from=terminalReturnPath(window.location.hash.slice(1));
         if(auth.currentUser?.uid===uid)await signOut(auth);
-        if(live||!auth.currentUser)navigateRef.current("/prijava",{replace:true,state:{message:"Automatski si odjavljen zbog neaktivnosti. Ponovno se prijavi."}});
+        if(live||!auth.currentUser)navigateRef.current("/prijava",{replace:true,state:{...(from?{from}:{}),message:"Automatski si odjavljen zbog neaktivnosti. Ponovno se prijavi."}});
       }catch{
         if(live)setNotice({key,phase:"expired",failed:true});
       }finally{signingOut=false;}

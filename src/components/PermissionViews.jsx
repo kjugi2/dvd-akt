@@ -22,7 +22,7 @@ import "../pages/Korisnici.css";
 export function LimitedHome(){
   const session=useActiveOrg(),entries=MODULES.filter(([key])=>mayView(session,key));
   // Samo izravno odobrene evidencije; nikad ne prikazuj nulu za neodobreni modul.
-  const names=entries.map(([key])=>key).filter(key=>!["statistika","izvjestajiSjednica","podmladak","qrOprema","popisOpreme"].includes(key));
+  const names=entries.map(([key])=>key).filter(key=>!["statistika","izvjestajiSjednica","podmladak","qrOprema","popisOpreme","terminal"].includes(key));
   const {data,readyBy}=useBookData(session.orgId,names);
   return <div className="perm-page"><header className="perm-header"><div><h2>Početna</h2><p>Dobro došao/la{session.fullName?", "+session.fullName:""}. Tvoje dostupne evidencije.</p></div>{mayEdit(session,"dogadaji")&&fullPage(session,"dogadaji")&&<Link className="fi-btn fi-primary" to={"/app/"+session.orgId+"/dogadaji?novi=1"}>+ Dodaj događaj/intervenciju</Link>}</header>
     <EquipmentQuickAccess/>

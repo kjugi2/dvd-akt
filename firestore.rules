@@ -142,7 +142,7 @@ service cloud.firestore {
       return p is map && p.keys().hasOnly([
         'dogadaji','oprema','aktivnosti','statistika','clanovi','lijecnicki','vozila',
         'zaduzenja','posudbe','kontrolnaKnjiga','inventar','atesti','izvjestajiSjednica',
-        'kilometraza','odrzavanjeVozila','podmladak','kalendar','najamDoma','preglediVozila','qrOprema','popisOpreme','gorivo','osobnaOprema','hidranti','prijedlozi','zadaci','oglasnaPloca','postavkeDrustva'
+        'kilometraza','odrzavanjeVozila','podmladak','kalendar','najamDoma','preglediVozila','qrOprema','popisOpreme','gorivo','osobnaOprema','hidranti','prijedlozi','zadaci','oglasnaPloca','postavkeDrustva','terminal'
       ]) && p.values().hasOnly([0,1,2,3]);
     }
 
@@ -967,6 +967,51 @@ service cloud.firestore {
         return verifiedEmail() && clanId is string && clanId.size() > 0 &&
           matchingOrgRole(orgId, ['admin','member']) &&
           memberData(orgId).get('clanId','') == clanId;
+      }
+      // Dolazak/odlazak: vlastiti povezani član, stanje i nepromjenjiv dnevnik
+      // obavezno se upisuju atomarno. Nijedan terminal nema javni pristup.
+      function terminalStatePath(clanId) {
+        return /databases/$(database)/documents/orgs/$(orgId)/terminalPresence/$(clanId);
+      }
+      function terminalLogPath(id) {
+        return /databases/$(database)/documents/orgs/$(orgId)/terminalLog/$(id);
+      }
+      function terminalOwner(clanId) {
+        return !isSuperAdmin() && ownLinkedClan(clanId) && may(orgId,'terminal',2) &&
+          exists(/databases/$(database)/documents/orgs/$(orgId)/clanovi/$(clanId));
+      }
+      function validTerminalState(clanId) {
+        let d = request.resource.data;
+        let l = getAfter(terminalLogPath(d.logId)).data;
+        return terminalOwner(clanId) &&
+          d.keys().hasOnly(['clanId','uid','inside','at','logId']) &&
+          d.clanId == clanId && d.uid == request.auth.uid &&
+          d.inside is bool && d.at == request.time && d.logId is string &&
+          !exists(terminalLogPath(d.logId)) &&
+          l.clanId == clanId && l.uid == d.uid && l.inside == d.inside && l.at == request.time;
+      }
+      function validTerminalLog(logId) {
+        let d = request.resource.data;
+        let p = terminalStatePath(d.clanId);
+        let next = getAfter(p).data;
+        return terminalOwner(d.clanId) &&
+          d.keys().hasOnly(['clanId','uid','actorEmail','inside','at','reason']) &&
+          d.uid == request.auth.uid && d.actorEmail == emailId() &&
+          d.inside is bool && d.at == request.time && d.reason is string && d.reason.size() <= 200 &&
+          next.logId == logId && next.at == request.time &&
+          next.clanId == d.clanId && next.uid == d.uid && next.inside == d.inside &&
+          (!exists(p) ? d.inside == true : get(p).data.inside != d.inside);
+      }
+      match /terminalPresence/{clanId} {
+        allow get, list: if permitted(orgId,'terminal',1);
+        allow create: if validTerminalState(clanId) && request.resource.data.inside == true;
+        allow update: if validTerminalState(clanId) && request.resource.data.inside != resource.data.inside;
+        allow delete: if false;
+      }
+      match /terminalLog/{logId} {
+        allow get, list: if canAdmin(orgId);
+        allow create: if validTerminalLog(logId);
+        allow update, delete: if false;
       }
       match /zaduzenja/{assignmentId} {
         allow get, list: if ownLinkedClan(resource.data.clanId);

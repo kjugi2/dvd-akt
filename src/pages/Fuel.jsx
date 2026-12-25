@@ -1,4 +1,4 @@
-import {useState} from "react";
+import {useState,useEffect} from "react";
 import {useSearchParams} from "react-router-dom";
 import {Page,Panel,useExpansion,service,BookModal,Field,Input,Select,Note,Check,PhotoInput,Stats,DataTable,EditActions,day,money,num,label,RouteButton,exportPDF} from "../components/ExpansionUI";
 import {localDay,FUEL_TYPES,fuelPayload,fuelSummary,fuelConsumption} from "./expansionUtils";
@@ -15,8 +15,9 @@ function Editor({ctx,old,close,selectedTarget}){
  </div></BookModal>;
 }
 export default function Fuel(){
- const ctx=useExpansion("gorivo",["gorivo","vozila","inventar","clanovi"]),[params]=useSearchParams();
+ const ctx=useExpansion("gorivo",["gorivo","vozila","inventar","clanovi"]),[params,setParams]=useSearchParams();
  const [year,setYear]=useState(String(new Date().getFullYear())),[target,setTarget]=useState(params.get("vozilo")?"vehicle:"+params.get("vozilo"):""),[editor,setEditor]=useState(null),[detail,setDetail]=useState(null);
+ useEffect(()=>{if(params.get("novi")!=="1"||!ctx.ready||!ctx.canEdit)return;ctx.setProblem("");setEditor({old:null});const next=new URLSearchParams(params);next.delete("novi");setParams(next,{replace:true});},[params,ctx.ready,ctx.canEdit,setParams]);
  const rows=ctx.data.gorivo.filter(r=>(!year||r.date.startsWith(year))&&(!target||target===r.kind+":"+r.targetId)).sort((a,b)=>b.date.localeCompare(a.date)),stats=fuelSummary(rows);
  const years=[...new Set([String(new Date().getFullYear()),...ctx.data.gorivo.map(r=>r.date.slice(0,4))])].sort().reverse();
  const targets=[...new Map([...ctx.data.gorivo.map(r=>[r.kind+":"+r.targetId,r.targetName]),...ctx.data.vozila.map(v=>["vehicle:"+v.id,vehicleLabel(v)]),...ctx.data.inventar.map(a=>["equipment:"+a.id,a.inv+" · "+a.naziv])])];

@@ -35,6 +35,7 @@ import Korisnici from "../pages/Korisnici";
 import SigurnosneKopije from "../pages/SigurnosneKopije";
 import {AnnouncementBoard,NotificationCenter,SocietySettings} from "../pages/Communication";
 import ReportSettings from "../pages/ReportSettings";
+import Terminal from "../pages/Terminal";
 
 function LegacyEquipmentQR(){
   const session=useActiveOrg(),[params]=useSearchParams();
@@ -52,7 +53,7 @@ export default function AppOrgRoutes(props) {
   };
   return <Routes>
     <Route path="/" element={role==="admin"?<Pocetna {...props}/>:<LimitedHome/>}/>
-    {MODULES.map(([key,,path])=><Route key={key} path={path} element={key==="qrOprema"?<LegacyEquipmentQR/>:<PermissionPage module={key}>{elements[key]}</PermissionPage>}/>)}
+    {MODULES.map(([key,,path])=><Route key={key} path={path} element={key==="terminal"?<Terminal/>:key==="qrOprema"?<LegacyEquipmentQR/>:<PermissionPage module={key}>{elements[key]}</PermissionPage>}/>)}
     <Route path="/obavijesti" element={session.active?<NotificationCenter/>:<Navigate to={`/app/${orgId}`} replace/>}/>
     <Route path="/intervencije" element={<PermissionPage module="dogadaji" interventionsOnly><Dogadaji key="interventions" {...props} interventionsOnly/></PermissionPage>}/>
     <Route path="/masovno-zaduzivanje" element={mayEdit(session,"zaduzenja")?<PermissionPage module="zaduzenja"><MasovnoZaduzenje {...props}/></PermissionPage>:<Navigate to={`/app/${orgId}/knjiga-zaduzenja`} replace/>}/>
