@@ -9,7 +9,7 @@ test("Aktivan račun, točno društvo i iste uloge; nevaljale dozvole odbijene",
  assert.equal(validMembership(index,member,{status:"active"},"a"),true);
  for(const [i,m,o,id] of [[index,member,{status:"inactive"},"a"],[index,member,{},"b"],[index,{...member,role:"admin"},{},"a"],[index,{...member,active:false},{},"a"],[index,member,null,"a"]])assert.equal(validMembership(i,m,o,id),false);
  assert.equal(mayRead(member,"clanovi"),false);assert.equal(mayRead({...member,permissions:{zadaci:4}},"zadaci"),false);
- assert.deepEqual(cleanPreferences({tasks:true,calendar:1,deadlines:false,extra:true}),{tasks:true,calendar:false,deadlines:false,announcements:false});
+ assert.deepEqual(cleanPreferences({tasks:true,calendar:1,deadlines:false,extra:true}),{tasks:true,calendar:false,deadlines:false,announcements:false,operational:false});
 });
 test("Dodijeljeni zadatak samo primatelju s pravom i samo pri novoj dodjeli",()=>{
  assert.equal(assignedTask(null,task,member),true);

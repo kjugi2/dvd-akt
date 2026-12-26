@@ -19,9 +19,9 @@ export function PushSession(){
 }
 export default function PushSettings(){
   const session=useActiveOrg(),uid=session.user?.uid;
-  const [active,setActive]=useState(false),[prefs,setPrefs]=useState({tasks:true,calendar:true,deadlines:true,announcements:true});
+  const [active,setActive]=useState(false),[prefs,setPrefs]=useState({tasks:true,calendar:true,deadlines:true,announcements:true,operational:true});
   const [busy,setBusy]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState(false);
-  useEffect(()=>{const stored=savedPush(uid);setActive(!!stored);setPrefs(stored||{tasks:true,calendar:true,deadlines:true,announcements:true});},[uid]);
+  useEffect(()=>{const stored=savedPush(uid);setActive(!!stored);setPrefs(stored||{tasks:true,calendar:true,deadlines:true,announcements:true,operational:true});},[uid]);
   if(!uid||!session.active||session.isSuperAdmin)return null;
   const iosInstall=isAppleMobile(navigator)&&!installedMode();
   const unsupported=!("Notification" in window)||!("serviceWorker" in navigator);

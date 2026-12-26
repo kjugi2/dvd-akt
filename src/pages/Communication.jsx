@@ -10,6 +10,7 @@ import {saveAnnouncement,deleteAnnouncement,saveOrgSettings} from "../services/c
 import {InsightHeader,Panel,Notice,Empty,Tone} from "../components/InsightUI";
 import {useCommunication} from "../components/CommunicationCenter";
 import FireTrackIcon from "../components/FireTrackIcon";
+import OperationalNoticeSettings from "../components/OperationalNoticeSettings";
 import PushSettings from "../pwa/PushSettings";
 import "./Communication.css";
 const date=v=>v?.toDate?.().toLocaleString("hr-HR",{dateStyle:"medium",timeStyle:"short"})||"";
@@ -83,6 +84,7 @@ export function SocietySettings(){
       <h3>Obavijesti</h3><label className="fc-check"><input type="checkbox" disabled={!canEdit||busy} checked={value.pushEnabled!==false} onChange={e=>set("pushEnabled",e.target.checked)}/> Dopusti slanje push obavijesti za ovo društvo</label><p className="fc-muted">Korisnici sami uključuju obavijesti na svojim uređajima. Isključivanje ove opcije ne uklanja obavijesti unutar aplikacije.</p>
       {canEdit&&<div className="fc-actions"><button className="fi-primary" type="submit" disabled={!form||busy}>Spremi postavke</button>{form&&<button className="fi-quiet" type="button" disabled={busy} onClick={()=>setForm(null)}>Odustani</button>}</div>}</form>}
     </Panel>
+    <OperationalNoticeSettings/>
     {session.role==="admin"&&<Panel title="Izvješća i logotip" subtitle="Postojeći logotip DVD-a i postavke PDF-a ostaju sačuvani."><div className="fc-body"><Link className="fi-btn fi-quiet" to={"/app/"+session.orgId+"/postavke-izvjesca"}>Postavke izvješća i logotipa</Link></div></Panel>}
   </div>;
 }

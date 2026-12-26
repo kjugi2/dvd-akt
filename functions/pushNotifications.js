@@ -3,14 +3,14 @@ import {getAuth} from "firebase-admin/auth";
 import {getFirestore} from "firebase-admin/firestore";
 import {getMessaging} from "firebase-admin/messaging";
 import {HttpsError,onCall} from "firebase-functions/v2/https";
-import {onDocumentWritten} from "firebase-functions/v2/firestore";
+import {onDocumentWritten,onDocumentCreated} from "firebase-functions/v2/firestore";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 
 const SUPER_UID="fiQ0Iy6XszdCrRa2xCNYsWo9IfX2";
 const REGION="europe-west1";
 const OPTIONS={region:REGION,maxInstances:3};
 const DAY=86400000;
-export const CATEGORIES=["tasks","calendar","deadlines","announcements"];
+export const CATEGORIES=["tasks","calendar","deadlines","announcements","operational"];
 export function cleanPreferences(value){
   return Object.fromEntries(CATEGORIES.map(k=>[k,value?.[k]===true]));
 }
@@ -61,7 +61,7 @@ async function membership(uid,expectedOrg){
   if(!index?.orgId||expectedOrg&&index.orgId!==expectedOrg)return null;
   const org=db().collection("orgs").doc(index.orgId);
   const [m,o,settings]=await Promise.all([org.collection("members").doc(email).get(),org.get(),org.collection("postavkeDrustva").doc("main").get()]);
-  return validMembership(index,m.data(),o.data(),index.orgId)?{orgId:index.orgId,member:m.data(),pushEnabled:settings.data()?.pushEnabled!==false}:null;
+  return validMembership(index,m.data(),o.data(),index.orgId)?{orgId:index.orgId,email,member:m.data(),pushEnabled:settings.data()?.pushEnabled!==false}:null;
 }
 async function caller(request){
   if(!request.auth?.token.email_verified)throw new HttpsError("unauthenticated","Potvrdi e-mail i prijavi se.");
@@ -87,11 +87,11 @@ export const removeFireTrackPushDevice=onCall(OPTIONS,async req=>{
   await db().runTransaction(async tx=>{const s=await tx.get(ref);if(s.data()?.uid===req.auth.uid)tx.delete(ref);});
   return {ok:true};
 });
-export function messageFor(token){
-  return {token,notification:{title:"FireTrack",body:"Imaš novu obavijest. Otvori FireTrack."},webpush:{headers:{TTL:"3600"},notification:{icon:"/icons/firetrack-192.png",tag:"firetrack-notice"},fcmOptions:{link:"https://firetrack-hr.web.app/#/obavijesti"}}};
+export function messageFor(token,tag="firetrack-notice"){
+  return {token,notification:{title:"FireTrack",body:"Imaš novu obavijest. Otvori FireTrack."},webpush:{headers:{TTL:"3600"},notification:{icon:"/icons/firetrack-192.png",tag},fcmOptions:{link:"https://firetrack-hr.web.app/#/obavijesti"}}};
 }
-async function deliver(ref,device){
-  try{await getMessaging().send(messageFor(device.token));return true;}
+async function deliver(ref,device,tag){
+  try{await getMessaging().send(messageFor(device.token,tag));return true;}
   catch(e){
     if(["messaging/registration-token-not-registered","messaging/invalid-registration-token"].includes(e.code)){
       await db().runTransaction(async tx=>{const s=await tx.get(ref);if(s.data()?.token===device.token&&s.data()?.uid===device.uid)tx.delete(ref);});
@@ -175,5 +175,30 @@ export const notifyFireTrackAnnouncement=onDocumentWritten({...OPTIONS,document:
       tx.update(s.ref,{lastBoardId:id,lastBoardAt:now});return fresh;
     });
     if(claimed)await deliver(s.ref,claimed);
+  }
+});
+
+
+// An immutable routed receipt produces at most one best-effort push per enabled device.
+// A generic push contains no names, equipment identifiers or operational details.
+export const notifyFireTrackOperationalInbox=onDocumentCreated({...OPTIONS,retry:true,document:"orgs/{orgId}/operationalInbox/{email}/items/{id}"},async event=>{
+  const {orgId,email}=event.params,notice=event.data?.data();
+  if(!notice?.push)return;
+  let user;
+  try{user=await getAuth().getUserByEmail(email);}catch(e){if(e.code==="auth/user-not-found")return;throw e;}
+  const a=await membership(user.uid,orgId);
+  if(!a?.pushEnabled||a.email!==email)return;
+  const devices=await db().collection("pushDevices").where("uid","==",user.uid).get();
+  for(const s of devices.docs){
+    const d=s.data();if(d.orgId!==orgId||!d.preferences?.operational||d.expiresAt<=Date.now())continue;
+    const dispatch=event.data.ref.collection("dispatch").doc(s.id);
+    // Transaction rechecks the token ownership and opt-in at dispatch time.
+    const claimed=await db().runTransaction(async tx=>{
+      const [previous,fresh]=await Promise.all([tx.get(dispatch),tx.get(s.ref)]);
+      const device=fresh.data();
+      if(previous.exists||!device||device.uid!==user.uid||device.orgId!==orgId||!device.preferences?.operational||device.expiresAt<=Date.now())return null;
+      tx.create(dispatch,{at:Date.now()});return device;
+    });
+    if(claimed)await deliver(s.ref,claimed,"firetrack-"+event.params.id.slice(0,24));
   }
 });

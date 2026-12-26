@@ -30,7 +30,7 @@ export function stamp(value){return value?.toMillis?.()??0;}
 export function boardOrder(a,b){return Number(!!b.pinned)-Number(!!a.pinned)||stamp(b.createdAt)-stamp(a.createdAt)||a.id.localeCompare(b.id);}
 export function boardRows(rows,archived=false){return (rows||[]).filter(r=>!!r.archived===archived).sort(boardOrder);}
 export const COMM_COLLECTIONS=["profileChanges","oglasnaPloca","zadaci","kalendar","clanovi","atesti","vozila","inventar","skladiste","posudbe","kontrolnaKnjiga","kilometrazaStanje","odrzavanjeStanje"];
-export const NOTICE_TYPES={board:"Oglasna ploča",task:"Moji zadaci",calendar:"Kalendar",deadline:"Rokovi i operativa",profile:"Promjene profila"};
+export const NOTICE_TYPES={board:"Oglasna ploča",task:"Moji zadaci",calendar:"Kalendar",deadline:"Rokovi i operativa",profile:"Promjene profila",operational:"Operativne obavijesti"};
 // Read receipts are keyed by version/change, not by translated text or user data.
 function noticeId(kind,id,version){
   const result=[kind,id,version].map(s=>encodeURIComponent(String(s))).join(":");

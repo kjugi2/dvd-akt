@@ -311,6 +311,23 @@ service cloud.firestore {
         allow create, update: if id == 'main' && permitted(orgId,'postavkeDrustva',2) && societySettingsValid(request.resource.data);
         allow delete: if false;
       }
+      // Routing is administrator-managed; receipts are server-only and recipient-private.
+      match /operationalNoticeSettings/{type} {
+        allow get, list: if canAdmin(orgId);
+        allow create,update: if canAdmin(orgId) && activeOrg(orgId) &&
+          type in ['loans','equipmentFault','vehicleTrips','vehicleFault','checks','fuel','maintenance','inventory','assignments','certificates','events','presence','planning','calendar','members','profile','board','hydrants','reports'] &&
+          request.resource.data.keys().hasOnly(['commander','storekeeper','accounts','push','updatedAt']) &&
+          request.resource.data.commander is bool && request.resource.data.storekeeper is bool &&
+          request.resource.data.push is bool && request.resource.data.accounts is list &&
+          request.resource.data.accounts.size() <= 80 && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
+      match /operationalInbox/{accountEmail}/items/{id} {
+        allow get, list: if verifiedEmail() && emailId() == accountEmail &&
+          matchingOrgRole(orgId,['admin','member']);
+        allow create,update,delete: if false;
+      }
+
       function ownNoticeState(uid) {
         return signedIn() && request.auth.uid == uid &&
           (superWorkspaceOpen(orgId) || (verifiedEmail() && matchingOrgRole(orgId,['admin','member'])));

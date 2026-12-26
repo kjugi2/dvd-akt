@@ -1,10 +1,10 @@
 import {createContext,useContext,useEffect,useState} from "react";
-import {collection,onSnapshot} from "firebase/firestore";
+import {collection,onSnapshot,query,orderBy,limit} from "firebase/firestore";
 import {Link} from "react-router-dom";
 import useActiveOrg from "../hooks/useActiveOrg";
 import useBookData from "../hooks/useBookData";
 import {db} from "../lib/firebase";
-import {mayView} from "../pages/permissionsUtils";
+import {MODULES,mayView} from "../pages/permissionsUtils";
 import {COMM_COLLECTIONS,makeNotices,boardRows} from "../pages/communicationUtils";
 import {markNoticesRead} from "../services/communication";
 import {Panel} from "./InsightUI";
@@ -17,6 +17,7 @@ export function CommunicationProvider({children}){
   const session=useActiveOrg(),scope=session.active&&!session.loading&&session.orgId&&session.user?.uid?session.orgId+":"+session.user.uid:null;
   const {data,readyBy,error}=useBookData(scope?session.orgId:null,COMM_COLLECTIONS);
   const [receipts,setReceipts]=useState({scope:null,ids:new Set(),ready:false,error:""});
+  const [inbox,setInbox]=useState({scope:null,rows:[],ready:false,error:""});
   const [now,setNow]=useState(()=>new Date());
   useEffect(()=>{
     const timer=setInterval(()=>setNow(new Date()),60000);
@@ -30,11 +31,28 @@ export function CommunicationProvider({children}){
     },()=>{if(live)setReceipts({scope,ids:new Set(),ready:false,error:"Status pročitanih obavijesti nije dostupan."});});
     return()=>{live=false;stop();};
   },[scope]);
+  const email=session.user?.email?.trim().toLowerCase();
+  const inboxScope=scope&&!session.isSuperAdmin&&email?scope+":"+email:null;
+  useEffect(()=>{
+    if(!inboxScope)return;
+    let live=true;
+    const source=query(collection(db,"orgs",session.orgId,"operationalInbox",email,"items"),orderBy("at","desc"),limit(100));
+    const stop=onSnapshot(source,{includeMetadataChanges:true},snap=>{
+      if(live&&!snap.metadata.fromCache)setInbox({scope:inboxScope,rows:snap.docs.map(d=>({...d.data(),id:d.id})),ready:true,error:""});
+    },()=>{if(live)setInbox({scope:inboxScope,rows:[],ready:false,error:"Operativne obavijesti nisu dostupne."});});
+    return()=>{live=false;stop();};
+  },[inboxScope]);
+  const inboxCurrent=inboxScope&&inbox.scope===inboxScope?inbox:{rows:[],ready:!inboxScope,error:""};
+  const operational=inboxCurrent.rows.map(r=>{
+    const path=MODULES.find(([id])=>id===r.module)?.[2];
+    const canOpen=!!path&&mayView(session,r.module);
+    return {key:"operational:"+r.id,kind:"operational",title:r.title,detail:canOpen?"Otvori evidenciju.":"Obavijest za tvoju ulogu.",to:"/app/"+session.orgId+(canOpen?path:"/obavijesti"),icon:"bell",important:["equipmentFault","vehicleFault"].includes(r.category),at:r.at?.toMillis?.()||0};
+  });
   const current=receipts.scope===scope?receipts:{ids:new Set(),ready:false,error:""};
-  const rows=scope?makeNotices(session,data,readyBy,now).map(r=>({...r,read:current.ids.has(r.key)})):[];
+  const rows=scope?[...operational,...makeNotices(session,data,readyBy,now)].sort((a,b)=>Number(b.important)-Number(a.important)||b.at-a.at).map(r=>({...r,read:current.ids.has(r.key)})):[];
   const mark=async keys=>{if(!scope||!current.ready)throw Error("Obavijesti se još učitavaju.");const visible=new Set(rows.map(r=>r.key));await markNoticesRead(db,session,keys.filter(k=>visible.has(k)));};
-  const sourceReady=COMM_COLLECTIONS.filter(k=>mayView(session,k)).every(k=>readyBy[k]);
-  return <Context.Provider value={{rows,mark,board:scope&&mayView(session,"oglasnaPloca")?boardRows(data.oglasnaPloca):[],boardReady:!!scope&&readyBy.oglasnaPloca,unread:rows.filter(r=>!r.read).length,ready:current.ready,sourceReady,error:[error,current.error].filter(Boolean).join(" • ")}}>{children}</Context.Provider>;
+  const sourceReady=COMM_COLLECTIONS.filter(k=>mayView(session,k)).every(k=>readyBy[k])&&inboxCurrent.ready;
+  return <Context.Provider value={{rows,mark,board:scope&&mayView(session,"oglasnaPloca")?boardRows(data.oglasnaPloca):[],boardReady:!!scope&&readyBy.oglasnaPloca,unread:rows.filter(r=>!r.read).length,ready:current.ready,sourceReady,error:[error,current.error,inboxCurrent.error].filter(Boolean).join(" • ")}}>{children}</Context.Provider>;
 }
 export function NotificationBell(){
   const session=useActiveOrg(),{unread,ready,sourceReady}=useCommunication();

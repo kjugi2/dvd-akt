@@ -3,7 +3,7 @@ import {getFunctions,httpsCallable} from "firebase/functions";
 import {auth} from "../lib/firebase";
 import {registerWorker} from "./PwaProvider";
 const KEY="ft-push-device-v1";
-export const categories={tasks:"Moji zadaci",calendar:"Buduće aktivnosti",deadlines:"Liječnički, atesti i rokovi vozila",announcements:"Oglasna ploča društva"};
+export const categories={tasks:"Moji zadaci",calendar:"Buduće aktivnosti",deadlines:"Liječnički, atesti i rokovi vozila",announcements:"Oglasna ploča društva",operational:"Operativne obavijesti"};
 const vapid=import.meta.env.VITE_FIREBASE_VAPID_KEY;
 export const configured=!!vapid&&import.meta.env.PROD;
 export function savedPush(uid){
