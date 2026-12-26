@@ -142,7 +142,7 @@ service cloud.firestore {
       return p is map && p.keys().hasOnly([
         'dogadaji','oprema','aktivnosti','statistika','clanovi','lijecnicki','vozila',
         'zaduzenja','posudbe','kontrolnaKnjiga','inventar','atesti','izvjestajiSjednica',
-        'kilometraza','odrzavanjeVozila','podmladak','kalendar','najamDoma','preglediVozila','qrOprema','popisOpreme','gorivo','osobnaOprema','hidranti','prijedlozi','zadaci','oglasnaPloca','postavkeDrustva','terminal'
+        'kilometraza','odrzavanjeVozila','podmladak','kalendar','najamDoma','preglediVozila','qrOprema','popisOpreme','gorivo','osobnaOprema','hidranti','prijedlozi','zadaci','oglasnaPloca','postavkeDrustva','terminal','puniPrikaz'
       ]) && p.values().hasOnly([0,1,2,3]);
     }
 
@@ -202,6 +202,24 @@ service cloud.firestore {
         request.resource.data.get('status','active') in ['active','inactive'];
       // Only the server recursive deletion may remove the parent.
       allow delete: if false;
+
+      // Personal presentation preferences, never permission grants.
+      match /memberHomePreferences/{uid} {
+        function ownPreferences() {
+          return signedIn() && request.auth.uid == uid &&
+            (isSuperAdmin() && activeOrg(orgId) ||
+             verifiedEmail() && matchingOrgRole(orgId, ['admin','member']));
+        }
+        allow get: if ownPreferences();
+        allow create,update: if ownPreferences() &&
+          request.resource.data.keys().hasOnly(['shortcuts','cards','updatedAt']) &&
+          request.resource.data.shortcuts is list && request.resource.data.shortcuts.size() <= 6 &&
+          request.resource.data.shortcuts.hasOnly(['trips','loans','faults','checks','fuel','idea','scan','ownGear','module:terminal','module:oglasnaPloca','module:postavkeDrustva','module:kalendar','module:prijedlozi','module:zadaci','module:najamDoma','module:preglediVozila','module:popisOpreme','module:qrOprema','module:gorivo','module:osobnaOprema','module:hidranti','module:dogadaji','module:oprema','module:aktivnosti','module:statistika','module:clanovi','module:vozila','module:kilometraza','module:odrzavanjeVozila','module:podmladak','module:zaduzenja','module:posudbe','module:kontrolnaKnjiga','module:inventar','module:atesti','module:izvjestajiSjednica']) &&
+          request.resource.data.cards is list && request.resource.data.cards.size() <= 4 &&
+          request.resource.data.cards.hasOnly(['tasks','statistics','activities','notices']) &&
+          request.resource.data.updatedAt == request.time;
+        allow list,delete: if false;
+      }
 
       function validLinkedClan(data) {
         return "clanId" in data && data.clanId is string && data.clanId.size() > 0 &&

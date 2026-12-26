@@ -44,8 +44,8 @@ export const NAV_GROUPS = [
   {id:"reports",label:"Statistika i izvještaji",keys:["statistika","izvjestajiSjednica"]},
 ];
 export const LEVELS = ["Bez pristupa","Pregled","Unos i uređivanje","Unos, uređivanje i brisanje"];
-export const LABELS = Object.fromEntries([...MODULES.map(([id,label])=>[id,label]),["lijecnicki","Uređivanje liječničkih"]]);
-export const KEYS = [...MODULES.map(([id])=>id),"lijecnicki"];
+export const LABELS = Object.fromEntries([...MODULES.map(([id,label])=>[id,label]),["lijecnicki","Uređivanje liječničkih"],["puniPrikaz","Puni prikaz aplikacije"]]);
+export const KEYS = [...MODULES.map(([id])=>id),"lijecnicki","puniPrikaz"];
 export const DATA_MODULE = {terminalPresence:"terminal",aktivnostiKategorije:"aktivnosti",skladiste:"zaduzenja",inventarBrojaci:"inventar",inventure:"inventar",kalendarOdazivi:"kalendar",kalendarStanje:"kalendar",pregledPredlosci:"preglediVozila",osobnaOpremaZapisi:"osobnaOprema",hidrantPregledi:"hidranti"};
 export const COLLECTIONS = [...MODULES.filter(([id])=>!["statistika","podmladak","qrOprema","popisOpreme","terminal"].includes(id)).map(([id])=>id),"aktivnostiKategorije","skladiste","inventarBrojaci","inventure","kilometrazaStanje","odrzavanjeStanje","kalendarOdazivi","kalendarStanje","pregledPredlosci","osobnaOpremaZapisi","hidrantPregledi","postavkeIzvjestaja","profileChanges","terminalPresence","terminalLog"];
 export function cleanPermissions(value={}) {

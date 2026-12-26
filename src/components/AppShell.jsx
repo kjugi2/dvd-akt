@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Link,useLocation } from "react-router-dom";
+import { Link,useLocation,useNavigate } from "react-router-dom";
 import { useActiveOrg } from "../hooks/useActiveOrg";
 import {CommunicationProvider,NotificationBell} from "./CommunicationCenter";
+import {MemberViewContext,MemberNav} from "./MemberView";
+import {canFullView} from "../pages/memberHomeUtils";
+import "../pages/MemberHome.css";
 import Sidebar from "./Sidebar";
 import Footer from "./Footer";
 import UserBadge from "./UserBadge";
@@ -15,8 +18,9 @@ export default function AppShell({ children, title, icon = "building" }) {
   const menuButton=useRef(null);
   const contentRef=useRef(null);
   const {pathname,search}=useLocation();
+  const navigate=useNavigate();
   const closeMenu=()=>{setMenuOpen(false);if(window.matchMedia("(max-width: 800px)").matches)menuButton.current?.focus();};
-  useEffect(()=>{setMenuOpen(false);if(title)contentRef.current?.scrollTo(0,0);},[pathname,title]);
+  useEffect(()=>{setMenuOpen(false);contentRef.current?.scrollTo(0,0);},[pathname,title]);
   useEffect(()=>{
     if(!menuOpen)return;
     document.getElementById("ft-mobile-close")?.focus();
@@ -36,19 +40,28 @@ export default function AppShell({ children, title, icon = "building" }) {
   const theme=themeState.key===themeKey?themeState.theme:preference();
   function chooseTheme(next){setThemeState({key:themeKey,theme:next});try{if(themeKey)localStorage.setItem(themeKey,next);}catch{}}
 
-  if(isTerminalPath(pathname))return <div className="app-container ft-terminal-shell" data-ft-theme={theme}>{children}</div>;
+  const viewKey=orgId&&user?.uid?orgId+":"+user.uid:null;
+  const [view,setView]=useState({key:null,full:false});
+  const eligible=canFullView(session);
   const returnTo=terminalReturnPath(pathname+search);
+  const compact=!!(!title&&session.active&&orgId&&!(eligible&&view.key===viewKey&&view.full));
+  const setFull=next=>{
+    if(next&&!eligible)return;
+    setView({key:viewKey,full:!!next});
+    navigate("/app/"+encodeURIComponent(orgId));
+  };
+  if(isTerminalPath(pathname))return <div className="app-container ft-terminal-shell" data-ft-theme={theme}>{children}</div>;
   return (
-    <CommunicationProvider><div className={"app-container"+(menuOpen?" ft-menu-open":"")} data-ft-theme={theme}>
-      <Sidebar onClose={closeMenu} />
-      {menuOpen&&<button type="button" className="ft-menu-backdrop" aria-label="Zatvori izbornik" tabIndex={-1} onClick={closeMenu}/>}
+    <MemberViewContext.Provider value={{compact,canFull:eligible,setFull}}><CommunicationProvider><div className={"app-container"+(compact?" ft-member-shell":"")+(menuOpen&&!compact?" ft-menu-open":"")} data-ft-theme={theme}>
+      {!compact&&<Sidebar onClose={closeMenu} />}
+      {menuOpen&&!compact&&<button type="button" className="ft-menu-backdrop" aria-label="Zatvori izbornik" tabIndex={-1} onClick={closeMenu}/>}
 
       <div className="main-content">
         <div className="ft-topbar">
           <div className="ft-topbar-left">
-            <button type="button" ref={menuButton} className="ft-menu-toggle" aria-label="Otvori izbornik" aria-controls="ft-sidebar" aria-expanded={menuOpen} onClick={()=>setMenuOpen(true)}><span aria-hidden="true">☰</span></button>
+            {!compact&&<button type="button" ref={menuButton} className="ft-menu-toggle" aria-label="Otvori izbornik" aria-controls="ft-sidebar" aria-expanded={menuOpen} onClick={()=>setMenuOpen(true)}><span aria-hidden="true">☰</span></button>}
             <div className="ft-org-identity" title={heading}>
-              <span className="ft-org-icon"><FireTrackIcon name={icon} size={20}/></span>
+              {compact?<span className="ft-member-brand"><b>Fire</b>Track</span>:<span className="ft-org-icon"><FireTrackIcon name={icon} size={20}/></span>}
               <span className="ft-topbar-title ft-org-title">{heading}</span>
             </div>
           </div>
@@ -62,11 +75,12 @@ export default function AppShell({ children, title, icon = "building" }) {
         <div className="content content--fluid" ref={contentRef}>
           {returnTo&&mayView(session,"terminal")&&<div className="ft-terminal-return"><Link to={returnTo}>← Povratak na terminal</Link><span>Prije povratka spremi unos.</span></div>}
           {isSuperAdmin&&orgId&&<div className="ft-super-workspace"><span><FireTrackIcon name="shield" size={18}/> Radiš kao SuperAdmin u društvu <strong>{orgName}</strong></span><Link to={"/superadmin/"+encodeURIComponent(orgId)}>Povratak u SuperAdmin</Link></div>}
+          {!compact&&!title&&orgId&&eligible&&!returnTo&&<div className="ft-member-switchback"><button type="button" onClick={()=>setFull(false)}><FireTrackIcon name="user"/> Članski prikaz</button></div>}
           {children}
         </div>
 
-        <Footer />
+        {compact?<MemberNav/>:<Footer />}
       </div>
-    </div></CommunicationProvider>
+    </div></CommunicationProvider></MemberViewContext.Provider>
   );
 }

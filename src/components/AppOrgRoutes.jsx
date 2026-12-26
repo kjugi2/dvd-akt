@@ -1,6 +1,8 @@
 // src/components/AppOrgRoutes.jsx
 import { Routes, Route, Navigate, useSearchParams } from "react-router-dom";
 
+import MemberHome from "../pages/MemberHome";
+import {useMemberView} from "./MemberView";
 import Pocetna from "../pages/Pocetna";
 import Dogadaji from "../pages/Dogadaji";
 import Statistika from "../pages/Statistika";
@@ -44,6 +46,7 @@ function LegacyEquipmentQR(){
 }
 export default function AppOrgRoutes(props) {
   const session=useActiveOrg(),{orgId,role}=session;
+  const {compact}=useMemberView();
   const elements={
     oglasnaPloca:<AnnouncementBoard/>,postavkeDrustva:<SocietySettings/>,
     kalendar:<FutureCalendar key="calendar"/>,najamDoma:<FutureCalendar key="rentals" rentals/>,preglediVozila:<VehicleChecks/>,prijedlozi:<Planning key="proposals" kind="prijedlozi"/>,zadaci:<Planning key="tasks" kind="zadaci"/>,popisOpreme:<EquipmentDirectory/>,qrOprema:<EquipmentLabels/>,gorivo:<Fuel/>,osobnaOprema:<ProtectiveGear/>,hidranti:<HydrantMap/>,
@@ -52,7 +55,7 @@ export default function AppOrgRoutes(props) {
     kontrolnaKnjiga:<KontrolnaKnjiga {...props}/>,inventar:<Inventura {...props}/>,atesti:<PregledOpremeAtesti/>,izvjestajiSjednica:<IzvjestajiSjednica/>,
   };
   return <Routes>
-    <Route path="/" element={role==="admin"?<Pocetna {...props}/>:<LimitedHome/>}/>
+    <Route path="/" element={compact?<MemberHome key={orgId+":"+session.user?.uid}/>:role==="admin"?<Pocetna {...props}/>:<LimitedHome/>}/>
     {MODULES.map(([key,,path])=><Route key={key} path={path} element={key==="terminal"?<Terminal/>:key==="qrOprema"?<LegacyEquipmentQR/>:<PermissionPage module={key}>{elements[key]}</PermissionPage>}/>)}
     <Route path="/obavijesti" element={session.active?<NotificationCenter/>:<Navigate to={`/app/${orgId}`} replace/>}/>
     <Route path="/intervencije" element={<PermissionPage module="dogadaji" interventionsOnly><Dogadaji key="interventions" {...props} interventionsOnly/></PermissionPage>}/>

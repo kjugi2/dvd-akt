@@ -1,0 +1,53 @@
+.app-container[data-ft-theme].ft-member-shell{display:block;grid-template-columns:1fr}
+.app-container[data-ft-theme].ft-member-shell .ft-topbar{left:0;padding:0 16px}
+.ft-member-shell .ft-org-identity{gap:12px}
+.ft-member-brand{font-size:21px;font-weight:800;letter-spacing:-.7px;white-space:nowrap;color:var(--ft-text)}
+.ft-member-brand b{color:var(--ft-red-text)}
+.ft-member-nav{flex:0 0 auto;display:flex;justify-content:center;align-items:stretch;gap:6px;background:var(--ft-surface);border-top:1px solid var(--ft-border);padding:5px 8px max(5px,env(safe-area-inset-bottom));min-width:0}
+.ft-member-nav a{display:flex;flex:0 1 124px;min-width:0;align-items:center;justify-content:center;flex-direction:column;gap:3px;color:var(--ft-muted)!important;text-decoration:none!important;font-size:11px;font-weight:600;min-height:50px;border-radius:8px}
+.ft-member-nav a[aria-current=page]{color:var(--ft-red-text)!important;background:var(--ft-red-soft)}
+.ft-member-home{max-width:680px;margin:0 auto;display:grid;gap:14px;color:var(--ft-text);padding:6px 0 16px}
+.ft-member-home h1{font-size:24px;margin:0 0 4px;line-height:1.2}
+.ft-member-home p{margin:5px 0;color:var(--ft-muted);font-size:14px}
+.ft-member-greeting{padding:8px 0}
+.ft-member-home :is(button,a){font:inherit;text-decoration:none;box-shadow:none;text-transform:none;cursor:pointer}
+.ft-member-home button:disabled{opacity:.55;cursor:not-allowed}
+.ft-member-home .ft-member-hero{display:flex;gap:13px;align-items:center;text-align:left;background:#166534!important;color:#fff!important;padding:17px;border:none!important;border-radius:14px;width:100%;margin:0;min-height:82px}
+.ft-member-hero span{display:grid;gap:5px;flex:1}
+.ft-member-hero strong{font-size:17px}.ft-member-hero small{font-size:12px;color:#dcfce7}
+.ft-member-section-head{display:flex;gap:10px;justify-content:space-between;align-items:center;margin-bottom:9px}
+.ft-member-home .ft-member-section-head h2{font-size:15px;margin:0}
+.ft-member-home .ft-member-section-head button,.ft-member-home .ft-member-section-head a{display:flex;gap:5px;align-items:center;font-size:13px;color:var(--ft-red-text)!important;background:transparent!important;border:0!important;padding:8px 0;margin:0}
+.ft-member-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.ft-member-home .ft-member-tile{min-height:92px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;text-align:center;padding:11px 8px;background:var(--ft-surface)!important;border:1px solid var(--ft-border)!important;border-radius:12px;color:var(--ft-text)!important;margin:0;min-width:0;line-height:1.25;font-size:13px}
+.ft-member-tile strong{overflow-wrap:anywhere}
+.ft-member-tile svg{color:var(--ft-muted)}.ft-member-tile.blue svg{color:#4185e5}.ft-member-tile.red svg{color:var(--ft-red-text)}.ft-member-tile.green svg{color:var(--ft-green-text)}.ft-member-tile.amber svg{color:var(--ft-amber-text)}
+.ft-member-home .ft-member-tile.add{border-style:dashed!important;color:var(--ft-muted)!important}
+.ft-member-card{border:1px solid var(--ft-border);background:var(--ft-surface);border-radius:12px;padding:4px 12px;min-width:0}
+.ft-member-card>.ft-member-section-head{padding:8px 0;margin:0}
+.ft-member-home .ft-member-row{display:flex;align-items:center;gap:9px;min-height:49px;color:var(--ft-text)!important;padding:9px 0;font-size:13px;border-bottom:1px solid var(--ft-border)}
+.ft-member-row:last-child{border-bottom:0}
+.ft-member-row>svg{flex-shrink:0;color:var(--ft-muted)}
+.ft-member-row>strong,.ft-member-row>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.ft-member-row>span{display:grid;gap:4px}
+.ft-member-row small{color:var(--ft-muted);font-size:11px;text-align:right}
+.ft-member-row>span small{text-align:left}
+.ft-member-muted{padding:0 0 9px}
+.ft-member-home .ft-member-full,.ft-member-switchback button{display:flex;gap:8px;align-items:center;justify-content:center;background:var(--ft-surface)!important;color:var(--ft-text)!important;border:1px solid var(--ft-border)!important;border-radius:10px;padding:12px;margin:0;min-height:44px}
+.ft-member-full svg:last-child{margin-left:auto}
+.ft-member-switchback{display:flex;justify-content:flex-end;margin-bottom:8px}
+.ft-member-notice{border-radius:8px;padding:9px;background:var(--ft-muted-surface);border:1px solid var(--ft-border)}
+.ft-member-dialog::backdrop{background:#0008}
+.ft-member-dialog{max-width:430px;width:calc(100% - 24px);margin:auto;padding:16px;border:1px solid var(--ft-border);border-radius:14px;background:var(--ft-surface);color:var(--ft-text);max-height:calc(100dvh - 26px);overflow:auto;display:grid;gap:10px}
+.ft-member-dialog header,.ft-member-dialog footer{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.ft-member-dialog header h2{font-size:19px;margin:0}
+.ft-member-dialog :is(button,a.ft-member-choice){background:var(--ft-muted-surface)!important;border:1px solid var(--ft-border)!important;color:var(--ft-text)!important;padding:10px;border-radius:8px;min-height:42px;margin:0}
+.ft-member-dialog .primary{background:#b9282c!important;color:white!important}
+.ft-member-choice{display:flex;align-items:center;gap:10px;text-align:left}.ft-member-choice svg:last-child{margin-left:auto}
+.ft-member-dialog label{display:grid;gap:5px;font-size:13px}.ft-member-dialog :is(select,input:not([type=checkbox])){width:100%;min-height:40px;padding:7px;background:var(--ft-muted-surface);color:var(--ft-text);border:1px solid var(--ft-border);border-radius:7px}
+.ft-member-dialog .ft-member-check{display:flex;align-items:center;gap:9px}
+.ft-member-dialog h3{font-size:14px;margin:6px 0 0}
+.ft-member-settings>div{display:flex;align-items:center;gap:5px;border-bottom:1px solid var(--ft-border);padding:5px 0;font-size:13px}.ft-member-settings strong{flex:1;overflow-wrap:anywhere}.ft-member-settings button{width:37px;flex-shrink:0}
+@media(max-width:800px){.app-container[data-ft-theme].ft-member-shell .ft-topbar{padding:0 9px}.ft-member-shell .ft-org-title,.ft-member-shell .ft-user-info,.ft-member-shell .ft-theme-option span{display:none!important}.ft-member-shell .ft-topbar-right{gap:7px!important}.ft-member-shell .ft-user-badge{gap:5px;padding-left:4px}.ft-member-shell .ft-user-logout .ft-logout-button{font-size:10px;padding:5px!important}.ft-member-shell .ft-theme-option{padding:4px!important}.ft-member-shell .content{padding-bottom:10px!important}}
+
+.ft-member-dialog:not([open]){display:none}
