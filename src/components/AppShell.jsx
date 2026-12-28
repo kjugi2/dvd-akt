@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Link,useLocation,useNavigate } from "react-router-dom";
+import { Link,useLocation } from "react-router-dom";
 import { useActiveOrg } from "../hooks/useActiveOrg";
 import {CommunicationProvider,NotificationBell} from "./CommunicationCenter";
 import {MemberViewContext,MemberNav} from "./MemberView";
-import {canFullView} from "../pages/memberHomeUtils";
+import {MOBILE_TOUCH_QUERY,isMobileDevice,memberViewKey,readMemberView,writeMemberView,memberViewState} from "../pages/memberHomeUtils";
 import "../pages/MemberHome.css";
 import Sidebar from "./Sidebar";
 import Footer from "./Footer";
@@ -18,7 +18,6 @@ export default function AppShell({ children, title, icon = "building" }) {
   const menuButton=useRef(null);
   const contentRef=useRef(null);
   const {pathname,search}=useLocation();
-  const navigate=useNavigate();
   const closeMenu=()=>{setMenuOpen(false);if(window.matchMedia("(max-width: 800px)").matches)menuButton.current?.focus();};
   useEffect(()=>{setMenuOpen(false);contentRef.current?.scrollTo(0,0);},[pathname,title]);
   useEffect(()=>{
@@ -40,15 +39,29 @@ export default function AppShell({ children, title, icon = "building" }) {
   const theme=themeState.key===themeKey?themeState.theme:preference();
   function chooseTheme(next){setThemeState({key:themeKey,theme:next});try{if(themeKey)localStorage.setItem(themeKey,next);}catch{}}
 
-  const viewKey=orgId&&user?.uid?orgId+":"+user.uid:null;
-  const [view,setView]=useState({key:null,full:false});
-  const eligible=canFullView(session);
+  const detectMobile=()=>isMobileDevice({
+    mobileHint:typeof navigator!=="undefined"&&navigator.userAgentData?.mobile,
+    userAgent:typeof navigator!=="undefined"?navigator.userAgent:"",
+    touchViewport:typeof window!=="undefined"&&window.matchMedia(MOBILE_TOUCH_QUERY).matches,
+  });
+  const [mobile,setMobile]=useState(detectMobile);
+  useEffect(()=>{
+    const media=window.matchMedia(MOBILE_TOUCH_QUERY);
+    const update=()=>setMobile(detectMobile());
+    update();media.addEventListener("change",update);
+    return()=>media.removeEventListener("change",update);
+  },[]);
+  const viewKey=memberViewKey(session);
+  const [view,setView]=useState({key:null,mode:"compact"});
+  const storedMode=()=>{try{return readMemberView(window.localStorage,viewKey);}catch{return "compact";}};
+  const mode=view.key===viewKey?view.mode:storedMode();
   const returnTo=terminalReturnPath(pathname+search);
-  const compact=!!(!title&&session.active&&orgId&&!(eligible&&view.key===viewKey&&view.full));
+  const {compact,canChoose:eligible}=memberViewState(session,{mobile,standalone:!!title,mode});
   const setFull=next=>{
-    if(next&&!eligible)return;
-    setView({key:viewKey,full:!!next});
-    navigate("/app/"+encodeURIComponent(orgId));
+    if(!eligible)return;
+    const mode=next?"full":"compact";
+    setView({key:viewKey,mode});setMenuOpen(false);
+    try{writeMemberView(window.localStorage,viewKey,mode);}catch{}
   };
   if(isTerminalPath(pathname))return <div className="app-container ft-terminal-shell" data-ft-theme={theme}>{children}</div>;
   return (
@@ -75,7 +88,7 @@ export default function AppShell({ children, title, icon = "building" }) {
         <div className="content content--fluid" ref={contentRef}>
           {returnTo&&mayView(session,"terminal")&&<div className="ft-terminal-return"><Link to={returnTo}>← Povratak na terminal</Link><span>Prije povratka spremi unos.</span></div>}
           {isSuperAdmin&&orgId&&<div className="ft-super-workspace"><span><FireTrackIcon name="shield" size={18}/> Radiš kao SuperAdmin u društvu <strong>{orgName}</strong></span><Link to={"/superadmin/"+encodeURIComponent(orgId)}>Povratak u SuperAdmin</Link></div>}
-          {!compact&&!title&&orgId&&eligible&&!returnTo&&<div className="ft-member-switchback"><button type="button" onClick={()=>setFull(false)}><FireTrackIcon name="user"/> Članski prikaz</button></div>}
+          {!compact&&!title&&orgId&&eligible&&!returnTo&&<div className="ft-member-switchback"><button type="button" onClick={()=>setFull(false)}><FireTrackIcon name="user"/> Pojednostavljeni prikaz</button></div>}
           {children}
         </div>
 

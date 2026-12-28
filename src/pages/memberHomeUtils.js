@@ -5,7 +5,29 @@ import {orgRoute} from "./insightsUtils.js";
 export const DEFAULT_SHORTCUTS=["trips","loans","faults","checks","idea"];
 export const MAX_SHORTCUTS=6;
 export const HOME_CARDS=["tasks","statistics","activities","notices"];
-export const canFullView=session=>mayView(session,"puniPrikaz");
+// Prikaz sučelja nije pravo pristupa podacima. Svaki aktivni član bira prikaz
+// na mobilnom uređaju, dok se na računalu uvijek koristi puni izbornik.
+export const canFullView=session=>!!(session?.active&&!session.loading&&session.orgId&&session.user?.uid);
+export const MOBILE_TOUCH_QUERY="(max-width: 800px) and (hover: none) and (pointer: coarse)";
+export function isMobileDevice({mobileHint=false,userAgent="",touchViewport=false}={}){
+ if(mobileHint===true||/iPhone|iPod|Android.*Mobile|Windows Phone/i.test(userAgent))return true;
+ // Touchscreen laptop s malim prozorom nije mobilni telefon.
+ if(/Windows NT|CrOS|X11; Linux/i.test(userAgent))return false;
+ return touchViewport===true;
+}
+export function memberViewKey(session){
+ return canFullView(session)?"firetrack:member-view:"+JSON.stringify([session.orgId,session.user.uid]):null;
+}
+export function readMemberView(storage,key){
+ try{return key&&storage?.getItem(key)==="full"?"full":"compact";}catch{return "compact";}
+}
+export function writeMemberView(storage,key,mode){
+ try{if(key&&["full","compact"].includes(mode))storage?.setItem(key,mode);}catch{/* spremanje je opcionalno */}
+}
+export function memberViewState(session,{mobile=false,standalone=false,mode="compact"}={}){
+ const canChoose=!!(mobile&&!standalone&&canFullView(session));
+ return {canChoose,compact:canChoose&&mode!=="full"};
+}
 export const canAddEvent=session=>mayEdit(session,"dogadaji")&&fullPage(session,"dogadaji");
 export const canScan=session=>mayView(session,"popisOpreme")&&fullPage(session,"popisOpreme");
 const groups=[

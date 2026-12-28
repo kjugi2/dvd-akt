@@ -2,7 +2,7 @@ import {useId,useState} from "react";
 import FireTrackIcon,{MODULE_ICONS} from "./FireTrackIcon";
 import {MODULES,NAV_GROUPS,LEVELS,LABELS,preset} from "../pages/permissionsUtils";
 
-const SPECIAL={id:"special",label:"Posebne dozvole",icon:"shield",keys:["puniPrikaz","lijecnicki"]};
+const SPECIAL={id:"special",label:"Posebne dozvole",icon:"shield",keys:["lijecnicki"]};
 const GROUPS=[...NAV_GROUPS,SPECIAL];
 const SHORT_LEVELS=["Bez pristupa","Pregled","Uređivanje","Puna prava"];
 const GROUP_ICONS={terminal:"monitor",communication:"megaphone",society:"settings",calendar:"calendar",events:"calendar",vehicles:"truck",members:"users",equipment:"equipment",planning:"clipboard",hydrants:"pin",reports:"chart",special:"shield"};
@@ -14,15 +14,14 @@ const HELP={
  podmladak:"Pregled podmlatka; unos podataka ovisi o pravima Članova i Događaja.",
  kilometraza:"Samostalna ovlast; potreban je pregled Vozila.",
  odrzavanjeVozila:"Samostalna ovlast; potreban je pregled Vozila.",
- puniPrikaz:"Omogućuje prelazak na postojeći izbornik, bez dodatnih prava nad podacima.",
  lijecnicki:"Samo datumi pregleda i isteka; potreban uvid u Članove.",
 };
 const PRESETS=[["none","Bez prava","key"],["viewer","Pregled svega","list"],["secretary","Tajnik – liječnički","heart"],["operator","Operativa","truck"]];
 const count=(permissions,keys)=>keys.filter(key=>(key==="lijecnicki"?permissions[key]>=2:permissions[key]>=1)).length;
 function PermissionChoice({name,value,onChange,disabled,special=false}){
  const radioName=useId(),labelId=useId();
- const options=special?(name==="lijecnicki"?[0,2]:[0,1]):[0,1,2,3];
- const current=special?(name==="lijecnicki"?(value>=2?2:0):(value>=1?1:0)):value;
+ const options=special?[0,2]:[0,1,2,3];
+ const current=special?(value>=2?2:0):value;
  return <div className="perm-choice" role="group" aria-labelledby={labelId}>
    <span id={labelId} className="perm-sr-only">{LABELS[name]}</span>
    {options.map(level=><label key={level} data-level={level} className={current===level?"is-selected":""}>
