@@ -1,3 +1,4 @@
+import {SUPERADMIN_UID} from "../constants/superAdmin.js";
 import {useEffect,useRef,useState} from "react";
 import {getFunctions,httpsCallable} from "firebase/functions";
 import {getApp} from "firebase/app";
@@ -18,7 +19,7 @@ export default function DeleteOrgDialog({org,user,onClose,onDeleted}){
   },[]);
   const close=()=>{if(!busyRef.current)onClose();};
   const checkSession=()=>{
-    if(!user?.uid||auth.currentUser?.uid!==user.uid||user.uid!==import.meta.env.VITE_SUPERADMIN_UID)throw Error("Prijava je promijenjena.");
+    if(!user?.uid||auth.currentUser?.uid!==user.uid||user.uid!==SUPERADMIN_UID)throw Error("Prijava je promijenjena.");
   };
   async function createBackup(){
     if(busyRef.current||retry)return;

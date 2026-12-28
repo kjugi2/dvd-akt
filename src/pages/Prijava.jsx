@@ -1,3 +1,4 @@
+import {SUPERADMIN_UID} from "../constants/superAdmin.js";
 import { useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, setPersistence, browserLocalPersistence, browserSessionPersistence, sendPasswordResetEmail, sendEmailVerification, signOut } from "firebase/auth";
@@ -9,7 +10,6 @@ import "./prijava.css";
 import { PwaInstall } from "../pwa/PwaProvider";
 import { LegalLinks } from "../components/LegalChecks";
 
-const SUPERADMIN_UID = import.meta.env.VITE_SUPERADMIN_UID;
 export function LoginBrand(){return <div className="login-logoWrap"><span className="login-wordmark" aria-label="FireTrack"><span>Fire</span>Track</span></div>;}
 export function GoogleMark(){return <svg viewBox="0 0 48 48" width="21" height="21" aria-hidden="true"><path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11c-.5 2.5-1.9 4.7-4.1 6.1v5.1h6.6c3.9-3.6 6.1-8.8 6.1-14.9Z"/><path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.6-5.1c-1.8 1.2-4.1 1.9-6.9 1.9-5.3 0-9.8-3.6-11.4-8.4H5.8v5.3C9.2 39.5 16 44 24 44Z"/><path fill="#FBBC05" d="M12.6 27.5a12 12 0 0 1 0-7V15H5.8a20 20 0 0 0 0 18Z"/><path fill="#EA4335" d="M24 12c3 0 5.7 1 7.8 3.1l5.8-5.7A19.2 19.2 0 0 0 24 4C16 4 9.2 8.5 5.8 15.1l6.8 5.4C14.2 15.6 18.7 12 24 12Z"/></svg>;}
 

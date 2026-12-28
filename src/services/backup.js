@@ -1,3 +1,4 @@
+import {SUPERADMIN_UID} from "../constants/superAdmin.js";
 import * as firestore from "firebase/firestore";
 import {auth,db} from "../lib/firebase";
 import {collectBackup} from "./backupData.js";
@@ -11,7 +12,7 @@ export async function exportOrgBackup({orgId,user,selected,format,onProgress,ass
   };
   const requireAdmin=async()=>{
     checkSession();
-    if(user.uid===import.meta.env.VITE_SUPERADMIN_UID){
+    if(user.uid===SUPERADMIN_UID){
       const org=await firestore.getDocFromServer(firestore.doc(db,"orgs",orgId));
       if(!org.exists()||org.metadata.fromCache||org.metadata.hasPendingWrites||!((org.data().status??"active")==="active"||allowInactive&&org.data().status==="inactive"))throw Error("Društvo nije aktivno ili nije dostupno.");
       checkSession();return;

@@ -63,7 +63,14 @@ try{
  batch.update(ref(db,"a","clanovi","x"),{uloga:"Zapovjednik",email:"bad@example.test",profileChangeId:"forged2",updatedAt:serverTimestamp()});
  batch.set(forged,{actorUid:"x@example.test",actorEmail:"x@example.test",clanId:"x",fields:["email"],at:serverTimestamp()});
  await assertFails(batch.commit());
- const superUid="fiQ0Iy6XszdCrRa2xCNYsWo9IfX2",superDb=env.authenticatedContext(superUid,{email:"super@example.test",email_verified:true}).firestore();
+ const superUid="GoblP2Am8OgSyZ0ef8AlksH2ed02",superDb=env.authenticatedContext(superUid,{email:"super@example.test",email_verified:true}).firestore();
+ // The former SuperAdmin UID may now use only its explicitly granted DVD permissions.
+ const formerSuperDb=env.authenticatedContext("fiQ0Iy6XszdCrRa2xCNYsWo9IfX2",{email:"admin@example.test",email_verified:true}).firestore();
+ await assertSucceeds(getDocs(collection(superDb,"orgs")));
+ await assertFails(getDocs(collection(formerSuperDb,"orgs")));
+ await assertSucceeds(getDoc(ref(formerSuperDb,"a","clanovi","x")));
+ await assertFails(getDoc(ref(formerSuperDb,"b","clanovi","x")));
+ await assertFails(getDoc(doc(formerSuperDb,"superProfile","fiQ0Iy6XszdCrRa2xCNYsWo9IfX2")));
  const superSession={active:true,isSuperAdmin:true,user:{uid:superUid,email:"super@example.test"}};
  await assertSucceeds(saveProfilePhoto(superDb,superSession,photo,""));
  await assertFails(getDoc(doc(db,"superProfile",superUid)));

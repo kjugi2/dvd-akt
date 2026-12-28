@@ -1,3 +1,4 @@
+import {SUPERADMIN_UID} from "../constants/superAdmin.js";
 // src/components/AuthGate.jsx
 import { useEffect, useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
@@ -30,7 +31,7 @@ export default function AuthGate({ children }) {
     return <Navigate to="/prijava" replace state={{ from: loc.pathname + loc.search }} />;
   }
 
-  if (user.uid !== import.meta.env.VITE_SUPERADMIN_UID && !user.emailVerified) {
+  if (user.uid !== SUPERADMIN_UID && !user.emailVerified) {
     return <Navigate to="/prijava" replace state={{ message: "Potvrdi svoju e-mail adresu. Prijavi se za slanje poveznice za potvrdu." }} />;
   }
 

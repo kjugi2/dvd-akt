@@ -13,7 +13,7 @@ service cloud.firestore {
 
     // UID je identifikator računa, ne lozinka ili pristupni token.
     function isSuperAdmin() {
-      return signedIn() && request.auth.uid == 'fiQ0Iy6XszdCrRa2xCNYsWo9IfX2';
+      return signedIn() && request.auth.uid == 'GoblP2Am8OgSyZ0ef8AlksH2ed02';
     }
 
     function avatarValid(value) {

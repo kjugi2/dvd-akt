@@ -1,9 +1,9 @@
+import {SUPERADMIN_UID} from "../constants/superAdmin.js";
 import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "../lib/firebase";
 
-const SUPERADMIN_UID = import.meta.env.VITE_SUPERADMIN_UID;
 
 export default function SuperAdminGate({ children }) {
   const [user, setUser] = useState(undefined); // undefined = loading

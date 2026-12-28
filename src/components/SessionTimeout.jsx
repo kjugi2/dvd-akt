@@ -1,3 +1,4 @@
+import {SUPERADMIN_UID} from "../constants/superAdmin.js";
 import {useEffect,useRef,useState} from "react";
 import {useNavigate} from "react-router-dom";
 import {signOut} from "firebase/auth";
@@ -11,7 +12,7 @@ import {terminalReturnPath} from "../pages/terminalUtils";
 export default function SessionTimeout({children}){
   const {user}=useActiveOrg(),navigate=useNavigate();
   const key=sessionActivityKey(user),uid=user?.uid;
-  const superAdmin=!!uid&&uid===import.meta.env.VITE_SUPERADMIN_UID;
+  const superAdmin=!!uid&&uid===SUPERADMIN_UID;
   const [notice,setNotice]=useState(null);
   const dialog=useRef(null),controls=useRef(null),navigateRef=useRef(navigate);
   navigateRef.current=navigate;

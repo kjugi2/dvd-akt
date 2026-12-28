@@ -6,7 +6,7 @@ import {HttpsError,onCall} from "firebase-functions/v2/https";
 import {onDocumentWritten,onDocumentCreated} from "firebase-functions/v2/firestore";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 
-const SUPER_UID="fiQ0Iy6XszdCrRa2xCNYsWo9IfX2";
+const SUPER_UID="GoblP2Am8OgSyZ0ef8AlksH2ed02";
 const REGION="europe-west1";
 const OPTIONS={region:REGION,maxInstances:3};
 const DAY=86400000;

@@ -1,3 +1,4 @@
+import {SUPERADMIN_UID} from "../constants/superAdmin.js";
 import { createContext, createElement, useContext, useEffect, useState } from "react";
 import { matchPath,useLocation } from "react-router-dom";
 import { scopedSuperSession } from "../pages/superAdminSession";
@@ -21,7 +22,7 @@ export function ActiveOrgProvider({children}){
       stopIndex?.();stopChildren();
       setState({...empty,user:u,loading:!!u});
       if(!u)return;
-      if(u.uid===import.meta.env.VITE_SUPERADMIN_UID){setState({...empty,user:u,loading:false,role:"superadmin",isSuperAdmin:true,active:true,fullName:u.displayName});return;}
+      if(u.uid===SUPERADMIN_UID){setState({...empty,user:u,loading:false,role:"superadmin",isSuperAdmin:true,active:true,fullName:u.displayName});return;}
       if(!u.email||!u.emailVerified){setState({...empty,user:u,loading:false,error:"Potvrdi svoju e-mail adresu."});return;}
       const email=u.email.trim().toLowerCase();
       let revision=0,firstLoginAttempted=false;

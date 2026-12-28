@@ -6,7 +6,7 @@ import {executeOrgDeletion,DeletionError} from "./orgDeletion.js";
 
 initializeApp();
 // Must match firestore.rules (UID is a public account identifier, not a credential).
-const SUPERADMIN_UID="fiQ0Iy6XszdCrRa2xCNYsWo9IfX2";
+const SUPERADMIN_UID="GoblP2Am8OgSyZ0ef8AlksH2ed02";
 export const deleteFireTrackOrg=onCall({region:"europe-west1",timeoutSeconds:540,memory:"512MiB",maxInstances:1,concurrency:1},async request=>{
   try{
     return await executeOrgDeletion({

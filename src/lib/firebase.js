@@ -1,3 +1,4 @@
+import {SUPERADMIN_UID} from "../constants/superAdmin.js";
 // src/lib/firebase.js
 import { initializeApp } from "firebase/app";
 import { getFirestore } from "firebase/firestore";
@@ -36,7 +37,7 @@ onAuthStateChanged(auth, async (user) => {
   initialized=true;
   // Migrate old persistent sessions unless the current personal mobile device opted in.
   let remembered=false;
-  try { remembered=!!user&&isMobileDevice()&&user.uid!==import.meta.env.VITE_SUPERADMIN_UID&&localStorage.getItem(REMEMBER_KEY)===user.uid; } catch {}
+  try { remembered=!!user&&isMobileDevice()&&user.uid!==SUPERADMIN_UID&&localStorage.getItem(REMEMBER_KEY)===user.uid; } catch {}
   if(!remembered){
     try { await setPersistence(auth,browserSessionPersistence); } catch { /* sign-in selects persistence again and fails closed on error */ }
   }
