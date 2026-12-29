@@ -113,3 +113,5 @@
 .sa-delete-content footer{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .app-container[data-ft-theme] .sa-page .sa-button.sa-danger-confirm{background:#b3261e!important;color:#fff!important;border-color:#b3261e!important}
 @media(max-width:500px){.sa-delete-content{padding:14px}.sa-delete-content footer button{flex:1}}
+
+@media (min-width: 760px){.sa-create-mode{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;}}

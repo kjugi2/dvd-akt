@@ -19,7 +19,7 @@ const time=v=>fmt(v,{hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const date=v=>eventDate(v)?day(v)+" "+time(v):"Nije evidentirano";
 const TITLES={intervention:"IZVJEŠĆE O INTERVENCIJI",training:"IZVJEŠĆE O VJEŽBI",houseEntry:"IZVJEŠĆE O ULASKU U DOM",youth:"IZVJEŠĆE O PODMLATKU / MLADEŽI",activity:"IZVJEŠĆE O DOGAĐAJU"};
 
-export function createEventReport({event,group=eventGroup(event),orgName,logo=null,reporter="",commander="",clanovi=[],vozila=[],oprema=[],photos=[]}){
+export function createEventReport({event,group=eventGroup(event),orgName,logo=null,reporter="",commander="",clanovi=[],vozila=[],oprema=[],photos=[],youthOnly=false}){
   const intervention=group==="intervention",title=TITLES[group]||TITLES.activity;
   validatePhotos(photos);validateReportLogo(logo);
   if(Number(event.intervencijaFotoCount||0)!==photos.length)throw Error("Fotografski prilozi nisu potpuni.");
@@ -176,7 +176,8 @@ export function createEventReport({event,group=eventGroup(event),orgName,logo=nu
     info.push(["Evidencija",interventionKindLabel(event)]);
   }else if(group==="houseEntry")info.push(["Razlog ulaska",event.razlogUlaska||(event.aktivnostNaziv!==eventGroupLabel(group)?event.aktivnostNaziv:"")]);
   else {const classification=[...new Set([event.aktivnostKategorijaNaziv,event.aktivnostNaziv||event.tip].filter(Boolean))].join(" › ");if(classification)info.push(["Kategorija / aktivnost",classification]);}
-  if(event.voditelj)info.push(["Voditelj događaja",event.voditelj]);
+  if(event.voditelj)info.push([youthOnly?"Voditelj / mentor":"Voditelj događaja",event.voditelj]);
+  if(youthOnly){for(const [label,value] of [["Ekipa",event.ekipa],["Plasman",event.plasman],["Rezultat",event.rezultat]])if(value)info.push([label,value]);}
   fields(info);
   section(intervention?"Opis intervencije":"Opis događaja");richDescription();
   const participants=reportParticipants(event,asArray(clanovi));
@@ -189,13 +190,13 @@ export function createEventReport({event,group=eventGroup(event),orgName,logo=nu
   const vehicles=asArray(event.vozila).map(id=>{const v=asArray(vozila).find(x=>x.id===id);return v?[v.oznaka,v.model,v.registracija].filter(Boolean).join(" · ")||"Vozilo bez naziva":"Vozilo nije u evidenciji";});
   const equipment=asArray(event.oprema).map(id=>asArray(oprema).find(x=>x.id===id)?.naziv||"Oprema nije u evidenciji");
   const details=interventionDetailRows(event.intervencijaDetalji).map(([label,value])=>[label==="CO₂"?"CO2":label,value]);
-  equipmentAndMedia(vehicles,equipment,details.slice(0,4));
+  if(!youthOnly)equipmentAndMedia(vehicles,equipment,details.slice(0,4));
   if(intervention&&event.intervencijaDetalji?.ostalaSredstva){fields([details[4]]);}
   const trips=asArray(vozila).flatMap(v=>asArray(v.operativniIzlasci).filter(t=>t.eventId===event.id).map(t=>[v.oznaka||v.model,date(t.izlazak),date(t.povratak)]));
   if(trips.length){section("Povezani izlasci vozila",13);table(["Vozilo","Odlazak","Povratak"],trips,[60,63,63]);}
   if(intervention){section("Druge postrojbe i žurne službe");fields(details.slice(5));}
   const gap=16,signWidth=(W-gap)/2;
-  const signers=[["Izvjestitelj",reporter],["Zapovjednik",commander]];
+  const signers=[["Izvjestitelj",reporter],[youthOnly?"Voditelj / mentor":"Zapovjednik",commander]];
   const signNames=signers.map(([,name])=>name?lines(name,signWidth,9):[]);
   const signatureHeight=20+Math.max(...signNames.map(v=>v.length))*4;
   ensure(signatureHeight);y+=10;

@@ -61,7 +61,7 @@ export function makeNotices(session,data={},readyBy={},now=new Date()){
   }
   const safeData=Object.fromEntries(COMM_COLLECTIONS.map(k=>[k,arr(k)]));
   const safeReady=Object.fromEntries(COMM_COLLECTIONS.map(k=>[k,!!readyBy[k]&&mayView(session,k)]));
-  for(const group of homeNotices(org,safeData,safeReady,now)){
+  for(const group of (session.orgType==="youth"?[]:homeNotices(org,safeData,safeReady,now))){
     if(!group.ready||group.id==="service-km"&&!mayView(session,"odrzavanjeVozila"))continue;
     for(const r of group.rows)if(r.code==="soon"||r.code==="expired")
       add("deadline",r.id,changeCode(r.detail+"|"+r.code),group.title+" · "+r.name,r.detail+" · "+r.status,r.to,group.icon,r.code==="expired");

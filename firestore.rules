@@ -124,17 +124,23 @@ service cloud.firestore {
         member.permissions[module] >= minimum && member.permissions[module] <= 3;
     }
 
+    function youthOrg(orgId) {
+      return get(/databases/$(database)/documents/orgs/$(orgId)).data.get('orgType','standard') == 'youth';
+    }
+    function enabledModule(orgId,module) {
+      return !youthOrg(orgId) || module in ['oglasnaPloca','postavkeDrustva','kalendar','dogadaji','statistika','clanovi','podmladak','izvjestajiSjednica','puniPrikaz'];
+    }
     function may(orgId, module, minimum) {
       let index = indexData(orgId);
       let member = memberData(orgId);
       return index.active == true && index.orgId == orgId &&
         index.role in ['admin','member'] && member.active == true &&
         member.role == index.role && activeOrg(orgId) &&
-        (index.role == 'admin' || hasModulePermission(member, module, minimum));
+        enabledModule(orgId,module) && (index.role == 'admin' || hasModulePermission(member, module, minimum));
     }
 
     function permitted(orgId, module, minimum) {
-      return superWorkspaceOpen(orgId) || (verifiedEmail() && may(orgId, module, minimum));
+      return enabledModule(orgId,module) && (superWorkspaceOpen(orgId) || (verifiedEmail() && may(orgId, module, minimum)));
     }
 
     function moduleKey(module) {
@@ -240,10 +246,12 @@ service cloud.firestore {
       allow list: if isSuperAdmin();
       allow create: if isSuperAdmin() &&
         request.resource.data.get('status','active') in ['active','inactive'] &&
+        request.resource.data.get('orgType','standard') in ['standard','youth'] &&
         !exists(/databases/$(database)/documents/orgDeletionJobs/$(orgId));
       allow update: if isSuperAdmin() &&
         resource.data.get('status','active') in ['active','inactive'] &&
-        request.resource.data.get('status','active') in ['active','inactive'];
+        request.resource.data.get('status','active') in ['active','inactive'] &&
+        request.resource.data.get('orgType','standard') in ['standard','youth'];
       // Only the server recursive deletion may remove the parent.
       allow delete: if false;
 
@@ -359,6 +367,7 @@ service cloud.firestore {
       match /operationalNoticeSettings/{type} {
         allow get, list: if canAdmin(orgId);
         allow create,update: if canAdmin(orgId) && activeOrg(orgId) &&
+          (!youthOrg(orgId) || type in ['events','calendar','members','profile','board','reports']) &&
           type in ['loans','equipmentFault','vehicleTrips','vehicleFault','checks','fuel','maintenance','inventory','assignments','certificates','events','presence','planning','calendar','members','profile','board','hydrants','reports'] &&
           request.resource.data.keys().hasOnly(['commander','storekeeper','accounts','push','updatedAt']) &&
           request.resource.data.commander is bool && request.resource.data.storekeeper is bool &&
@@ -587,7 +596,7 @@ service cloud.firestore {
              (c == 0 || hasModulePermission(member,'clanovi',c))));
       }
       function planPermission(p,t,c) {
-        return superWorkspaceOpen(orgId) || (verifiedEmail() && mayPlan(p,t,c));
+        return !youthOrg(orgId) && (superWorkspaceOpen(orgId) || (verifiedEmail() && mayPlan(p,t,c)));
       }
       function proposalPaired(id,d) {
         let path = extraPath('zadaci',d.taskId);
@@ -654,7 +663,7 @@ service cloud.firestore {
           d.version == (exists(path) ? get(path).data.version + 1 : 1);
       }
       function calendarValid(id,d) {
-        return extraKeys(d,['kind','title','start','end','status','usesHall','location','group','description','leader','eventId']) &&
+        return (!youthOrg(orgId) || (d.kind == 'activity' && d.group == 'youth')) && extraKeys(d,['kind','title','start','end','status','usesHall','location','group','description','leader','eventId']) &&
           d.start is string && d.end is string && d.start.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$') &&
           d.end.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$') && d.end > d.start &&
           d.title is string && d.title.size() > 0 && d.title.size() <= 180 && d.usesHall is bool &&
@@ -680,11 +689,12 @@ service cloud.firestore {
         allow delete: if false;
       }
       match /kalendar/{id} {
-        allow read: if permitted(orgId,'kalendar',1);
+        allow list: if permitted(orgId,'kalendar',1) && (!youthOrg(orgId) || resource.data.group == 'youth');
+        allow get: if permitted(orgId,'kalendar',1) && (!youthOrg(orgId) || resource == null || resource.data.group == 'youth');
         allow create: if calendarWriter(request.resource.data.kind) && extraAudit(request.resource.data,true) &&
           calendarValid(id,request.resource.data) && calendarPaired(id,request.resource.data.kind) &&
           request.resource.data.eventId == '';
-        allow update: if calendarWriter(resource.data.kind) && extraAudit(request.resource.data,false) &&
+        allow update: if (!youthOrg(orgId) || resource.data.group == 'youth') && calendarWriter(resource.data.kind) && extraAudit(request.resource.data,false) &&
           resource.data.kind == request.resource.data.kind && resource.data.eventId == '' &&
           calendarValid(id,request.resource.data) && calendarPaired(id,resource.data.kind);
         allow delete: if false;
@@ -715,7 +725,8 @@ service cloud.firestore {
           request.resource.data.response in ['yes','no','maybe'] &&
           request.resource.data.updatedAt == request.time && request.resource.data.updatedBy == request.auth.uid &&
           get(extraPath('kalendar',request.resource.data.eventId)).data.kind == 'activity' &&
-          get(extraPath('kalendar',request.resource.data.eventId)).data.status == 'planned';
+          get(extraPath('kalendar',request.resource.data.eventId)).data.status == 'planned' &&
+          (!youthOrg(orgId) || get(extraPath('kalendar',request.resource.data.eventId)).data.group == 'youth');
         allow delete: if false;
       }
       function knownModule(module) {
@@ -726,8 +737,8 @@ service cloud.firestore {
         return module == 'skladiste' && documentId == '__firetrack_book_revision';
       }
       function bookEditor() {
-        return permitted(orgId,'zaduzenja',2) || permitted(orgId,'posudbe',2) || permitted(orgId,'kontrolnaKnjiga',2) ||
-          permitted(orgId,'inventar',2) || permitted(orgId,'vozila',2) || permitted(orgId,'dogadaji',3);
+        return !youthOrg(orgId) && (permitted(orgId,'zaduzenja',2) || permitted(orgId,'posudbe',2) || permitted(orgId,'kontrolnaKnjiga',2) ||
+          permitted(orgId,'inventar',2) || permitted(orgId,'vozila',2) || permitted(orgId,'dogadaji',3));
       }
       function bookLockValid() {
         let data = request.resource.data;
@@ -822,7 +833,7 @@ service cloud.firestore {
       }
       function validEventLockTransition() {
         let lock = request.resource.data.interventionLock;
-        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['interventionLock','updatedAt']) &&
+        return !youthOrg(orgId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['interventionLock','updatedAt']) &&
           lock is map && lock.keys().hasOnly(['locked','at','by']) &&
           lock.locked is bool && lock.locked != eventLocked(resource.data) &&
           lock.at == request.time && lock.by == request.auth.uid &&
@@ -836,6 +847,13 @@ service cloud.firestore {
       }
       // Fotografije nisu dio popisa događaja. Čitanje i izmjene su ograničeni
       // na isto društvo i iste ovlasti kao događaj, uključujući atomsko brisanje.
+      function youthEvent(d) {
+        return d.get('vrstaDogadaja','') == 'youth';
+      }
+      function youthEventValid(d) {
+        return youthEvent(d) && d.get('vozila',[]) == [] && d.get('oprema',[]) == [] &&
+          !d.keys().hasAny(['interventionLock']);
+      }
       function eventPath(eventId) {
         return /databases/$(database)/documents/orgs/$(orgId)/dogadaji/$(eventId);
       }
@@ -876,10 +894,10 @@ service cloud.firestore {
             (count > 0 && getAfter(eventPhotoPath(eventId)).data.images.size() == count));
       }
       match /dogadaji/{eventId}/prilozi/fotografije {
-        allow read: if permitted(orgId,'dogadaji',1) && exists(eventPath(eventId));
-        allow create,update: if permitted(orgId,'dogadaji',2) && photoEventUnlocked(eventId) && validPhotos(request.resource.data) &&
+        allow read: if permitted(orgId,'dogadaji',1) && exists(eventPath(eventId)) && (!youthOrg(orgId) || youthEvent(get(eventPath(eventId)).data));
+        allow create,update: if permitted(orgId,'dogadaji',2) && photoEventUnlocked(eventId) && (!youthOrg(orgId) || youthEvent(getAfter(eventPath(eventId)).data)) && validPhotos(request.resource.data) &&
           getAfter(eventPath(eventId)).data.intervencijaFotoCount == request.resource.data.images.size();
-        allow delete: if photoEventUnlocked(eventId) && ((permitted(orgId,'dogadaji',2) && existsAfter(eventPath(eventId)) &&
+        allow delete: if (!youthOrg(orgId) || youthEvent(get(eventPath(eventId)).data)) && photoEventUnlocked(eventId) && ((permitted(orgId,'dogadaji',2) && existsAfter(eventPath(eventId)) &&
           getAfter(eventPath(eventId)).data.get('intervencijaFotoCount',0) == 0) ||
           (permitted(orgId,'dogadaji',3) && !existsAfter(eventPath(eventId))));
       }
@@ -914,15 +932,18 @@ service cloud.firestore {
         allow update: if validEventLockTransition();
       }
       match /{module}/{documentId} {
-        allow read: if knownModule(module) && permitted(orgId,moduleKey(module),1);
+        allow list: if knownModule(module) && permitted(orgId,moduleKey(module),1) &&
+          (module != 'dogadaji' || !youthOrg(orgId) || resource.data.vrstaDogadaja == 'youth');
+        allow get: if knownModule(module) && permitted(orgId,moduleKey(module),1) &&
+          (module != 'dogadaji' || !youthOrg(orgId) || resource == null || youthEvent(resource.data));
         allow create: if knownModule(module) && !isBookLock(module,documentId) && !isInterventionCatalog(module,documentId) &&
-          permitted(orgId,moduleKey(module),2) && (module != 'dogadaji' || (!('interventionLock' in request.resource.data) && eventPhotoCountValid(documentId))) &&
+          permitted(orgId,moduleKey(module),2) && (module != 'dogadaji' || (!('interventionLock' in request.resource.data) && (!youthOrg(orgId) || youthEventValid(request.resource.data)) && eventPhotoCountValid(documentId))) &&
           (module != 'vozila' || vehiclePhotoMarkerValid(documentId));
         allow update: if knownModule(module) && !isBookLock(module,documentId) && !isInterventionCatalog(module,documentId) &&
-          permitted(orgId,moduleKey(module),2) && (module != 'dogadaji' || (!eventLocked(resource.data) && eventLockUnchanged() && eventPhotoCountValid(documentId))) &&
+          permitted(orgId,moduleKey(module),2) && (module != 'dogadaji' || (!eventLocked(resource.data) && eventLockUnchanged() && (!youthOrg(orgId) || (youthEvent(resource.data) && youthEventValid(request.resource.data))) && eventPhotoCountValid(documentId))) &&
           (module != 'vozila' || sameVehiclePhotoMarker() || vehiclePhotoMarkerValid(documentId));
         allow delete: if knownModule(module) && !isBookLock(module,documentId) && !isInterventionCatalog(module,documentId) &&
-          permitted(orgId,moduleKey(module),3) && (module != 'dogadaji' || (!eventLocked(resource.data) && !existsAfter(eventPhotoPath(documentId)))) && (module != 'vozila' ||
+          permitted(orgId,moduleKey(module),3) && (module != 'dogadaji' || (!eventLocked(resource.data) && (!youthOrg(orgId) || youthEvent(resource.data)) && !existsAfter(eventPhotoPath(documentId)))) && (module != 'vozila' ||
             (!existsAfter(vehiclePhotoPath(documentId)) && !existsAfter(ledgerStatePath('kilometraza',documentId)) && !existsAfter(ledgerStatePath('odrzavanjeVozila',documentId))));
         // Kvar opreme može se evidentirati iz kontrolne knjige. Ne daje pravo
         // na dodavanje/brisanje opreme niti izmjene njezinih inventarnih podataka.
@@ -1088,12 +1109,16 @@ service cloud.firestore {
         allow delete: if false;
       }
       match /terminalLog/{logId} {
-        allow get, list: if canAdmin(orgId);
+        allow get, list: if !youthOrg(orgId) && canAdmin(orgId);
         allow create: if validTerminalLog(logId);
         allow update, delete: if false;
       }
       match /zaduzenja/{assignmentId} {
-        allow get, list: if ownLinkedClan(resource.data.clanId);
+        allow get, list: if !youthOrg(orgId) && ownLinkedClan(resource.data.clanId);
+      }
+      function youthMemberValid(d) {
+        return d.get('uloga','') in ['Podmladak','Mladež','Voditelj podmlatka i mladeži','Mentor','Pomoćnik mentora'] &&
+          !commanderDuty(d);
       }
       match /clanovi/{clanId} {
         allow get: if ownLinkedClan(clanId);
@@ -1101,14 +1126,14 @@ service cloud.firestore {
         allow read: if permitted(orgId,'clanovi',1);
         // Običan unos/izmjena člana ne traži dodatnu ovlast za liječnički.
         // Podaci liječničkog ostaju zaštićeni i kod dodavanja i kod izmjene.
-        allow create: if permitted(orgId,'clanovi',2) &&
+        allow create: if permitted(orgId,'clanovi',2) && (!youthOrg(orgId) || youthMemberValid(request.resource.data)) &&
           (!commanderDuty(request.resource.data) || canAdmin(orgId)) &&
           (((!('lijecnicki' in request.resource.data) || request.resource.data.lijecnicki == '') &&
             (!('lijecnickiDatum' in request.resource.data) || request.resource.data.lijecnickiDatum == '')) ||
            permitted(orgId,'lijecnicki',2));
         allow update: if
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['lijecnicki','lijecnickiDatum','profileChangeId']) &&
-          permitted(orgId,'clanovi',2) && (commanderDuty(resource.data) == commanderDuty(request.resource.data) || canAdmin(orgId));
+          permitted(orgId,'clanovi',2) && (!youthOrg(orgId) || youthMemberValid(request.resource.data)) && (commanderDuty(resource.data) == commanderDuty(request.resource.data) || canAdmin(orgId));
         allow update: if permitted(orgId,'clanovi',2) && permitted(orgId,'lijecnicki',2) &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['profileChangeId']) &&
           (commanderDuty(resource.data) == commanderDuty(request.resource.data) || canAdmin(orgId));
@@ -1241,7 +1266,7 @@ service cloud.firestore {
       }
 
       function draftAccess(prior) {
-        return prior.correctsId == '' ? permitted(orgId,'inventar',2) : canAdmin(orgId);
+        return !youthOrg(orgId) && (prior.correctsId == '' ? permitted(orgId,'inventar',2) : canAdmin(orgId));
       }
 
       function canEditDraft(id) {
@@ -1252,7 +1277,7 @@ service cloud.firestore {
       // Za zaključavanje ili korekciju obavezna je admin uloga.
       // Ostale promjene običnog radnog zapisnika dopuštene su članovima.
       function canUpdateInventory(prior, next) {
-        return prior.status == 'draft' &&
+        return !youthOrg(orgId) && prior.status == 'draft' &&
           (next.status == 'locked' ? canAdmin(orgId) : draftAccess(prior));
       }
 

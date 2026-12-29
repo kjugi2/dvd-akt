@@ -24,7 +24,7 @@ export async function recordWorkspaceEntry(db,orgId,actor){
   await addDoc(collection(db,"orgs",orgId,"accountAudit"),auditFields(actor,"workspaceEntry",""));
 }
 // Authorization belongs to Firestore rules, not to the supplied UI actor.
-export async function saveAccountAccess(db,{orgId,actor,form,original=null,bootstrap=false}){
+export async function saveAccountAccess(db,{orgId,actor,form,original=null,bootstrap=false,orgType}){
   const email=normalizedEmail(form.email),own=normalizedEmail(actor.email),previousEmail=original?.id||"";
   const fullName=String(form.fullName||"").trim(),clanId=String(form.clanId||"");
   if(!orgId||!actor.uid||!validEmail(email)||email===own||!fullName)throw Error("Provjeri ime i e-mail druge osobe.");
@@ -38,7 +38,7 @@ export async function saveAccountAccess(db,{orgId,actor,form,original=null,boots
   const oldMember=original?doc(db,"orgs",orgId,"members",previousEmail):null;
   const auditRef=doc(collection(db,"orgs",orgId,"accountAudit"));
   const common={email,fullName,role:form.role,active:form.active===true};
-  const permissions=form.role==="admin"?{}:withRequiredViews(form.permissions);
+  const permissions=form.role==="admin"?{}:withRequiredViews(form.permissions,orgType);
   await runTransaction(db,async tx=>{
     const current=await tx.get(oldMember||memberRef);
     let oldScoped=null,oldLegacy=null;

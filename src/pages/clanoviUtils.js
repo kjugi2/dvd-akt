@@ -113,5 +113,6 @@ export function filterMembers(members, { search = "", role = "", rank = "", medi
 // Članstvo se određuje prema evidentiranoj ulozi, ne proizvoljno prema dobi.
 export const YOUTH_ROLES=["Podmladak","Mladež"];
 export function isYouthMember(member={}){
+  if(["Voditelj podmlatka i mladeži","Mentor","Pomoćnik mentora"].includes(member.uloga))return false;
   return /\b(podmla|mladez|djecj|djeca|dijete)/.test(searchable(member.uloga));
 }

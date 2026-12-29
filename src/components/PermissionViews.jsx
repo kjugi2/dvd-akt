@@ -95,6 +95,7 @@ export function PermissionPage({module,children,interventionsOnly=false}){
   const session=useActiveOrg();
   if(session.loading)return <p>Učitavanje pristupa…</p>;
   if(!mayView(session,module))return <div className="perm-page"><div className="perm-notice perm-error"><strong>Nemaš pristup ovoj kartici.</strong><p>Za pristup se obrati administratoru DVD-a.</p></div><Link to={"/app/"+session.orgId}>Natrag na početnu</Link></div>;
+  if(session.orgType==="youth"){if(["podmladak","statistika","izvjestajiSjednica"].includes(module)&&!fullPage(session,module))return <div className="perm-page"><Notice>Administrator mora dodijeliti povezane preglede.</Notice></div>;return children;}
   if(session.role==="admin")return children;
   if(["prijedlozi","zadaci","oglasnaPloca","postavkeDrustva"].includes(module))return children;
   if(NEW_MODULES.includes(module)){const missing=(DEPENDENCIES[module]||[]).filter(k=>!mayView(session,k));if(missing.length&&module!=="hidranti")return <div className="perm-page"><Notice>Za ovu evidenciju dodijeli povezane preglede: {missing.map(k=>LABELS[k]).join(", ")}.</Notice></div>;return children;}

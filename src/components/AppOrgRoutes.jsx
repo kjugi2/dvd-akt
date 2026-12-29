@@ -37,6 +37,8 @@ import Korisnici from "../pages/Korisnici";
 import SigurnosneKopije from "../pages/SigurnosneKopije";
 import {AnnouncementBoard,NotificationCenter,SocietySettings} from "../pages/Communication";
 import ReportSettings from "../pages/ReportSettings";
+import {isYouthOrg,moduleEnabled} from "../pages/orgMode";
+import {YouthHome,YouthRoster,YouthActivities,YouthStatistics} from "../pages/YouthWorkspace";
 import Terminal from "../pages/Terminal";
 
 function LegacyEquipmentQR(){
@@ -46,19 +48,21 @@ function LegacyEquipmentQR(){
 }
 export default function AppOrgRoutes(props) {
   const session=useActiveOrg(),{orgId,role}=session;
-  const {compact}=useMemberView();
+  const {compact}=useMemberView(),youth=isYouthOrg(session);
   const elements={
     oglasnaPloca:<AnnouncementBoard/>,postavkeDrustva:<SocietySettings/>,
     kalendar:<FutureCalendar key="calendar"/>,najamDoma:<FutureCalendar key="rentals" rentals/>,preglediVozila:<VehicleChecks/>,prijedlozi:<Planning key="proposals" kind="prijedlozi"/>,zadaci:<Planning key="tasks" kind="zadaci"/>,popisOpreme:<EquipmentDirectory/>,qrOprema:<EquipmentLabels/>,gorivo:<Fuel/>,osobnaOprema:<ProtectiveGear/>,hidranti:<HydrantMap/>,
-    dogadaji:<Dogadaji {...props}/>,oprema:<DogadajiOprema/>,aktivnosti:<DogadajiPopisAktivnosti {...props}/>,
-    statistika:<Statistika/>,clanovi:<Clanovi/>,podmladak:<Podmladak/>,vozila:<Vozila/>,kilometraza:<VehicleLedger key="mileage" module="kilometraza"/>,odrzavanjeVozila:<VehicleLedger key="maintenance" module="odrzavanjeVozila"/>,zaduzenja:<KnjigaZaduzenja {...props}/>,posudbe:<Posudbe/>,
-    kontrolnaKnjiga:<KontrolnaKnjiga {...props}/>,inventar:<Inventura {...props}/>,atesti:<PregledOpremeAtesti/>,izvjestajiSjednica:<IzvjestajiSjednica/>,
+    dogadaji:youth?<YouthActivities key="activities"/>:<Dogadaji {...props}/>,oprema:<DogadajiOprema/>,aktivnosti:<DogadajiPopisAktivnosti {...props}/>,
+    statistika:youth?<YouthStatistics/>:<Statistika/>,clanovi:youth?<YouthRoster key="all"/>:<Clanovi/>,podmladak:youth?<YouthRoster key="children" kind="children"/>:<Podmladak/>,vozila:<Vozila/>,kilometraza:<VehicleLedger key="mileage" module="kilometraza"/>,odrzavanjeVozila:<VehicleLedger key="maintenance" module="odrzavanjeVozila"/>,zaduzenja:<KnjigaZaduzenja {...props}/>,posudbe:<Posudbe/>,
+    kontrolnaKnjiga:<KontrolnaKnjiga {...props}/>,inventar:<Inventura {...props}/>,atesti:<PregledOpremeAtesti/>,izvjestajiSjednica:youth?<YouthActivities key="reports" reports/>:<IzvjestajiSjednica/>,
   };
   return <Routes>
-    <Route path="/" element={compact?<MemberHome key={orgId+":"+session.user?.uid}/>:role==="admin"?<Pocetna {...props}/>:<LimitedHome/>}/>
-    {MODULES.map(([key,,path])=><Route key={key} path={path} element={key==="terminal"?<Terminal/>:key==="qrOprema"?<LegacyEquipmentQR/>:<PermissionPage module={key}>{elements[key]}</PermissionPage>}/>)}
+    <Route path="/" element={youth?<YouthHome/>:compact?<MemberHome key={orgId+":"+session.user?.uid}/>:role==="admin"?<Pocetna {...props}/>:<LimitedHome/>}/>
+    {MODULES.map(([key,,path])=><Route key={key} path={path} element={!moduleEnabled(session.orgType,key)?<Navigate to={`/app/${orgId}`} replace/>:key==="terminal"?<Terminal/>:key==="qrOprema"?<LegacyEquipmentQR/>:<PermissionPage module={key}>{elements[key]}</PermissionPage>}/>)}
     <Route path="/obavijesti" element={session.active?<NotificationCenter/>:<Navigate to={`/app/${orgId}`} replace/>}/>
-    <Route path="/intervencije" element={<PermissionPage module="dogadaji" interventionsOnly><Dogadaji key="interventions" {...props} interventionsOnly/></PermissionPage>}/>
+    <Route path="/mentori" element={youth?<PermissionPage module="clanovi"><YouthRoster key="mentors" kind="mentors"/></PermissionPage>:<Navigate to={`/app/${orgId}`} replace/>}/>
+    <Route path="/natjecanja" element={youth?<PermissionPage module="dogadaji"><YouthActivities key="competitions" competition/></PermissionPage>:<Navigate to={`/app/${orgId}`} replace/>}/>
+    <Route path="/intervencije" element={youth?<Navigate to={`/app/${orgId}`} replace/>:<PermissionPage module="dogadaji" interventionsOnly><Dogadaji key="interventions" {...props} interventionsOnly/></PermissionPage>}/>
     <Route path="/masovno-zaduzivanje" element={mayEdit(session,"zaduzenja")?<PermissionPage module="zaduzenja"><MasovnoZaduzenje {...props}/></PermissionPage>:<Navigate to={`/app/${orgId}/knjiga-zaduzenja`} replace/>}/>
     <Route path="/korisnici" element={role==="admin"?<Korisnici/>:<Navigate to={`/app/${orgId}`} replace/>}/>
     <Route path="/postavke-izvjesca" element={role==="admin"&&session.active?<ReportSettings key={orgId+":"+session.user?.uid}/>:<Navigate to={`/app/${orgId}`} replace/>}/>

@@ -1,0 +1,15 @@
+.ft-youth{max-width:1450px;margin:0 auto}
+.ft-youth-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:12px 0 18px}
+.ft-youth-link{display:flex;align-items:center;gap:12px;border:1px solid var(--ft-border);background:var(--ft-surface);border-radius:11px;padding:14px;color:var(--ft-text)!important;text-decoration:none!important;min-width:0}
+.ft-youth-link>span{display:grid;place-items:center;flex:0 0 42px;height:42px;border-radius:10px;background:var(--ft-red-soft);color:var(--ft-red-text)}
+.ft-youth-link>strong{flex:1}.ft-youth-link:hover{border-color:var(--ft-red-text)}
+.ft-youth-rows>a{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;color:var(--ft-text)!important;text-decoration:none;border-bottom:1px solid var(--ft-border)}
+.ft-youth-rows>a:last-child{border-bottom:0}.ft-youth-rows small{display:block;color:var(--ft-muted);margin-top:4px}
+.ft-youth-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ft-youth-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ft-youth-selection{margin-top:12px}.ft-youth-selection h3,.ft-youth-selection h4{margin:12px 0 7px}
+.ft-youth-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px;max-height:250px;overflow:auto}
+.ft-youth-checks label{display:flex;align-items:center;gap:8px;padding:9px;border:1px solid var(--ft-border);border-radius:7px;min-width:0}
+.ft-youth-checks input{width:auto!important;flex-shrink:0}.ft-youth-muted{color:var(--ft-muted);font-size:13px}
+.ft-youth-details{padding:10px 18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}.ft-youth-details dt{color:var(--ft-muted);font-size:13px}.ft-youth-details dd{margin:4px 0;overflow-wrap:anywhere;font-weight:600}.ft-youth-content{padding:12px 18px;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:650px){.ft-youth-links{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ft-youth-link{padding:10px;gap:7px;flex-wrap:wrap}.ft-youth-link strong{font-size:13px;flex:1 1 70%}.ft-youth-link>span{flex:0 0 34px;height:34px}.ft-youth-form{grid-template-columns:1fr}.ft-youth-actions{max-width:100%}.ft-youth-checks{grid-template-columns:1fr}}

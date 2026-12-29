@@ -124,6 +124,7 @@ export const testFireTrackPushDevice=onCall(OPTIONS,async req=>{
 });
 export const notifyFireTrackTask=onDocumentWritten({...OPTIONS,document:"orgs/{orgId}/zadaci/{id}"},async event=>{
   const before=event.data?.before.data(),after=event.data?.after.data(),orgId=event.params.orgId;
+  if((await db().doc("orgs/"+orgId).get()).data()?.orgType==="youth")return;
   if(!after?.assigneeId||!openTask(after)||openTask(before)&&before.assigneeId===after.assigneeId)return;
   // Check the present document, not a delayed trigger for a now-reassigned task.
   const current=(await db().doc("orgs/"+orgId+"/zadaci/"+event.params.id).get()).data();
@@ -154,7 +155,9 @@ export const remindFireTrackDaily=onSchedule({...OPTIONS,schedule:"0 8 * * *",ti
     for(const s of list){const a=await membership(s.data().uid,orgId);if(a?.pushEnabled)active.push([s,a.member]);}
     for(const key of keys){
       const pref=key==="zadaci"?"tasks":key==="kalendar"?"calendar":"deadlines";
+      if(orgData.orgType==="youth"&&key!=="kalendar"){rows[key]=[];continue;}
       rows[key]=active.some(([s,m])=>s.data().preferences?.[pref]&&mayRead(m,key))?(await org.collection(key).get()).docs.map(s=>s.data()):[];
+      if(orgData.orgType==="youth"&&key==="kalendar")rows[key]=rows[key].filter(r=>r.group==="youth");
     }
     for(const [s,member] of active){
       const d=s.data();if(!hasDailyAlert(d.preferences||{},member,rows,today))continue;

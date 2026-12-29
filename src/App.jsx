@@ -1,3 +1,4 @@
+import {scopedCollection} from "./services/orgQueries.js";
 import {PushSession} from "./pwa/PushSettings";
 // src/App.jsx
 import { useEffect, useState } from "react";
@@ -53,8 +54,9 @@ function AppLayout({
   const session = useActiveOrg();
   const { loading, orgId, role, user, permissions } = session;
 
-  const terminal=isTerminalPath(useLocation().pathname);
-  const grantKey=JSON.stringify(permissions);
+  const pathname=useLocation().pathname;
+  const terminal=isTerminalPath(pathname)&&session.orgType!=="youth";
+  const grantKey=JSON.stringify(permissions)+":"+session.orgType;
   const scope=orgId+":"+role+":"+user?.uid+":"+grantKey+":"+terminal;
   const [dataScope,setDataScope]=useState("");
   useEffect(()=>{
@@ -62,7 +64,7 @@ function AppLayout({
     if(loading||!orgId||role==="superadmin"||terminal)return;
     let live=true;
     const stops=[["clanovi",setClanovi],["vozila",setVozila],["dogadaji",setDogadaji]].filter(([name])=>mayView(session,name)).map(([name,set])=>
-      onSnapshot(collection(db,"orgs",orgId,name),{includeMetadataChanges:true},snap=>{
+      onSnapshot(scopedCollection(db,orgId,name,session.orgType),{includeMetadataChanges:true},snap=>{
         if(live&&!snap.metadata.fromCache)set(snap.docs.map(d=>({...d.data(),id:d.id})));
       },()=>{if(live)set([]);}));
     return()=>{live=false;stops.forEach(stop=>stop());};

@@ -1,4 +1,5 @@
 import {collection,doc,getDocFromServer,getDocsFromServer,runTransaction,setDoc,serverTimestamp} from "firebase/firestore";
+import {scopedRef} from "./orgQueries.js";
 import {calendarConflict,eventFromPlan} from "../pages/expansionUtils.js";
 export const CALENDAR_LOCK="revision";
 export function createExpansionService(db){
@@ -22,12 +23,12 @@ export function createExpansionService(db){
  const version=s=>s.exists()?s.data().version:0;
  // Serialize all calendar changes; read public records only. Private rental
  // contact and accounting fields are separate and never returned to calendar viewers.
- async function calendarChange(org,uid,old,kind,operation,payload,convert=null){
+ async function calendarChange(org,uid,old,kind,operation,payload,convert=null,type){
   const r=old?ref(org,"kalendar",old.id):doc(col(org,"kalendar")),privateRef=ref(org,"najamDoma",r.id),lock=lockRef(org);
   let result;
   for(let i=0;i<5;i++){
    const before=await getDocFromServer(lock),v=version(before);
-   const rows=(await getDocsFromServer(col(org,"kalendar"))).docs.map(d=>({...d.data(),id:d.id}));
+   const rows=(await getDocsFromServer(scopedRef(col(org,"kalendar"),"kalendar",type))).docs.map(d=>({...d.data(),id:d.id}));
    if(operation==="save"){
     const conflict=calendarConflict(payload.pub,rows,r.id);
     if(conflict)throw Error("Vatrogasni dom je zauzet: "+conflict.title+" ("+conflict.start.replace("T"," ")+" – "+conflict.end.replace("T"," ")+").");
@@ -67,5 +68,5 @@ export function createExpansionService(db){
    const r=ref(org,"kalendarOdazivi",plan.id+"_"+clanId);
    await setDoc(r,{eventId:plan.id,clanId,response,updatedBy:uid,updatedAt:serverTimestamp()});
  }
- return {save,remove,saveCalendar:(org,uid,old,kind,payload)=>calendarChange(org,uid,old,kind,"save",payload),cancelCalendar:(org,uid,old)=>calendarChange(org,uid,old,old.kind,"delete"),convertCalendar:(org,uid,old,form,people)=>calendarChange(org,uid,old,"activity","convert",null,eventFromPlan(old,form,people)),rsvp};
+ return {save,remove,saveCalendar:(org,uid,old,kind,payload,type)=>calendarChange(org,uid,old,kind,"save",payload,null,type),cancelCalendar:(org,uid,old,type)=>calendarChange(org,uid,old,old.kind,"delete",null,null,type),convertCalendar:(org,uid,old,form,people,type)=>calendarChange(org,uid,old,"activity","convert",null,eventFromPlan(old,form,people),type),rsvp};
 }

@@ -4,19 +4,20 @@ import {db} from "../lib/firebase";
 import {useActiveOrg} from "../hooks/useActiveOrg";
 import useBookData from "../hooks/useBookData";
 import {memberName} from "./evidencijaUtils";
-import {MODULES,LABELS,cleanPermissions,requiredViews} from "./permissionsUtils";
+import {MODULES,LABELS,availablePermissions,requiredViews} from "./permissionsUtils";
+import {youthPeople} from "./youthWorkspaceUtils";
 import {compareMembers,displayMemberRole} from "./clanoviUtils";
 import {accountForPerson,accountStatus,inviteLink,normalizedEmail,saveAccountAccess,validEmail} from "../services/accountAccess";
 import FireTrackIcon from "../components/FireTrackIcon";
 import PermissionEditor from "../components/PermissionEditor";
 import "./Korisnici.css";
 
-export default function Korisnici({orgId:requestedOrgId,embedded=false}={}){
+export default function Korisnici({orgId:requestedOrgId,embedded=false,orgType:requestedType}={}){
   const session=useActiveOrg(),{user,role,isSuperAdmin}=session;
-  const orgId=requestedOrgId||session.orgId;
+  const orgId=requestedOrgId||session.orgId,type=requestedType||session.orgType;
   const canManage=session.active&&(isSuperAdmin||role==="admin")&&!!orgId&&(!requestedOrgId||isSuperAdmin||requestedOrgId===session.orgId);
   const {data:roster,ready:rosterReady,error:rosterError}=useBookData(orgId,["clanovi"]);
-  const people=roster.clanovi.slice().sort(compareMembers);
+  const people=type==="youth"?youthPeople(roster.clanovi):roster.clanovi.slice().sort(compareMembers);
   const [accounts,setAccounts]=useState([]),[loaded,setLoaded]=useState(false),[selected,setSelected]=useState(null),[form,setForm]=useState(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[error,setError]=useState(""),[search,setSearch]=useState("");
   const [original,setOriginal]=useState(null),[invitation,setInvitation]=useState("");
   const [audit,setAudit]=useState([]),[auditLoaded,setAuditLoaded]=useState(false),[auditError,setAuditError]=useState("");
@@ -39,7 +40,7 @@ export default function Korisnici({orgId:requestedOrgId,embedded=false}={}){
   
   const begin=(account=null,person=null,bootstrap=false)=>{
     const linked=person||people.find(p=>p.id===account?.clanId);
-    setOriginal(account);setSelected(account?.id||"");setForm({bootstrap,clanId:linked?.id||"",fullName:linked?memberName(linked):account?.fullName||"",email:account?.id||linked?.email||"",role:account?.role||(bootstrap?"admin":"member"),active:account?account.active===true:true,permissions:cleanPermissions(account?.permissions)});setNotice("");setError("");setInvitation("");
+    setOriginal(account);setSelected(account?.id||"");setForm({bootstrap,clanId:linked?.id||"",fullName:linked?memberName(linked):account?.fullName||"",email:account?.id||linked?.email||"",role:account?.role||(bootstrap?"admin":"member"),active:account?account.active===true:true,permissions:availablePermissions(account?.permissions,type)});setNotice("");setError("");setInvitation("");
   };
   const pickPerson=id=>{
     const person=people.find(p=>p.id===id);
@@ -51,7 +52,7 @@ export default function Korisnici({orgId:requestedOrgId,embedded=false}={}){
   const change=(key,value)=>setForm(f=>({...f,[key]:value}));
   const grant=(key,value)=>setForm(f=>({...f,permissions:{...f.permissions,[key]:value}}));
   const groupGrant=(keys,value)=>setForm(f=>({...f,permissions:{...f.permissions,...Object.fromEntries(keys.map(k=>[k,value]))}}));
-  const addViews=form?.role==="member"?requiredViews(form.permissions):[];
+  const addViews=form?.role==="member"?requiredViews(form.permissions,type):[];
   async function save(e){
     e.preventDefault();if(!form||busy||!canManage)return;
     const person=people.find(p=>p.id===form.clanId);
@@ -65,7 +66,7 @@ export default function Korisnici({orgId:requestedOrgId,embedded=false}={}){
     if(addViews.length&&!window.confirm("Za odabrane funkcije potrebno je pravo pregleda i za: "+addViews.map(k=>LABELS[k]).join(", ")+". Član će moći vidjeti i te kartice. Potvrđuješ?"))return;
     setBusy(true);setError("");
     try{
-      await saveAccountAccess(db,{orgId,actor:{uid:user.uid,email:user.email,isSuperAdmin:!!isSuperAdmin},form:{...form,email,fullName},original,bootstrap:form.bootstrap});
+      await saveAccountAccess(db,{orgId,orgType:type,actor:{uid:user.uid,email:user.email,isSuperAdmin:!!isSuperAdmin},form:{...form,email,fullName},original,bootstrap:form.bootstrap});
       setNotice(selected&&email===selected?"Dozvole su spremljene.":"Pristup je dodijeljen. Pošalji korisniku poveznicu za registraciju ili mu reci da se prijavi postojećim računom.");
       if(!selected||email!==selected)setInvitation(email);
       setForm(null);setSelected(null);setOriginal(null);
@@ -90,7 +91,7 @@ export default function Korisnici({orgId:requestedOrgId,embedded=false}={}){
     {form&&<form id="ft-permission-form" className="perm-panel perm-edit-panel" onSubmit={save}><div className="perm-form-head perm-edit-heading"><div className="perm-edit-identity"><span className="perm-edit-avatar"><FireTrackIcon name="user" size={25}/></span><div><h3>{selected?"Uredi pristup":"Dodijeli pristup članu"}</h3><p className="perm-help">{form.fullName||"Odaberi člana"}{form.email?" · "+form.email:""}</p></div></div><button type="button" className="perm-quiet" disabled={busy} onClick={()=>{setForm(null);setError("");}}>Zatvori</button></div>
       <div className="perm-fields perm-edit-fields"><label>Član iz evidencije<select required={!selected&&!form.bootstrap} value={form.clanId} onChange={e=>pickPerson(e.target.value)} disabled={busy||!rosterReady}><option value="">{selected||form.bootstrap?"Nije povezan – odaberi člana (opcija)":"Odaberi postojećeg člana…"}</option>{people.filter(p=>!byPerson(p)||byPerson(p).id===selected||p.id===form.clanId).map(p=><option key={p.id} value={p.id}>{memberName(p)}{p.uloga?" · "+p.uloga:""}</option>)}</select></label>{!form.clanId&&(selected||form.bootstrap)&&<label>Ime i prezime<input required value={form.fullName} onChange={e=>change("fullName",e.target.value)}/></label>}<label>E-mail za prijavu<input type="email" required disabled={!!selected&&!isSuperAdmin} value={form.email} onChange={e=>change("email",e.target.value)}/></label><label>Vrsta računa<select value={form.role} disabled={form.bootstrap} onChange={e=>change("role",e.target.value)}><option value="member">Prilagođene dozvole</option><option value="admin">Administrator – sve</option></select></label><label className="perm-check perm-access-toggle"><input type="checkbox" checked={form.active} onChange={e=>change("active",e.target.checked)}/> Aktivan pristup</label></div>
       {form.role==="admin"?<div className="perm-notice perm-admin-info"><FireTrackIcon name="shield" size={22}/><span>Administrator ima sve kartice, sva prava i može ovlastiti druge korisnike u ovom DVD-u. Vlastiti pristup nije moguće mijenjati.</span></div>:<>
-        <PermissionEditor key={selected||"new"} permissions={form.permissions} grant={grant} groupGrant={groupGrant} applyPreset={value=>change("permissions",value)} busy={busy}/>
+        <PermissionEditor orgType={type} key={selected||"new"} permissions={form.permissions} grant={grant} groupGrant={groupGrant} applyPreset={value=>change("permissions",value)} busy={busy}/>
         <p className="perm-help">Pregled članova uključuje postojeća osobna i liječničke podatke. Za uređivanje datuma potrebna je dodatna dozvola, čak i uz uređivanje članova. Evidencija kvara u kontrolnoj knjizi može promijeniti operativno stanje povezane opreme, ali ne i inventarne brojeve ili količine. Zaključavanje inventure i dodjela dozvola ostaju samo administratoru.</p>
         {!!addViews.length&&<div className="perm-notice"><strong>Dodatni povezani pregledi potrebni za odabrane funkcije:</strong><p>{addViews.map(key=>LABELS[key]).join(", ")}.</p> Dodat će se samo nakon tvoje potvrde.</div>}
       </>}

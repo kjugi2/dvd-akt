@@ -43,7 +43,7 @@ export function CommunicationProvider({children}){
     return()=>{live=false;stop();};
   },[inboxScope]);
   const inboxCurrent=inboxScope&&inbox.scope===inboxScope?inbox:{rows:[],ready:!inboxScope,error:""};
-  const operational=inboxCurrent.rows.map(r=>{
+  const operational=inboxCurrent.rows.filter(r=>session.orgType!=="youth"||["events","calendar","members","profile","board","reports"].includes(r.category)).map(r=>{
     const path=MODULES.find(([id])=>id===r.module)?.[2];
     const canOpen=!!path&&mayView(session,r.module);
     return {key:"operational:"+r.id,kind:"operational",title:r.title,detail:canOpen?"Otvori evidenciju.":"Obavijest za tvoju ulogu.",to:"/app/"+session.orgId+(canOpen?path:"/obavijesti"),icon:"bell",important:["equipmentFault","vehicleFault"].includes(r.category),at:r.at?.toMillis?.()||0};

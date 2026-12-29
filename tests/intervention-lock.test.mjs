@@ -27,7 +27,7 @@ test("Posebna kartica prikazuje samo intervencije i koristi isti pristup događa
  const routes=readFileSync("src/components/AppOrgRoutes.jsx","utf8");
  const page=readFileSync("src/pages/Dogadaji.jsx","utf8");
  assert.match(sidebar,/g.id==="events"&&keys.includes\("dogadaji"\)/);
- assert.match(routes,/path="\/intervencije" element=\{<PermissionPage module="dogadaji" interventionsOnly>/);
+ assert.match(routes,/path="\/intervencije" element=\{youth\?<Navigate.*:<PermissionPage module="dogadaji" interventionsOnly>/);
  assert.match(page,/group:interventionsOnly\?"intervention"/);
  assert.match(page,/canEdit=\{canEdit&&!isInterventionLocked\(d\)\}/);
  assert.match(page,/canDelete=\{canDelete&&!isInterventionLocked\(d\)\}/);

@@ -2,6 +2,7 @@ import {useEffect,useState} from "react";
 import {NavLink} from "react-router-dom";
 import {useActiveOrg} from "../hooks/useActiveOrg";
 import {MODULES,NAV_GROUPS,mayView,mayViewYouth} from "../pages/permissionsUtils";
+import {isYouthOrg} from "../pages/orgMode";
 import FireTrackIcon,{MODULE_ICONS} from "./FireTrackIcon";
 import "./Sidebar.css";
 
@@ -44,7 +45,7 @@ export default function Sidebar({onClose}){
         {isSuperAdmin&&link("/superadmin","Povratak u SuperAdmin","shield")}
         {link(base+"/","Početna","home")}
         {link(base+"/obavijesti","Obavijesti","bell")}
-        {NAV_GROUPS.filter(g=>g.id!=="society"||role!=="admin").map(group)}
+        {isYouthOrg(session)?[["oglasnaPloca","Oglasna ploča","megaphone","/oglasna-ploca"],["kalendar","Kalendar","calendar","/kalendar"],["dogadaji","Aktivnosti","calendar","/dogadaji"],["podmladak","Djeca i mladež","youth","/podmladak"],["clanovi","Mentori i voditelji","users","/mentori"],["clanovi","Svi članovi","users","/clanovi"],["dogadaji","Natjecanja","trophy","/natjecanja"],["statistika","Statistika","chart","/statistika"],["izvjestajiSjednica","Izvještaji","document","/izvjestaji-sjednica"],...(role!=="admin"?[["postavkeDrustva","Postavke društva","settings","/postavke-drustva"]]:[])].filter(([key])=>visible(key)).map(([key,label,icon,path])=>link(base+path,label,icon,path)):NAV_GROUPS.filter(g=>g.id!=="society"||role!=="admin").map(group)}
         {role==="admin"&&<div className="ft-nav-group ft-nav-admin">
           <button type="button" className="ft-nav-section" aria-expanded={!!expanded.admin} aria-controls="ft-nav-admin" onClick={()=>toggle("admin")}><FireTrackIcon name="settings"/><span>Administracija</span><FireTrackIcon name="chevronDown" className="ft-nav-arrow"/></button>
           <div className="ft-nav-children" id="ft-nav-admin" hidden={!expanded.admin}>{adminItems.map(m=>link(base+m.path,m.label,m.icon,m.key,true))}</div>

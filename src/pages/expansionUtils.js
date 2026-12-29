@@ -1,3 +1,4 @@
+import {isYouthMember} from "./clanoviUtils.js";
 import {normalizeCalendarDate} from "./calendarDates.js";
 import {validLocalDateTime} from "./operativaUtils.js";
 import {memberName,assetLocation,activeLoan,loanQuantity} from "./evidencijaUtils.js";
@@ -40,7 +41,7 @@ export function eventFromPlan(plan,form,people){
  if(new Date(end)>new Date())throw Error("Evidentiraj tek završenu aktivnost.");
  const ids=[...new Set(form.memberIds||[])];if(ids.some(id=>!people.some(p=>p.id===id)))throw Error("Provjeri sudionike.");
  const a=new Date(start),b=new Date(end);
- return {naziv:plan.title,vrstaDogadaja:plan.group,vrstaDogadajaVersion:2,pocetak:a.toISOString(),kraj:b.toISOString(),lokacija:plan.location,aktivnostKategorijaId:"",aktivnostKategorijaNaziv:"",aktivnostId:"",aktivnostNaziv:plan.group==="training"?"Vježba":"",voditelj:plan.leader,...descriptionPayload(form.description??plan.description),clanovi:ids,clanoviPodmlatka:plan.group==="youth"?people.filter(p=>ids.includes(p.id)&&/mlad|djeca/i.test(p.uloga||"")).map(p=>p.id):[],clanSudjelovanje:defaultAttendance(null,ids,a,b,true),vozila:[],oprema:[],tip:plan.group==="training"?"Vježba":"",intervencijaFotoCount:0,calendarId:plan.id};
+ return {naziv:plan.title,vrstaDogadaja:plan.group,vrstaDogadajaVersion:2,pocetak:a.toISOString(),kraj:b.toISOString(),lokacija:plan.location,aktivnostKategorijaId:"",aktivnostKategorijaNaziv:"",aktivnostId:"",aktivnostNaziv:plan.group==="training"?"Vježba":"",voditelj:plan.leader,...descriptionPayload(form.description??plan.description),clanovi:ids,clanoviPodmlatka:plan.group==="youth"?people.filter(p=>ids.includes(p.id)&&isYouthMember(p)).map(p=>p.id):[],clanSudjelovanje:defaultAttendance(null,ids,a,b,true),vozila:[],oprema:[],tip:plan.group==="training"?"Vježba":"",intervencijaFotoCount:0,calendarId:plan.id};
 }
 export const CHECK_STATUS={ok:"Ispravno",review:"Za provjeru",fault:"Neispravno",missing:"Nedostaje"};
 export const CHECK_TYPES=["Dnevni","Tjedni","Mjesečni","Nakon intervencije","Izvanredni"];

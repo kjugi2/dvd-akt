@@ -1,3 +1,4 @@
+import {ORG_TYPES,orgType} from "./orgMode.js";
 import { useEffect, useState } from "react";
 import { collection, addDoc, onSnapshot, serverTimestamp, doc, updateDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
@@ -13,6 +14,7 @@ export default function SuperAdmin() {
   const {user}=useActiveOrg();
   const [deleteTarget,setDeleteTarget]=useState(null),[jobs,setJobs]=useState([]),[jobsReady,setJobsReady]=useState(false),[jobLoadError,setJobLoadError]=useState(false);
   const [name, setName] = useState("");
+  const [type,setType]=useState("standard");
   const [orgs, setOrgs] = useState([]);
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState("");
@@ -48,8 +50,8 @@ export default function SuperAdmin() {
     setBusy(true);
     setMessage(null);
     try {
-      await addDoc(collection(db, "orgs"), { name: trimmed, status: "active", createdAt: serverTimestamp() });
-      setName("");
+      await addDoc(collection(db, "orgs"), { name: trimmed, orgType:type, status: "active", createdAt: serverTimestamp() });
+      setName("");setType("standard");
       setMessage({text: "Društvo je kreirano."});
     } catch (error) {
       console.error("[SuperAdmin] create failed:", error);
@@ -77,8 +79,9 @@ export default function SuperAdmin() {
     <AdminStats counts={stats} ready={ready}/>
     <section className="sa-panel sa-create">
       <div className="sa-panel-head"><h3>Kreiraj novo društvo</h3></div>
-      <form className="sa-create-form" onSubmit={createOrg}>
+      <form className="sa-create-form sa-create-mode" onSubmit={createOrg}>
         <label className="sa-field"><span>Naziv društva</span><input value={name} onChange={e=>setName(e.target.value)} placeholder="Npr. DVD Petrovsko" required disabled={busy}/></label>
+        <label className="sa-field"><span>Vrsta društva</span><select value={type} onChange={e=>setType(e.target.value)} disabled={busy}>{Object.entries(ORG_TYPES).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
         <button className="sa-button sa-primary" type="submit" disabled={busy}><FireTrackIcon name="plus"/>{busy ? "Pričekaj…" : "Kreiraj društvo"}</button>
       </form>
     </section>
@@ -90,7 +93,7 @@ export default function SuperAdmin() {
       {loadError ? <div className="sa-panel-message"><AdminNotice error>{loadError}</AdminNotice></div> : !ready ? <div className="sa-empty">Učitavanje društava…</div> : !rows.length ? <div className="sa-empty">{orgs.length ? "Nema rezultata pretrage." : "Još nema društava."}</div> :
         <div className="sa-list">
           {rows.map(org=><article className="sa-row sa-org-row" key={org.id}>
-            {org.status==="deleting"?<AdminIdentity name={org.name||"Društvo"} detail={"ID: "+org.id}/>:<Link className="sa-org-link" to={"/superadmin/"+encodeURIComponent(org.id)}><AdminIdentity name={org.name || "Društvo bez naziva"} detail={"ID: "+org.id}/></Link>}
+            {org.status==="deleting"?<AdminIdentity name={org.name||"Društvo"} detail={ORG_TYPES[orgType(org.orgType)]+" · ID: "+org.id}/>:<Link className="sa-org-link" to={"/superadmin/"+encodeURIComponent(org.id)}><AdminIdentity name={org.name || "Društvo bez naziva"} detail={ORG_TYPES[orgType(org.orgType)]+" · ID: "+org.id}/></Link>}
             {org.status==="deleting"?<span className="sa-status sa-red">{org.deletionJob?.state==="failed"?"Brisanje prekinuto":"Brisanje u tijeku"}</span>:<AdminStatus active={isOrgActive(org)}/>}
             <div className="sa-actions">
               {org.status!=="deleting"&&<>{isOrgActive(org)&&<Link className="sa-button sa-primary" to={"/app/"+encodeURIComponent(org.id)}><FireTrackIcon name="building"/>Ulaz u društvo</Link>}

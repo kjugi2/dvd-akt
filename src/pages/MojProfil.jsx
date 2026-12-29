@@ -4,6 +4,7 @@ import {GoogleAuthProvider,linkWithPopup,reload,sendPasswordResetEmail} from "fi
 import {doc,onSnapshot,collection,query,where} from "firebase/firestore";
 import {useActiveOrg} from "../hooks/useActiveOrg";
 import {auth,db} from "../lib/firebase";
+import {scopedCollection} from "../services/orgQueries";
 import {mayView} from "./permissionsUtils";
 import {PROFILE_CONTACT_KEYS,PROFILE_LABELS,profileContact,personalStatistics,ownAssignments,durationLabel} from "./profileUtils";
 import {displayMemberRole,normalizeSpecialties,formatMemberDate} from "./clanoviUtils";
@@ -67,11 +68,12 @@ function ProfileOrganizations({session,locked,unsaved}){
 }
 export default function MojProfil(){
   const session=useActiveOrg(),{user,orgId,orgName,clanId,fullName,active,loading,isSuperAdmin,role}=session;
-  const scope=active&&!loading&&!isSuperAdmin&&orgId&&clanId&&user?.uid?orgId+":"+clanId+":"+user.uid:null;
+  const youth=session.orgType==="youth";
+  const scope=active&&!loading&&!isSuperAdmin&&orgId&&clanId&&user?.uid?orgId+":"+clanId+":"+user.uid+":"+session.orgType:null;
   const personal=useServerProfileData(scope?doc(db,"orgs",orgId,"clanovi",clanId):null,scope+":member");
-  const assignments=useServerProfileData(scope?query(collection(db,"orgs",orgId,"zaduzenja"),where("clanId","==",clanId)):null,scope+":assign");
+  const assignments=useServerProfileData(scope&&!youth?query(collection(db,"orgs",orgId,"zaduzenja"),where("clanId","==",clanId)):null,scope+":assign");
   const canEvents=!!scope&&mayView(session,"dogadaji");
-  const events=useServerProfileData(canEvents?collection(db,"orgs",orgId,"dogadaji"):null,scope+":events:"+canEvents);
+  const events=useServerProfileData(canEvents?scopedCollection(db,orgId,"dogadaji",session.orgType):null,scope+":events:"+canEvents);
   const avatar=useProfilePhoto(session),avatarScope=(isSuperAdmin?"super":orgId)+":"+user?.uid;
   const [year,setYear]=useState(String(new Date().getFullYear())),[draft,setDraft]=useState(null),[photoDraft,setPhotoDraft]=useState(null),[notice,setNotice]=useState(null),[busy,setBusy]=useState(""),[revision,setRevision]=useState(0);
   const photoInput=useRef(null),scopeRef=useRef(null);scopeRef.current=avatarScope;
@@ -139,7 +141,7 @@ export default function MojProfil(){
     <div className="ft-profile-grid">
     <section className="ft-profile-card"><h2>Osobni podaci</h2>
       <dl><dt>E-mail za prijavu</dt><dd>{user.email||"—"}</dd></dl>
-      {member&&<dl><dt>Ime i prezime</dt><dd>{[member.ime,member.prezime].filter(Boolean).join(" ")||name}</dd><dt>Uloga</dt><dd>{displayMemberRole(member.uloga)||"—"}</dd><dt>Datum rođenja</dt><dd>{formatMemberDate(member.datumRodenja)||"—"}</dd><dt>OIB</dt><dd>{member.oib||"—"}</dd><dt>Čin</dt><dd>{member.cin||"—"}</dd><dt>Dužnosti</dt><dd>{normalizeSpecialties(member.duznosti).join(", ")||"—"}</dd><dt>Specijalnosti</dt><dd>{normalizeSpecialties(member.specijalnosti).join(", ")||"—"}</dd><dt>Liječnički vrijedi do</dt><dd>{formatMemberDate(member.lijecnicki)||"—"}</dd></dl>}
+      {member&&<dl><dt>Ime i prezime</dt><dd>{[member.ime,member.prezime].filter(Boolean).join(" ")||name}</dd><dt>Uloga</dt><dd>{displayMemberRole(member.uloga)||"—"}</dd><dt>Datum rođenja</dt><dd>{formatMemberDate(member.datumRodenja)||"—"}</dd>{!youth&&<><dt>OIB</dt><dd>{member.oib||"—"}</dd><dt>Čin</dt><dd>{member.cin||"—"}</dd><dt>Dužnosti</dt><dd>{normalizeSpecialties(member.duznosti).join(", ")||"—"}</dd><dt>Specijalnosti</dt><dd>{normalizeSpecialties(member.specijalnosti).join(", ")||"—"}</dd><dt>Liječnički vrijedi do</dt><dd>{formatMemberDate(member.lijecnicki)||"—"}</dd></>}</dl>}
       <div className="ft-profile-section-head"><h2>Kontaktni podaci</h2>{!draft&&<button type="button" className="ft-profile-primary" disabled={!!busy||!canEditContact} onClick={editContact}>Uredi podatke</button>}</div>
       {canEditContact?<>{draft?<form onSubmit={e=>{e.preventDefault();void action("contact");}}>{PROFILE_CONTACT_KEYS.map(k=><label key={k}>{PROFILE_LABELS[k]}<input type={k==="email"?"email":k==="telefon"?"tel":"text"} maxLength={k==="email"?160:k==="telefon"?40:180} autoComplete={k==="adresa"?"street-address":k==="telefon"?"tel":"email"} value={draft.value[k]} disabled={!!busy} onChange={e=>setDraft(d=>({...d,value:{...d.value,[k]:e.target.value}}))}/></label>)}
       <p className="ft-profile-muted">Kontaktni e-mail ne mijenja e-mail za prijavu.{!isSuperAdmin?" Administrator će dobiti obavijest o izmijenjenim poljima.":""}</p><div className="ft-profile-actions"><button type="submit" className="ft-profile-primary" disabled={!!busy}>Spremi podatke</button><button type="button" className="ft-profile-secondary" disabled={!!busy} onClick={()=>setDraft(null)}>Odustani</button></div></form>:<dl>{PROFILE_CONTACT_KEYS.map(k=><div className="ft-profile-contact-row" key={k}><dt>{PROFILE_LABELS[k]}</dt><dd>{contactSource[k]||"—"}</dd></div>)}</dl>}
@@ -154,7 +156,7 @@ export default function MojProfil(){
     </section>
     </div>
     {!!scope&&<><section className="ft-profile-card"><div className="ft-profile-section-head"><h2>Moja statistika</h2><label>Godina <select value={year} onChange={e=>setYear(e.target.value)}><option value="">Sve godine</option>{Array.from({length:10},(_,i)=>new Date().getFullYear()-i).map(y=><option key={y}>{y}</option>)}</select></label></div>
-    {stats?<><div className="ft-profile-stats">{[["Događaji",stats.events],["Intervencije",stats.interventions],["Vježbe",stats.training],["Evidentirano vrijeme",durationLabel(stats.minutes)]].map(([label,value])=><div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>{stats.withoutTime>0&&<p>{stats.withoutTime} sudjelovanja nema uneseno osobno vrijeme.</p>}</>:<p>{events.status==="loading"?"Učitavanje statistike…":canEvents?"Statistika trenutno nije dostupna.":"Osobna statistika trenutačno zahtijeva dozvolu pregleda događaja."}</p>}
-    </section><section className="ft-profile-card"><h2>Moja zadužena oprema</h2>{equipment?equipment.length?<ul className="ft-profile-equipment">{equipment.map(e=><li key={e.id}><div><strong>{e.naziv||"Oprema"}</strong><p>{e.inv||"Bez inventarnog broja"}</p></div><span>{e.kolicina??1} {e.jedinica||"kom"}</span></li>)}</ul>:<p>Nema aktivnih zaduženja.</p>:<p>{assignments.status==="loading"?"Učitavanje opreme…":"Zaduženja trenutno nisu dostupna."}</p>}</section></>}
+    {stats?<><div className="ft-profile-stats">{[[youth?"Aktivnosti":"Događaji",stats.events],...(!youth?[["Intervencije",stats.interventions],["Vježbe",stats.training]]:[]),["Evidentirano vrijeme",durationLabel(stats.minutes)]].map(([label,value])=><div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>{stats.withoutTime>0&&<p>{stats.withoutTime} sudjelovanja nema uneseno osobno vrijeme.</p>}</>:<p>{events.status==="loading"?"Učitavanje statistike…":canEvents?"Statistika trenutno nije dostupna.":"Osobna statistika trenutačno zahtijeva dozvolu pregleda događaja."}</p>}
+    </section>{!youth&&<section className="ft-profile-card"><h2>Moja zadužena oprema</h2>{equipment?equipment.length?<ul className="ft-profile-equipment">{equipment.map(e=><li key={e.id}><div><strong>{e.naziv||"Oprema"}</strong><p>{e.inv||"Bez inventarnog broja"}</p></div><span>{e.kolicina??1} {e.jedinica||"kom"}</span></li>)}</ul>:<p>Nema aktivnih zaduženja.</p>:<p>{assignments.status==="loading"?"Učitavanje opreme…":"Zaduženja trenutno nisu dostupna."}</p>}</section>}</>}
   </div>;
 }

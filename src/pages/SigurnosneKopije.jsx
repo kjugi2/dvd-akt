@@ -5,7 +5,7 @@ import {BACKUP_GROUPS} from "../services/backupData.js";
 import {downloadBackup,exportOrgBackup} from "../services/backup.js";
 import "./SigurnosneKopije.css";
 
-const all=BACKUP_GROUPS.map(g=>g.key);
+import {YOUTH_BACKUP_KEYS} from "./orgMode";
 const formats=[
   {key:"zip",label:"Potpuna kopija (.zip)",description:"Excel + JSON + upute. Preporučeno.",icon:"backup"},
   {key:"xlsx",label:"Excel (.xlsx)",description:"Čitljivi listovi za pregled, filtre i ispis; dugi sadržaji mogu biti skraćeni.",icon:"list"},
@@ -15,6 +15,7 @@ const icons={clanovi:"users",dogadaji:"calendar",katalozi:"list",vozila:"truck",
 
 export default function SigurnosneKopije(){
   const session=useActiveOrg(),{orgId,role,active,user}=session;
+  const groups=BACKUP_GROUPS.filter(g=>session.orgType!=="youth"||YOUTH_BACKUP_KEYS.includes(g.key)),all=groups.map(g=>g.key);
   const [selected,setSelected]=useState(all),[format,setFormat]=useState("zip");
   const [progress,setProgress]=useState(null),[error,setError]=useState(""),[done,setDone]=useState(null);
   const mounted=useRef(false),running=useRef(false),latest=useRef(session);
@@ -49,7 +50,7 @@ export default function SigurnosneKopije(){
       <div className="ft-backup-section-head"><div><h3 id="backup-select">Odaberi evidencije</h3><p>{selected.length} od {all.length} odabranih</p></div>
         <div className="ft-backup-actions"><button type="button" className="ft-backup-quiet" onClick={()=>{setSelected(all);setDone(null);}} disabled={busy||selected.length===all.length}>Odaberi sve</button><button type="button" className="ft-backup-quiet" onClick={()=>{setSelected([]);setDone(null);}} disabled={busy||!selected.length}>Poništi odabir</button></div>
       </div>
-      <div className="ft-backup-grid">{BACKUP_GROUPS.map(g=><label key={g.key} className={"ft-backup-option"+(selected.includes(g.key)?" selected":"")}>
+      <div className="ft-backup-grid">{groups.map(g=><label key={g.key} className={"ft-backup-option"+(selected.includes(g.key)?" selected":"")}>
         <input type="checkbox" checked={selected.includes(g.key)} disabled={busy} onChange={()=>toggle(g.key)}/>
         <span className="ft-backup-module-icon"><FireTrackIcon name={icons[g.key]} size={20}/></span><span><strong>{g.label}</strong><small>{g.description}</small></span>
       </label>)}</div>

@@ -1,3 +1,4 @@
+import {orgType} from "../pages/orgMode.js";
 import {SUPERADMIN_UID} from "../constants/superAdmin.js";
 import {createContext,createElement,useContext,useEffect,useRef,useState} from "react";
 import {matchPath,useLocation} from "react-router-dom";
@@ -37,7 +38,7 @@ export function ActiveOrgProvider({children}){
         if(!live()||!legacyReady||!scopedReady||!prefReady)return;
         const loading=[...entries.values()].some(e=>!e.readyMember||!e.readyOrg);
         const memberships=[...entries.values()].filter(e=>e.readyMember&&e.readyOrg&&confirmedMembership(e.index,e.member,e.org)).map(e=>({
-          orgId:e.index.orgId,orgName:e.org.name||e.index.orgId,role:e.index.role,
+          orgId:e.index.orgId,orgName:e.org.name||e.index.orgId,orgType:orgType(e.org.orgType),role:e.index.role,
           fullName:e.member.fullName||e.index.fullName||null,clanId:e.member.clanId||null,
           permissions:cleanPermissions(e.member.permissions),firstLoginAt:e.member.firstLoginAt||null
         }));
