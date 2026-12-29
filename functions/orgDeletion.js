@@ -56,6 +56,15 @@ export async function executeOrgDeletion({db,auth,data,superUid,now=()=>Date.now
         for(const snap of current)if(snap.exists&&snap.data().orgId===orgId)tx.delete(snap.ref);
       });
     }
+    // Each scoped grant mirrors a member of this org. Never remove other DVD grants
+    // under the same email. The parent stays locked throughout deletion.
+    const members=await org.collection("members").get();
+    for(let i=0;i<members.docs.length;i+=200){
+      const batch=db.batch();
+      for(const member of members.docs.slice(i,i+200))
+        batch.delete(db.collection("userIndex").doc(member.id).collection("orgMemberships").doc(orgId));
+      await batch.commit();
+    }
     // Admin SDK traverses all descendants, including unknown subcollections and orphaned paths.
     await db.recursiveDelete(org);
     if((await org.get()).exists)throw Error("Dokument društva još postoji.");

@@ -68,9 +68,12 @@ service cloud.firestore {
       return request.auth.token.email.lower();
     }
 
-    function indexData() {
+    // Scoped index wins, including an explicit inactive grant. Old single-DVD accounts
+    // retain their existing legacy index until their permissions are edited.
+    function indexData(orgId) {
       let key = emailId();
-      return get(/databases/$(database)/documents/userIndex/$(key)).data;
+      let scoped = scopedIndexPath(key,orgId);
+      return exists(scoped) ? get(scoped).data : get(indexPath(key)).data;
     }
 
     function memberData(orgId) {
@@ -95,7 +98,7 @@ service cloud.firestore {
     // Članstvo provjeravamo jednom po zahtjevu. Oba server-side
     // zapisa i dalje moraju biti aktivna, pripadati istom DVD-u i imati istu ulogu.
     function matchingOrgRole(orgId, roles) {
-      let index = indexData();
+      let index = indexData(orgId);
       let member = memberData(orgId);
       return index.active == true &&
         index.orgId == orgId &&
@@ -122,7 +125,7 @@ service cloud.firestore {
     }
 
     function may(orgId, module, minimum) {
-      let index = indexData();
+      let index = indexData(orgId);
       let member = memberData(orgId);
       return index.active == true && index.orgId == orgId &&
         index.role in ['admin','member'] && member.active == true &&
@@ -157,11 +160,23 @@ service cloud.firestore {
     function indexPath(accountEmail) {
       return /databases/$(database)/documents/userIndex/$(accountEmail);
     }
+    function scopedIndexPath(accountEmail,orgId) {
+      return /databases/$(database)/documents/userIndex/$(accountEmail)/orgMemberships/$(orgId);
+    }
+    function indexAfter(orgId,accountEmail) {
+      let scoped = scopedIndexPath(accountEmail,orgId);
+      return existsAfter(scoped) ? getAfter(scoped).data : getAfter(indexPath(accountEmail)).data;
+    }
+    function oldIndexRemoved(orgId,accountEmail) {
+      let legacy = indexPath(accountEmail);
+      return !existsAfter(scopedIndexPath(accountEmail,orgId)) &&
+        (!existsAfter(legacy) || getAfter(legacy).data.orgId != orgId);
+    }
     function membershipPath(orgId,accountEmail) {
       return /databases/$(database)/documents/orgs/$(orgId)/members/$(accountEmail);
     }
     function mirrorMatches(orgId,accountEmail,data) {
-      let index = getAfter(indexPath(accountEmail)).data;
+      let index = indexAfter(orgId,accountEmail);
       return index.orgId == orgId && index.email == accountEmail &&
         index.role == data.role && index.active == data.active &&
         index.fullName == data.fullName;
@@ -184,11 +199,40 @@ service cloud.firestore {
         !exists(membershipPath(request.resource.data.orgId,accountEmail)) &&
         memberMirrorMatches(request.resource.data.orgId,accountEmail,request.resource.data));
       allow update: if (
+        !exists(scopedIndexPath(accountEmail,resource.data.orgId)) &&
         (superWorkspaceOpen(resource.data.orgId) || managedAccount(resource.data.orgId,accountEmail)) &&
         accountValid(request.resource.data,accountEmail) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName','role','active','updatedAt']) &&
         request.resource.data.updatedAt == request.time &&
         memberMirrorMatches(resource.data.orgId,accountEmail,request.resource.data));
+    }
+
+    match /userIndex/{accountEmail}/orgMemberships/{orgId} {
+      // A local administrator may inspect only the grant for their own society.
+      allow get: if isSuperAdmin() || (verifiedEmail() && (accountEmail == emailId() || canAdmin(orgId)));
+      allow list: if isSuperAdmin() || (verifiedEmail() && accountEmail == emailId());
+      allow create,update: if
+        (superWorkspaceOpen(orgId) || managedAccount(orgId,accountEmail)) &&
+        accountValid(request.resource.data,accountEmail) &&
+        request.resource.data.orgId == orgId &&
+        request.resource.data.keys().hasOnly(['email','fullName','role','active','orgId','updatedAt']) &&
+        request.resource.data.updatedAt == request.time &&
+        getAfter(membershipPath(orgId,accountEmail)).data.updatedAt == request.time &&
+        memberMirrorMatches(orgId,accountEmail,request.resource.data);
+      allow delete: if superWorkspaceOpen(orgId);
+    }
+
+    match /accountOrgPreferences/{uid} {
+      function ownOrgChoice() { return verifiedEmail() && request.auth.uid == uid; }
+      allow get: if ownOrgChoice();
+      allow create,update: if ownOrgChoice() &&
+        request.resource.data.keys().hasOnly(['primaryOrgId','updatedAt']) &&
+        request.resource.data.primaryOrgId is string &&
+        request.resource.data.primaryOrgId.size() > 0 &&
+        request.resource.data.primaryOrgId.size() <= 150 &&
+        matchingOrgRole(request.resource.data.primaryOrgId,['admin','member']) &&
+        request.resource.data.updatedAt == request.time;
+      allow list,delete: if false;
     }
 
     match /orgs/{orgId} {
@@ -227,7 +271,7 @@ service cloud.firestore {
       }
       match /members/{accountEmail} {
         allow get: if canAdmin(orgId) ||
-          (verifiedEmail() && accountEmail == emailId() && indexData().orgId == orgId);
+          (verifiedEmail() && accountEmail == emailId() && indexData(orgId).orgId == orgId);
         allow list: if canAdmin(orgId);
         allow delete: if superWorkspaceOpen(orgId);
         allow create: if (
@@ -237,7 +281,7 @@ service cloud.firestore {
           (validLinkedClan(request.resource.data) || (isSuperAdmin() && request.resource.data.role == "admin" && !("clanId" in request.resource.data))) &&
           request.resource.data.keys().hasOnly(['email','fullName','role','active','permissions','clanId','createdAt','updatedAt']) &&
           request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
-          !exists(indexPath(accountEmail)) &&
+          !exists(scopedIndexPath(accountEmail,orgId)) &&
           mirrorMatches(orgId,accountEmail,request.resource.data));
         allow update: if (
           (superWorkspaceOpen(orgId) || managedAccount(orgId,accountEmail)) &&
@@ -270,10 +314,10 @@ service cloud.firestore {
             activeOrg(orgId) && request.resource.data.accountEmail == '' && request.resource.data.previousEmail == '') ||
            (request.resource.data.action in ['accessGranted','accessChanged','emailChanged'] &&
             getAfter(membershipPath(orgId,request.resource.data.accountEmail)).data.updatedAt == request.time &&
-            getAfter(indexPath(request.resource.data.accountEmail)).data.orgId == orgId &&
+            indexAfter(orgId,request.resource.data.accountEmail).orgId == orgId &&
             (request.resource.data.action == 'emailChanged' ?
               isSuperAdmin() && request.resource.data.previousEmail != '' &&
-              !existsAfter(indexPath(request.resource.data.previousEmail)) :
+              oldIndexRemoved(orgId,request.resource.data.previousEmail) :
               request.resource.data.previousEmail == '')));
         allow update, delete: if false;
       }
@@ -503,7 +547,7 @@ service cloud.firestore {
           d.authorName is string && d.authorName.size() > 0 && d.authorName.size() <= 240;
       }
       function planAuthor(d) {
-        return d.authorName == (isSuperAdmin() ? 'SuperAdmin' : memberData(orgId).get('fullName',indexData().get('fullName','Član')));
+        return d.authorName == (isSuperAdmin() ? 'SuperAdmin' : memberData(orgId).get('fullName',indexData(orgId).get('fullName','Član')));
       }
       function proposalValid(d) {
         return extraKeys(d,['title','description','category','priority','quantity','costCents','authorName','status','taskId','decisionNote']) &&
@@ -532,7 +576,7 @@ service cloud.firestore {
         return d.assigneeId == '' || d.assigneeName == taskPersonName(d.assigneeId);
       }
       function mayPlan(p,t,c) {
-        let index = indexData();
+        let index = indexData(orgId);
         let member = memberData(orgId);
         return index.active == true && index.orgId == orgId &&
           index.role in ['admin','member'] && member.active == true &&

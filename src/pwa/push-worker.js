@@ -5,7 +5,9 @@ import {getMessaging} from "firebase/messaging/sw";
 self.addEventListener("notificationclick",event=>{
   if(!event.notification.data?.firetrackCenter)return;
   event.stopImmediatePropagation();event.notification.close();
-  event.waitUntil(self.clients.openWindow(new URL("/#/obavijesti",self.location.origin).href));
+  const orgId=event.notification.data.orgId;
+  const path=typeof orgId==="string"&&/^[a-zA-Z0-9_-]+$/.test(orgId)?"/#/app/"+orgId+"/obavijesti":"/#/obavijesti";
+  event.waitUntil(self.clients.openWindow(new URL(path,self.location.origin).href));
 });
 const config=__FT_FIREBASE_CONFIG__;
 if(config.apiKey&&config.projectId&&config.appId&&config.messagingSenderId){

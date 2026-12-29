@@ -2,7 +2,7 @@ import {SUPERADMIN_UID} from "../constants/superAdmin.js";
 import { useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, setPersistence, browserLocalPersistence, browserSessionPersistence, sendPasswordResetEmail, sendEmailVerification, signOut } from "firebase/auth";
-import { doc, getDocFromServer } from "firebase/firestore";
+import {readMemberships} from "../services/orgMemberships";
 import { auth, db, authReady } from "../lib/firebase";
 import { AUTH_ACTION_SETTINGS } from "../constants/site";
 import { isMobileDevice, rememberAllowed, REMEMBER_KEY, loginDestination, authError } from "./loginUtils";
@@ -33,17 +33,13 @@ export default function Prijava(){
     const em=user.email?.trim().toLowerCase();
     if(!em)throw Error("Nedostaje e-mail.");
     await user.getIdToken(true);
-    const index=await getDocFromServer(doc(db,"userIndex",em));
-    const data=index.data();
-    if(!data?.active||!data.orgId||!["admin","member"].includes(data.role)){
-      await signOut(auth);setGreska("Nemaš pristup DVD-u. Javi se administratoru.");return;
-    }
-    const [member,org]=await Promise.all([getDocFromServer(doc(db,"orgs",data.orgId,"members",em)),getDocFromServer(doc(db,"orgs",data.orgId))]);
-    if(member.data()?.active!==true||member.data()?.role!==data.role||!org.exists()||(org.data().status??"active")!=="active"){
+    const memberships=await readMemberships(db,em);
+    if(!memberships.length){
       await signOut(auth);setGreska("Nemaš aktivan pristup DVD-u. Javi se administratoru.");return;
     }
     try{if(rememberAllowed(mobile,remember))localStorage.setItem(REMEMBER_KEY,user.uid);else localStorage.removeItem(REMEMBER_KEY);}catch{}
-    nav(loginDestination(data.orgId,false,loc.state?.from),{replace:true});
+    if(memberships.length>1)nav("/odabir-drustva",{replace:true,state:{from:loc.state?.from}});
+    else nav(loginDestination(memberships[0].orgId,false,loc.state?.from),{replace:true});
   }
   async function login(kind){
     if(loading)return;

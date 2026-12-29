@@ -28,15 +28,24 @@ const call=(name,data)=>httpsCallable(getFunctions(getApp(),"europe-west1"),name
 async function tokenContext(){
   const c=await context();return {...c,token:await c.sdk.getToken(c.messaging,{vapidKey:vapid,serviceWorkerRegistration:c.reg})};
 }
-export async function enablePush(uid,preferences,{ask=false}={}){
+// Serialize token updates so rapid organization switches cannot finish out of order.
+let pushQueue=Promise.resolve();
+export function enablePush(uid,preferences,options={}){
+  const run=()=>enablePushNow(uid,preferences,options);
+  const result=pushQueue.then(run,run);pushQueue=result.catch(()=>{});return result;
+}
+async function enablePushNow(uid,preferences,{ask=false,orgId,isCurrent=()=>true}={}){
+  if(!isCurrent())return;
   if(ask&&"Notification" in window&&Notification.permission!=="granted"&&await Notification.requestPermission()!=="granted")throw Error("Dopusti obavijesti u postavkama preglednika.");
   if(!("Notification" in window)||Notification.permission!=="granted")throw Error("Obavijesti nisu dopuštene.");
   const old=savedPush(uid),c=await tokenContext();
   if(auth.currentUser?.uid!==uid)throw Error("Račun se promijenio.");
-  try{await call("setFireTrackPushDevice",{token:c.token,preferences});save(uid,preferences,c.token);}
+  if(!isCurrent())return;
+  try{await call("setFireTrackPushDevice",{token:c.token,preferences,orgId});if(isCurrent())save(uid,preferences,c.token);}
   catch(e){if(!old)await c.sdk.deleteToken(c.messaging).catch(()=>{});throw e;}
 }
 export async function disablePush(uid){
+  await pushQueue;
   if(!savedPush(uid))return;
   if(auth.currentUser?.uid!==uid)throw Error("Račun se promijenio.");
   let token;try{token=JSON.parse(localStorage.getItem(KEY))?.token;}catch{}
@@ -46,14 +55,14 @@ export async function disablePush(uid){
   if(!removed)throw Error("Isključivanje nije uspjelo. Provjeri mrežu.");
   save(uid,null);
 }
-export async function testPush(uid){
+export async function testPush(uid,orgId){
   const c=await tokenContext();
   if(auth.currentUser?.uid!==uid||!savedPush(uid))throw Error("Prvo uključi obavijesti.");
-  await call("testFireTrackPushDevice",{token:c.token});
+  await call("testFireTrackPushDevice",{token:c.token,orgId});
 }
-export async function foregroundPush(uid){
+export async function foregroundPush(uid,orgId){
   const c=await context();
   return c.sdk.onMessage(c.messaging,()=>{
-    if(auth.currentUser?.uid===uid&&savedPush(uid)&&Notification.permission==="granted")void c.reg.showNotification("FireTrack",{body:"Imaš novu obavijest. Otvori FireTrack.",icon:"/icons/firetrack-192.png",tag:"firetrack-notice",data:{firetrackCenter:true}}).catch(()=>{});
+    if(auth.currentUser?.uid===uid&&savedPush(uid)&&Notification.permission==="granted")void c.reg.showNotification("FireTrack",{body:"Imaš novu obavijest. Otvori FireTrack.",icon:"/icons/firetrack-192.png",tag:"firetrack-notice",data:{firetrackCenter:true,orgId}}).catch(()=>{});
   });
 }

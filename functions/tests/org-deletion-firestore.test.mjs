@@ -27,6 +27,9 @@ try{
   "orgs/target/accountAudit/a":{action:"test"},
   "userIndex/admin@example.test":{orgId:"target",active:true,role:"admin"},
   "orgs/target/members/admin@example.test":{active:true,role:"admin"},
+  "userIndex/admin@example.test/orgMemberships/target":{orgId:"target",active:true,role:"admin"},
+  "userIndex/admin@example.test/orgMemberships/other":{orgId:"other",active:true,role:"admin"},
+  "orgs/other/members/admin@example.test":{active:true,role:"admin"},
   "userIndex/other@example.test":{orgId:"other",active:true,role:"admin"},
   "orgs/other/members/other@example.test":{active:true,role:"admin"},
  };
@@ -43,7 +46,7 @@ try{
  await assert.rejects(worker({...request,orgId:"other",orgName:"DVD Petrovsko"}),e=>e.code==="failed-precondition");
  await assert.rejects(worker({...request,confirmation:"DA"}),e=>e.code==="invalid-argument");
  // Simulate process failure after parent deletion, leaving unknown descendants behind.
- const broken={collection:db.collection.bind(db),runTransaction:db.runTransaction.bind(db),recursiveDelete:async ref=>{await ref.delete();throw Error("Prekinuto");}};
+ const broken={collection:db.collection.bind(db),batch:db.batch.bind(db),runTransaction:db.runTransaction.bind(db),recursiveDelete:async ref=>{await ref.delete();throw Error("Prekinuto");}};
  await assert.rejects(worker(request,uidAuth(SUPER),broken),e=>e.code==="internal");
  assert.equal((await db.doc("orgDeletionJobs/target").get()).data().state,"failed");
  assert.equal((await db.doc("orgs/target").get()).exists,false);
@@ -54,9 +57,10 @@ try{
  await assertSucceeds(getDoc(doc(other,"orgs","other","clanovi","keep")));
  const result=await worker();
  assert.deepEqual(result,{deleted:true,orgId:"target"});
- for(const p of Object.keys(seed).filter(p=>p.startsWith("orgs/target")||p==="userIndex/admin@example.test"))assert.equal((await db.doc(p).get()).exists,false,p);
+ for(const p of Object.keys(seed).filter(p=>p.startsWith("orgs/target")||p==="userIndex/admin@example.test"||p==="userIndex/admin@example.test/orgMemberships/target"))assert.equal((await db.doc(p).get()).exists,false,p);
  assert.equal((await db.doc("orgs/other/clanovi/keep").get()).exists,true);
  assert.equal((await db.doc("userIndex/other@example.test").get()).exists,true);
+ assert.equal((await db.doc("userIndex/admin@example.test/orgMemberships/other").get()).exists,true);
  const tombstone=(await db.doc("orgDeletionJobs/target").get()).data();
  assert.equal(tombstone.state,"complete");assert.equal(tombstone.orgName,undefined);
  await assert.rejects(worker(),e=>e.code==="failed-precondition");

@@ -52,20 +52,28 @@ function deviceRef(token){
   if(typeof token!=="string"||token.length<30||token.length>4096||/\s/.test(token))throw new HttpsError("invalid-argument","Nevaljan uređaj.");
   return db().collection("pushDevices").doc(hash(token));
 }
+// A scoped index is authoritative; inactive scoped grants never fall back to legacy.
+export async function readOrgIndex(db,email,orgId){
+  const root=db.collection("userIndex").doc(email);
+  const scoped=await root.collection("orgMemberships").doc(orgId).get();
+  return scoped.exists?scoped.data():(await root.get()).data();
+}
 async function membership(uid,expectedOrg){
   if(!uid||uid===SUPER_UID)return null;
   let user;
   try{user=await getAuth().getUser(uid);}catch(e){if(e.code==="auth/user-not-found")return null;throw e;}
   if(user.disabled||!user.emailVerified||!user.email)return null;
-  const email=user.email.toLowerCase(),index=(await db().doc("userIndex/"+email).get()).data();
-  if(!index?.orgId||expectedOrg&&index.orgId!==expectedOrg)return null;
-  const org=db().collection("orgs").doc(index.orgId);
+  const email=user.email.toLowerCase(),store=db();
+  // Legacy clients that do not send an orgId are limited to their former single DVD.
+  const orgId=expectedOrg??(await store.doc("userIndex/"+email).get()).data()?.orgId;
+  if(typeof orgId!=="string"||!orgId.length||orgId.length>150||orgId.includes("/"))return null;
+  const index=await readOrgIndex(store,email,orgId),org=store.collection("orgs").doc(orgId);
   const [m,o,settings]=await Promise.all([org.collection("members").doc(email).get(),org.get(),org.collection("postavkeDrustva").doc("main").get()]);
-  return validMembership(index,m.data(),o.data(),index.orgId)?{orgId:index.orgId,email,member:m.data(),pushEnabled:settings.data()?.pushEnabled!==false}:null;
+  return validMembership(index,m.data(),o.data(),orgId)?{orgId,email,member:m.data(),pushEnabled:settings.data()?.pushEnabled!==false}:null;
 }
 async function caller(request){
   if(!request.auth?.token.email_verified)throw new HttpsError("unauthenticated","Potvrdi e-mail i prijavi se.");
-  const access=await membership(request.auth.uid);
+  const access=await membership(request.auth.uid,request.data?.orgId);
   if(!access)throw new HttpsError("permission-denied","Društvo nije dostupno.");
   return access;
 }
@@ -77,7 +85,7 @@ export const setFireTrackPushDevice=onCall(OPTIONS,async req=>{
     const old=(await tx.get(ref)).data();
     const existing=await tx.get(db().collection("pushDevices").where("uid","==",uid).limit(11));
     if(existing.size>=10&&!existing.docs.some(s=>s.id===ref.id))throw new HttpsError("resource-exhausted","Dostignut je broj uređaja. Isključi obavijesti na drugom uređaju.");
-    tx.set(ref,{uid,orgId:access.orgId,token:req.data.token,preferences,expiresAt:now+60*DAY,lastTestAt:old?.uid===uid?old.lastTestAt||0:0,lastDaily:old?.uid===uid?old.lastDaily||"":"",lastAssignment:old?.uid===uid?old.lastAssignment||0:0,lastBoardAt:old?.uid===uid?old.lastBoardAt||0:0,lastBoardId:old?.uid===uid?old.lastBoardId||"":""});
+    tx.set(ref,{uid,orgId:access.orgId,token:req.data.token,preferences,expiresAt:now+60*DAY,lastTestAt:old?.uid===uid?old.lastTestAt||0:0,lastDaily:old?.uid===uid&&old.orgId===access.orgId?old.lastDaily||"":"",lastAssignment:old?.uid===uid&&old.orgId===access.orgId?old.lastAssignment||0:0,lastBoardAt:old?.uid===uid&&old.orgId===access.orgId?old.lastBoardAt||0:0,lastBoardId:old?.uid===uid&&old.orgId===access.orgId?old.lastBoardId||"":""});
   });
   return {ok:true};
 });
@@ -87,11 +95,11 @@ export const removeFireTrackPushDevice=onCall(OPTIONS,async req=>{
   await db().runTransaction(async tx=>{const s=await tx.get(ref);if(s.data()?.uid===req.auth.uid)tx.delete(ref);});
   return {ok:true};
 });
-export function messageFor(token,tag="firetrack-notice"){
-  return {token,notification:{title:"FireTrack",body:"Imaš novu obavijest. Otvori FireTrack."},webpush:{headers:{TTL:"3600"},notification:{icon:"/icons/firetrack-192.png",tag},fcmOptions:{link:"https://firetrack-hr.web.app/#/obavijesti"}}};
+export function messageFor(token,tag="firetrack-notice",orgId){
+  return {token,notification:{title:"FireTrack",body:"Imaš novu obavijest. Otvori FireTrack."},webpush:{headers:{TTL:"3600"},notification:{icon:"/icons/firetrack-192.png",tag},fcmOptions:{link:"https://firetrack-hr.web.app/#"+(orgId?"/app/"+encodeURIComponent(orgId)+"/obavijesti":"/obavijesti")}}};
 }
 async function deliver(ref,device,tag){
-  try{await getMessaging().send(messageFor(device.token,tag));return true;}
+  try{await getMessaging().send(messageFor(device.token,tag,device.orgId));return true;}
   catch(e){
     if(["messaging/registration-token-not-registered","messaging/invalid-registration-token"].includes(e.code)){
       await db().runTransaction(async tx=>{const s=await tx.get(ref);if(s.data()?.token===device.token&&s.data()?.uid===device.uid)tx.delete(ref);});

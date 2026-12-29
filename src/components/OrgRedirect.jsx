@@ -3,9 +3,10 @@ import { Navigate } from "react-router-dom";
 import { useActiveOrg } from "../hooks/useActiveOrg";
 
 export default function OrgRedirect({ to = "/" }) {
-  const { loading, role, orgId, active, error } = useActiveOrg();
+  const { loading, role, orgId, active, error,needsChoice } = useActiveOrg();
 
   if (loading) return null;
+  if (needsChoice) return <Navigate to="/odabir-drustva" replace/>;
 
   if (role === "superadmin") return <Navigate to="/superadmin" replace />;
 

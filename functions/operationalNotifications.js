@@ -3,7 +3,7 @@ import {getFirestore,FieldValue} from "firebase-admin/firestore";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import {onDocumentWritten} from "firebase-functions/v2/firestore";
 import {operationalChanges,normalizeRouting,selectedRecipient,deadlineChanges} from "./operationalNoticeUtils.js";
-import {validMembership,zagrebDay} from "./pushNotifications.js";
+import {validMembership,zagrebDay,readOrgIndex} from "./pushNotifications.js";
 const hash=value=>createHash("sha256").update(String(value)).digest("hex");
 // Persist a generic receipt per recipient. Only server-side code can create these receipts.
 export const routeFireTrackOperationalNotice=onDocumentWritten({region:"europe-west1",maxInstances:3,retry:true,document:"orgs/{orgId}/{module}/{id}"},async event=>{
@@ -24,7 +24,7 @@ async function routeChanges(orgId,changes,eventKey){
  for(const m of members.docs){
   const member=m.data(),email=m.id;
   if(member.email!==email)continue;
-  const index=(await db.collection("userIndex").doc(email).get()).data();
+  const index=await readOrgIndex(db,email,orgId);
   if(validMembership(index,member,orgData,orgId))active.push({email,member,clan:people.get(member.clanId)||{}});
  }
  const routing=new Map();

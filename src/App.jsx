@@ -26,6 +26,7 @@ import { useActiveOrg, ActiveOrgProvider } from "./hooks/useActiveOrg";
 import Prijava from "./pages/Prijava";
 import Registracija from "./pages/Registracija";
 import MojProfil from "./pages/MojProfil";
+import OrgChooser from "./pages/OrgChooser";
 import LegalPage from "./pages/LegalPage";
 
 /* Firestore API */
@@ -67,6 +68,7 @@ function AppLayout({
     return()=>{live=false;stops.forEach(stop=>stop());};
   },[loading,orgId,role,user?.uid,grantKey,terminal]);
 
+  if(session.needsChoice)return <Navigate to="/odabir-drustva" replace/>;
   return (
     <AppShell>
       <Routes>
@@ -135,6 +137,7 @@ function AppRouter() {
       {/* Public auth pages */}
       <Route path="/prijava" element={<Prijava />} />
       <Route path="/registracija" element={<Registracija />} />
+      <Route path="/odabir-drustva" element={<AuthGate><OrgChooser/></AuthGate>}/>
       <Route path="/privatnost" element={<LegalPage kind="privacy" />} />
       <Route path="/uvjeti-koristenja" element={<LegalPage kind="terms" />} />
       <Route path="/ugovor-obrada-podataka" element={<LegalPage kind="dpa" />} />

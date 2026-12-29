@@ -8,7 +8,7 @@ const SUPER="superadmin-test",rules=readFileSync("firestore.rules","utf8").repla
 const env=await initializeTestEnvironment({projectId:"demo-firetrack",firestore:{host:"127.0.0.1",port:8085,rules}});
 const actor=(id,superAdmin=false)=>({uid:id,email:id+"@example.test",isSuperAdmin:superAdmin});
 const dbFor=(id,verified=true)=>env.authenticatedContext(id,{email:id+"@example.test",email_verified:verified}).firestore();
-const account=(db,email)=>doc(db,"userIndex",email);
+const account=(db,email,org="a")=>doc(db,"userIndex",email,"orgMemberships",org);
 const member=(db,org,email)=>doc(db,"orgs",org,"members",email);
 const form=(email,role="admin",clanId="")=>({email,fullName:email.split("@")[0],role,clanId,active:true,permissions:{dogadaji:2}});
 const get=async(db,org,email)=>({...((await getDoc(member(db,org,email))).data()),id:email});
@@ -29,7 +29,8 @@ try{
  await assertFails(getDocs(collection(admin,"orgs","b","clanovi")));
  await assertSucceeds(setDoc(doc(owner,"orgs","b","clanovi","super-added"),{ime:"Dodao SuperAdmin"}));
  await assertSucceeds(getDocs(collection(owner,"orgs","a","clanovi")));
- await assert.rejects(()=>save(owner,ownerActor,"b",form("admin@example.test"),null,true));
+ await save(owner,ownerActor,"b",form("admin@example.test"),null,true);
+ await assertSucceeds(getDocs(collection(admin,"orgs","b","clanovi")));
  await assert.rejects(()=>save(admin,adminActor,"a",form("member@example.test","member"),null,true));
  await assert.rejects(()=>save(admin,adminActor,"a",form("cross@example.test","member","q")));
  await save(admin,adminActor,"a",form("member@example.test","member","p"));

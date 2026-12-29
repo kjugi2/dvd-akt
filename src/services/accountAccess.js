@@ -34,35 +34,41 @@ export async function saveAccountAccess(db,{orgId,actor,form,original=null,boots
   const changingEmail=!!original&&email!==previousEmail;
   if(changingEmail&&!actor.isSuperAdmin)throw Error("Promjenu e-maila pristupa obavlja SuperAdmin.");
   if(changingEmail&&!clanId&&form.role!=="admin")throw Error("Prvo poveži račun s članom iz evidencije.");
-  const memberRef=doc(db,"orgs",orgId,"members",email),indexRef=doc(db,"userIndex",email);
+  const memberRef=doc(db,"orgs",orgId,"members",email),indexRef=doc(db,"userIndex",email,"orgMemberships",orgId);
   const oldMember=original?doc(db,"orgs",orgId,"members",previousEmail):null;
   const auditRef=doc(collection(db,"orgs",orgId,"accountAudit"));
   const common={email,fullName,role:form.role,active:form.active===true};
   const permissions=form.role==="admin"?{}:withRequiredViews(form.permissions);
   await runTransaction(db,async tx=>{
     const current=await tx.get(oldMember||memberRef);
+    let oldScoped=null,oldLegacy=null;
     if(original){
       if(!current.exists()||timestampKey(current.data().updatedAt)!==timestampKey(original.updatedAt))throw Error("Podaci pristupa su promijenjeni. Ponovno otvori korisnika.");
       if(changingEmail){
-        const [target,targetIndex,oldIndex]=await Promise.all([tx.get(memberRef),tx.get(indexRef),tx.get(doc(db,"userIndex",previousEmail))]);
-        if(target.exists()||targetIndex.exists())throw Error("E-mail već ima dodijeljen pristup.");
-        if(!oldIndex.exists()||oldIndex.data().orgId!==orgId)throw Error("Stari račun nije ispravno povezan s ovim društvom.");
+        const [target,targetIndex,targetLegacy,previousScoped,previousLegacy]=await Promise.all([
+          tx.get(memberRef),tx.get(indexRef),tx.get(doc(db,"userIndex",email)),
+          tx.get(doc(db,"userIndex",previousEmail,"orgMemberships",orgId)),tx.get(doc(db,"userIndex",previousEmail))
+        ]);
+        if(target.exists()||targetIndex.exists()||targetLegacy.data()?.orgId===orgId)throw Error("E-mail već ima dodijeljen pristup ovom društvu.");
+        oldScoped=previousScoped.exists()?previousScoped.ref:null;
+        oldLegacy=previousLegacy.data()?.orgId===orgId?previousLegacy.ref:null;
+        if(!oldScoped&&!oldLegacy)throw Error("Stari račun nije ispravno povezan s ovim društvom.");
       }
     }else{
       if(current.exists())throw Error("Korisnik već postoji. Otvori ga za uređivanje.");
-      // Local administrators cannot read the global index; the rules enforce global uniqueness.
-      if(actor.isSuperAdmin&&(await tx.get(indexRef)).exists())throw Error("E-mail već ima dodijeljen pristup.");
+      // An existing grant in another DVD is deliberately independent.
     }
     const fields={...common,permissions,...(clanId?{clanId}:{}),updatedAt:serverTimestamp()};
     if(original&&!changingEmail){
       tx.update(memberRef,fields);
-      tx.update(indexRef,{...common,updatedAt:serverTimestamp()});
+      tx.set(indexRef,{...common,orgId,updatedAt:serverTimestamp()});
     }else{
       tx.set(memberRef,{...fields,createdAt:serverTimestamp()});
       tx.set(indexRef,{...common,orgId,updatedAt:serverTimestamp()});
       if(changingEmail){
         tx.delete(oldMember);
-        tx.delete(doc(db,"userIndex",previousEmail));
+        if(oldScoped)tx.delete(oldScoped);
+        if(oldLegacy)tx.delete(oldLegacy);
       }
     }
     tx.set(auditRef,auditFields(actor,changingEmail?"emailChanged":original?"accessChanged":"accessGranted",email,changingEmail?previousEmail:""));

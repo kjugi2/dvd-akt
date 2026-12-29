@@ -1,6 +1,7 @@
 import {SUPERADMIN_UID} from "../constants/superAdmin.js";
 import * as firestore from "firebase/firestore";
 import {auth,db} from "../lib/firebase";
+import {readOrgIndex} from "./orgMemberships.js";
 import {collectBackup} from "./backupData.js";
 import {createBackupFile} from "./backupFiles.js";
 
@@ -18,12 +19,12 @@ export async function exportOrgBackup({orgId,user,selected,format,onProgress,ass
       checkSession();return;
     }
     const [index,member,org]=await Promise.all([
-      firestore.getDocFromServer(firestore.doc(db,"userIndex",email)),
+      readOrgIndex(db,email,orgId),
       firestore.getDocFromServer(firestore.doc(db,"orgs",orgId,"members",email)),
       firestore.getDocFromServer(firestore.doc(db,"orgs",orgId)),
     ]);
-    const a=index.data(),b=member.data();
-    if([index,member,org].some(s=>s.metadata.fromCache||s.metadata.hasPendingWrites)||
+    const a=index,b=member.data();
+    if([member,org].some(s=>s.metadata.fromCache||s.metadata.hasPendingWrites)||
       !org.exists()||(org.data().status&&org.data().status!=="active")||a?.orgId!==orgId||a?.role!=="admin"||a?.active!==true||b?.role!=="admin"||b?.active!==true)
       throw Error("Za izradu sigurnosne kopije potrebne su aktivne administratorske ovlasti.");
     checkSession();

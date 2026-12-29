@@ -1,0 +1,23 @@
+.login-screen .login-card.ft-org-choice{max-width:510px}
+.ft-org-choice-list{display:grid;gap:12px}
+.ft-org-choice-row{border:1px solid var(--login-line);border-radius:12px;background:var(--login-field);overflow:hidden}
+.ft-org-choice-row.is-primary{border-color:var(--login-danger)}
+.login-screen .login-card button.ft-org-choice-open{display:grid;grid-template-columns:42px minmax(0,1fr) 20px;align-items:center;text-align:left;gap:12px;width:100%;min-height:77px;padding:13px;border:0!important;border-radius:0;background:transparent!important;color:var(--login-ink)!important}
+.login-screen .login-card button.ft-org-choice-open:hover{background:var(--login-card)!important}
+.ft-org-choice-icon{display:grid;place-items:center;width:42px;height:42px;border-radius:10px;color:var(--login-danger);background:var(--login-card)}
+.ft-org-choice-open strong,.ft-org-choice-open small{display:block;overflow-wrap:anywhere}
+.ft-org-choice-open strong{font-size:16px;line-height:1.35}.ft-org-choice-open small{font-size:12px;color:var(--login-muted);margin-top:5px}
+.login-screen .login-card button.ft-org-choice-primary{display:block;width:100%;text-align:left;background:transparent!important;color:var(--login-danger)!important;border:0!important;border-top:1px solid var(--login-line)!important;border-radius:0;font:inherit;font-weight:650;font-size:12px;padding:10px 15px}
+.ft-org-choice-hint{font-size:13px;line-height:1.5;color:var(--login-muted);margin:16px 0}
+.ft-org-choice-logout{display:flex;justify-content:center;margin-top:18px}
+.login-screen .login-card .ft-org-choice-logout button{display:inline-flex;align-items:center;gap:8px;background:transparent!important;color:var(--login-muted)!important;border:1px solid var(--login-line)!important}
+.ft-org-switch-link{display:inline-flex;align-items:center;gap:5px;color:var(--ft-muted)!important;text-decoration:none!important;white-space:nowrap;font-size:12px;font-weight:650}
+.ft-org-switch-link:hover{color:var(--ft-red-text)!important}
+ .ft-org-mobile-context{display:none}
+@media(max-width:800px){
+  .ft-org-switch-link{display:none}
+  .ft-org-mobile-context{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 12px;margin:0 0 12px;border:1px solid var(--ft-border);background:var(--ft-muted-surface);border-radius:8px;font-size:12px;color:var(--ft-text)}
+  .ft-org-mobile-context>span{display:flex;align-items:center;gap:7px;min-width:0}
+  .ft-org-mobile-context strong{overflow-wrap:anywhere;line-height:1.35}
+  .ft-org-mobile-context a{flex-shrink:0;color:var(--ft-red-text)!important;font-size:12px;font-weight:650;text-decoration:none}
+}

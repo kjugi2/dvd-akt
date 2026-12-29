@@ -61,7 +61,7 @@ export default function Korisnici({orgId:requestedOrgId,embedded=false}={}){
     if(!fullName||!validEmail(email)||email===own){setError("Unesi valjano ime i e-mail druge osobe.");return;}
     if(accounts.some(a=>a.id===email&&a.id!==selected)){setError("Korisnik već postoji. Otvori ga za uređivanje.");return;}
     if(form.role==="admin"&&!window.confirm("Ovaj korisnik imat će sva prava u DVD-u, uključujući dodjelu prava drugima. Nastaviti?"))return;
-    if(selected&&email!==selected&&!window.confirm("Promjena e-maila ukida pristup staroj adresi. Korisnik mora potvrditi novu adresu i prijaviti se novim računom. Nastaviti?"))return;
+    if(selected&&email!==selected&&!window.confirm("Promjena e-maila ukida pristup staroj adresi samo ovom DVD-u. Korisnik mora potvrditi novu adresu i prijaviti se novim računom. Nastaviti?"))return;
     if(addViews.length&&!window.confirm("Za odabrane funkcije potrebno je pravo pregleda i za: "+addViews.map(k=>LABELS[k]).join(", ")+". Član će moći vidjeti i te kartice. Potvrđuješ?"))return;
     setBusy(true);setError("");
     try{
@@ -69,7 +69,7 @@ export default function Korisnici({orgId:requestedOrgId,embedded=false}={}){
       setNotice(selected&&email===selected?"Dozvole su spremljene.":"Pristup je dodijeljen. Pošalji korisniku poveznicu za registraciju ili mu reci da se prijavi postojećim računom.");
       if(!selected||email!==selected)setInvitation(email);
       setForm(null);setSelected(null);setOriginal(null);
-    }catch(e){setError(e.code==="permission-denied"?"Spremanje odbijeno. Provjeri nova sigurnosna pravila ili pripada li e-mail drugom društvu.":e.message||"Spremanje nije uspjelo.");}
+    }catch(e){setError(e.code==="permission-denied"?"Spremanje odbijeno. Provjeri sigurnosna pravila i ovlasti u ovom društvu.":e.message||"Spremanje nije uspjelo.");}
     finally{setBusy(false);}
   }
   async function copyInvite(email){
@@ -84,7 +84,7 @@ export default function Korisnici({orgId:requestedOrgId,embedded=false}={}){
   const when=stamp=>stamp?.toDate?stamp.toDate().toLocaleString("hr-HR"):"—";
   if(!canManage)return null;
   return <div className={"perm-page"+(embedded?" perm-embedded":"")}>
-    <header className="perm-header"><div><h2>Korisnici i dozvole</h2><p>Članstvo u DVD-u ne daje automatski pristup aplikaciji.</p></div><div className="perm-presets">{canBootstrap&&<button type="button" className="perm-primary" disabled={!loaded||!rosterReady||busy} onClick={()=>begin(null,null,true)}>+ Dodaj prvog administratora</button>}<button className="perm-primary" disabled={!loaded||!rosterReady||busy||!people.length} onClick={()=>begin()}>+ Ovlasti člana</button></div></header>
+    <header className="perm-header"><div><h2>Korisnici i dozvole</h2><p>Isti e-mail može imati pristup više društava. Ovlasti se dodjeljuju samo za ovo društvo.</p></div><div className="perm-presets">{canBootstrap&&<button type="button" className="perm-primary" disabled={!loaded||!rosterReady||busy} onClick={()=>begin(null,null,true)}>+ Dodaj prvog administratora</button>}<button className="perm-primary" disabled={!loaded||!rosterReady||busy||!people.length} onClick={()=>begin()}>+ Ovlasti člana</button></div></header>
     {notice&&<div className="perm-notice" role="status">{notice}</div>}
     {invitation&&<section className="perm-panel perm-invitation"><h3>Pozivnica za korisnika</h3><span>{invitation}</span><input aria-label="Poveznica za registraciju" readOnly value={inviteLink(window.location.href,import.meta.env.VITE_FIREBASE_PROJECT_ID)} onFocus={e=>e.target.select()}/><div className="perm-presets"><button type="button" className="perm-primary" onClick={()=>copyInvite(invitation)}>Kopiraj pozivnicu</button><button type="button" className="perm-quiet" onClick={()=>setInvitation("")}>Zatvori</button></div><p className="perm-help">Pozivnicu pošalji samostalno. Član mora potvrditi tu e-mail adresu. Ovdje se ne kreira lozinka.</p></section>}{error&&<div className="perm-notice perm-error" role="alert">{error}</div>}
     {form&&<form id="ft-permission-form" className="perm-panel perm-edit-panel" onSubmit={save}><div className="perm-form-head perm-edit-heading"><div className="perm-edit-identity"><span className="perm-edit-avatar"><FireTrackIcon name="user" size={25}/></span><div><h3>{selected?"Uredi pristup":"Dodijeli pristup članu"}</h3><p className="perm-help">{form.fullName||"Odaberi člana"}{form.email?" · "+form.email:""}</p></div></div><button type="button" className="perm-quiet" disabled={busy} onClick={()=>{setForm(null);setError("");}}>Zatvori</button></div>

@@ -4,9 +4,10 @@ import { useActiveOrg } from "../hooks/useActiveOrg";
 
 export default function OrgGate({ children }) {
   const { orgId: routeOrgId } = useParams();
-  const { loading, role, orgId, active, error,isSuperAdmin } = useActiveOrg();
+  const { loading, role, orgId, active, error,isSuperAdmin,needsChoice } = useActiveOrg();
 
   if (loading) return null;
+  if (needsChoice) return <Navigate to="/odabir-drustva" replace/>;
 
   if (role === "superadmin" && !isSuperAdmin) return <Navigate to="/superadmin" replace />;
 
