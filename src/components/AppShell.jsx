@@ -76,7 +76,6 @@ export default function AppShell({ children, title, icon = "building" }) {
             <div className="ft-org-identity" title={heading}>
               {compact?<span className="ft-member-brand"><b>Fire</b>Track</span>:<span className="ft-org-icon"><FireTrackIcon name={icon} size={20}/></span>}
               <span className="ft-topbar-title ft-org-title">{heading}</span>
-              {!isSuperAdmin&&session.memberships?.length>1&&<Link className="ft-org-switch-link" aria-label="Promijeni društvo" title="Promijeni društvo" to="/odabir-drustva"><FireTrackIcon name="chevron" size={17}/><span>Promijeni</span></Link>}
             </div>
           </div>
           <div className="ft-topbar-right">
@@ -87,7 +86,7 @@ export default function AppShell({ children, title, icon = "building" }) {
         </div>
 
         <div className="content content--fluid" ref={contentRef}>
-          {!isSuperAdmin&&session.memberships?.length>1&&orgId&&<div className="ft-org-mobile-context"><span><FireTrackIcon name="building" size={16}/> <strong>{orgName}</strong></span><Link to="/odabir-drustva">Promijeni DVD</Link></div>}
+          {!isSuperAdmin&&session.memberships?.length>1&&orgId&&<div className="ft-org-mobile-context"><span><FireTrackIcon name="building" size={16}/> <strong>{orgName}</strong></span></div>}
           {returnTo&&mayView(session,"terminal")&&<div className="ft-terminal-return"><Link to={returnTo}>← Povratak na terminal</Link><span>Prije povratka spremi unos.</span></div>}
           {isSuperAdmin&&orgId&&<div className="ft-super-workspace"><span><FireTrackIcon name="shield" size={18}/> Radiš kao SuperAdmin u društvu <strong>{orgName}</strong></span><Link to={"/superadmin/"+encodeURIComponent(orgId)}>Povratak u SuperAdmin</Link></div>}
           {!compact&&!title&&orgId&&eligible&&!returnTo&&<div className="ft-member-switchback"><button type="button" onClick={()=>setFull(false)}><FireTrackIcon name="user"/> Pojednostavljeni prikaz</button></div>}

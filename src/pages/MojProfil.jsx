@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from "react";
+import {useNavigate} from "react-router-dom";
 import {GoogleAuthProvider,linkWithPopup,reload,sendPasswordResetEmail} from "firebase/auth";
 import {doc,onSnapshot,collection,query,where} from "firebase/firestore";
 import {useActiveOrg} from "../hooks/useActiveOrg";
@@ -6,7 +7,7 @@ import {auth,db} from "../lib/firebase";
 import {mayView} from "./permissionsUtils";
 import {PROFILE_CONTACT_KEYS,PROFILE_LABELS,profileContact,personalStatistics,ownAssignments,durationLabel} from "./profileUtils";
 import {displayMemberRole,normalizeSpecialties,formatMemberDate} from "./clanoviUtils";
-import {authError} from "./loginUtils";
+import {authError,loginDestination} from "./loginUtils";
 import {AUTH_ACTION_SETTINGS} from "../constants/site";
 import {GoogleMark} from "./Prijava";
 import FireTrackIcon from "../components/FireTrackIcon";
@@ -28,6 +29,42 @@ function useServerProfileData(ref,scope){
   return ref&&result.scope===scope?result:{status:ref?"loading":"unavailable",data:null};
 }
 const roleNames={admin:"Administrator",member:"Član",superadmin:"Superadministrator"};
+function ProfileOrganizations({session,locked,unsaved}){
+  const navigate=useNavigate();
+  const [saving,setSaving]=useState(""),[feedback,setFeedback]=useState(null);
+  const primary=session.primaryOrgId;
+  const rows=[...session.memberships].sort((a,b)=>Number(b.orgId===primary)-Number(a.orgId===primary)||a.orgName.localeCompare(b.orgName,"hr"));
+  async function setPrimary(id){
+    if(saving||locked)return;
+    setSaving(id);setFeedback(null);
+    try{await session.choosePrimary(id);setFeedback({ok:true,text:"Primarno društvo je spremljeno."});}
+    catch{setFeedback({ok:false,text:"Primarno društvo nije spremljeno. Pokušaj ponovno."});}
+    finally{setSaving("");}
+  }
+  function switchOrg(id){
+    if(saving||locked||id===session.orgId||!session.memberships.some(m=>m.orgId===id))return;
+    navigate(loginDestination(id,false));
+  }
+  return <section className="ft-profile-card ft-profile-organizations" aria-labelledby="ft-profile-orgs-title">
+    <div className="ft-profile-section-head"><h2 id="ft-profile-orgs-title">Moja društva</h2></div>
+    <p>Odaberi DVD u kojem želiš raditi. Primarno društvo prikazuje se prvo pri sljedećoj prijavi.</p>
+    <div className="ft-profile-org-list">{rows.map(org=>{
+      const current=org.orgId===session.orgId,isPrimary=org.orgId===primary;
+      return <article key={org.orgId} className={"ft-profile-org-row"+(current?" is-current":"")}>
+        <span className="ft-profile-org-icon"><FireTrackIcon name="building" size={23}/></span>
+        <div className="ft-profile-org-info"><strong>{org.orgName}</strong><p>{roleNames[org.role]||"Član"}</p>
+          <div className="ft-profile-org-tags"><span className={isPrimary?"is-primary":""}>{isPrimary?"Primarno društvo":"Sekundarno društvo"}</span>{current&&<span className="is-current"><FireTrackIcon name="checkbook" size={13}/> Trenutno odabrano</span>}</div>
+        </div>
+        {rows.length>1&&<div className="ft-profile-org-actions">
+          {org.orgId!==session.savedPrimaryOrgId&&<button type="button" className="ft-profile-secondary" disabled={!!saving||locked} onClick={()=>void setPrimary(org.orgId)}>{saving===org.orgId?"Spremanje…":isPrimary?"Potvrdi kao primarno":"Postavi kao primarno"}</button>}
+          {!current&&<button type="button" className="ft-profile-primary" disabled={!!saving||locked} onClick={()=>switchOrg(org.orgId)}>Promijeni DVD <FireTrackIcon name="chevron" size={15}/></button>}
+        </div>}
+      </article>;
+    })}</div>
+    {unsaved&&rows.length>1&&<p role="status">Prije promjene DVD-a spremi ili odbaci izmjene profila.</p>}
+    {feedback&&<p role={feedback.ok?"status":"alert"} className={"ft-profile-notice "+(feedback.ok?"ok":"error")}>{feedback.text}</p>}
+  </section>;
+}
 export default function MojProfil(){
   const session=useActiveOrg(),{user,orgId,orgName,clanId,fullName,active,loading,isSuperAdmin,role}=session;
   const scope=active&&!loading&&!isSuperAdmin&&orgId&&clanId&&user?.uid?orgId+":"+clanId+":"+user.uid:null;
@@ -98,6 +135,7 @@ export default function MojProfil(){
       {avatar.status==="loading"&&<p>Učitavanje fotografije…</p>}{avatar.status==="error"&&<p role="alert">Fotografija trenutno nije dostupna. Provjeri najnovija sigurnosna pravila. <button type="button" className="ft-profile-secondary" onClick={avatar.retry}>Pokušaj ponovno</button></p>}
     </div></section>
     {notice&&<p role={notice.ok?"status":"alert"} className={"ft-profile-notice "+(notice.ok?"ok":"error")}>{notice.text}</p>}
+    {!isSuperAdmin&&session.memberships?.length>0&&<ProfileOrganizations session={session} locked={!!busy||!!draft||!!photoDraft} unsaved={!!draft||!!photoDraft}/>}
     <div className="ft-profile-grid">
     <section className="ft-profile-card"><h2>Osobni podaci</h2>
       <dl><dt>E-mail za prijavu</dt><dd>{user.email||"—"}</dd></dl>

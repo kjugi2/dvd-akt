@@ -25,3 +25,23 @@ test("Primarno društvo je preferencija, nikada ovlast niti automatska prijava u
  assert.equal(loginDestination("b",false,"/app/b/obavijesti"),"/app/b/obavijesti");
  assert.equal(loginDestination("a",false,"/app/b/obavijesti"),"/app/a");
 });
+
+test("Promjena aktivnog i primarnog DVD-a dostupna je u Mojem profilu, a pri prijavi ostaje odabir",async()=>{
+ const {readFileSync}=await import("node:fs");
+ const profile=readFileSync("src/pages/MojProfil.jsx","utf8");
+ const shell=readFileSync("src/components/AppShell.jsx","utf8");
+ const chooser=readFileSync("src/pages/OrgChooser.jsx","utf8");
+ assert.match(profile,/!isSuperAdmin&&session\.memberships\?\.length>0&&<ProfileOrganizations/);
+ assert.match(profile,/await session\.choosePrimary\(id\)/);
+ assert.match(profile,/navigate\(loginDestination\(id,false\)\)/);
+ assert.match(profile,/locked=\{!!busy\|\|!!draft\|\|!!photoDraft\}/);
+ assert.match(profile,/id===session\.orgId\|\|!session\.memberships\.some/);
+ assert.match(profile,/org\.orgId===session\.orgId/);
+ assert.match(profile,/org\.orgId===primary/);
+ assert.match(profile,/Postavi kao primarno/);
+ assert.match(profile,/Promijeni DVD/);
+ assert.doesNotMatch(shell,/ft-org-switch-link|odabir-drustva/);
+ assert.match(shell,/ft-org-mobile-context/);
+ assert.match(chooser,/navigate\(loginDestination\(org\.orgId,false,location\.state\?\.from\)/);
+ assert.doesNotMatch(chooser,/choosePrimary/);
+});
