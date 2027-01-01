@@ -16,9 +16,10 @@ export function equipmentGroups(assets=[],stock=[],controls=[]){
   const byId=new Map(assets.map(a=>[a.id,a])),byNumber=new Map(assets.flatMap(a=>numberAliases(a).map(n=>[n,a])));
   for(const [module,rows] of [["inventar",assets],["skladiste",stock],["kontrolnaKnjiga",controls]]){
     for(const row of rows){
-      if(row.bookGuard||row.id==="__firetrack_book_revision")continue;
+      if(row.removedAt||row.bookGuard||row.id==="__firetrack_book_revision")continue;
       const original=operationNumber(row);
       const asset=module==="inventar"?row:byId.get(row.inventarId)||byNumber.get(original);
+      if(asset?.removedAt)continue;
       const number=asset?operationNumber(asset):original;
       const key=number?"inv:"+number:asset?"inventar:"+asset.id:module+":"+row.id;
       if(!map.has(key))map.set(key,{key,number,sources:[]});

@@ -35,7 +35,7 @@ export const loanTarget = (record,members,vehicles) => record.primateljVrsta==="
 export function equipmentSnapshot(form,assets,vehicles,original=null){
   if(form.source==="inventory"){
     const asset=assets.find(a=>a.id===form.inventarId);
-    if(!asset||!inventoryNumber(asset))throw Error("Odaberi opremu iz inventure.");
+    if(!asset||asset.removedAt||!inventoryNumber(asset))throw Error("Odaberi opremu iz inventure.");
     if(asset.status==="Rashodovano"&&original?.inventarId!==asset.id)throw Error("Rashodovana oprema nije dostupna za novi unos.");
     return {inventarId:asset.id,inv:inventoryNumber(asset),naziv:clean(asset.naziv),kategorija:clean(form.kategorija)||asset.kategorija||"Ostalo",voziloId:asset.lokacija==="Vozila"?asset.voziloId||"":"",lokacija:assetLocation(asset,vehicles),izvor:"inventura"};
   }
@@ -106,7 +106,7 @@ export function equipmentCatalog(assets,stock,loans,excludeId="",controls=[]){
     return {id:row.id,source,key,inv,naziv:row.naziv||"Oprema",unit,total,available:externalAssignment||faultBlocked?0:roundQty(total-used),row,linked,externalAssignment,faultBlocked,
       selectable:!!inv&&!linked&&!externalAssignment&&!faultBlocked&&!(source==="inventory"&&["Rashodovano","Izvan uporabe","Na servisu"].includes(row.status))};
   };
-  return [...assets.map(a=>make(a,"inventory")),...manual.map(a=>make(a,"manual"))];
+  return [...assets.filter(a=>!a.removedAt).map(a=>make(a,"inventory")),...manual.map(a=>make(a,"manual"))];
 }
 export function prepareManualStock(form,assets,stock,loans,original=null){
   const inv=normalizeInv(form.inv),naziv=clean(form.naziv),unit=UNITS.includes(form.jedinica)?form.jedinica:"kom";

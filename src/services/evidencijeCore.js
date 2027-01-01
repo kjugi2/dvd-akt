@@ -1,3 +1,4 @@
+import {INVENTORY_REMOVAL_SOURCES,assertInventoryRemovable} from "../pages/inventoryRemoval.js";
 import { collection,doc,getDocFromServer,getDocsFromServer,runTransaction,serverTimestamp,increment } from "firebase/firestore";
 import {
   BOOK_LOCK_ID,stockRows,equipmentSnapshot,sameAsset,controlEntry,
@@ -81,10 +82,19 @@ async function mutate(org,names,prepare){
   }
 }
 const check=(name,row,fields)=>({name,id:row.id,row,fields});
-const assetCheck=asset=>check("inventar",asset,["inv","naziv","kategorija","kolicina","jedinica","status","stanje","operativniKvarovi","lokacija","podlokacija","voziloId"]);
+const assetCheck=asset=>check("inventar",asset,["inv","naziv","kategorija","kolicina","jedinica","status","stanje","operativniKvarovi","lokacija","podlokacija","voziloId","removedAt"]);
 const docCheck=(name,row)=>check(name,row,["updatedAt","createdAt"]);
 const newId=(org,name)=>doc(col(org,name)).id;
 
+// Pogrešan unos sklanjamo iz živog inventara; dokument i sve oznake ostaju rezervirani.
+function removeInventoryMistake(org,uid,original){
+  return mutate(org,INVENTORY_REMOVAL_SOURCES,data=>{
+    const row=data.inventar.find(a=>a.id===original.id);
+    assertInventoryRemovable(row,data);
+    if(!sameBookValue(row.updatedAt??null,original.updatedAt??null))throw Error("Stavku je netko izmijenio. Ponovno otvori karton.");
+    return {checks:[assetCheck(row),docCheck("inventar",row)],writes:[{name:"inventar",id:row.id,uid,data:{status:"Rashodovano",removedAt:serverTimestamp(),removedBy:uid}}]};
+  });
+}
 function saveControlEquipment(org,form,id=""){
   return mutate(org,["kontrolnaKnjiga","inventar","vozila","skladiste"],data=>{
     const original=data.kontrolnaKnjiga.find(r=>r.id===id);
@@ -274,5 +284,5 @@ function removeOperationalEvent(org,id){
 const saveTemporaryLoan=(org,form,id="")=>saveLoans(org,form,id,true);
 const returnTemporaryLoan=(org,id,date,amount)=>returnLoan(org,id,date,amount,true);
 const removeTemporaryLoan=(org,id)=>removeLoan(org,id,true);
-return { saveTemporaryLoan, returnTemporaryLoan, removeTemporaryLoan, saveControlEquipment, removeControlEquipment, saveControlEntry, removeControlEntry, saveManualStock, removeManualStock, saveLoans, returnLoan, removeLoan, saveOperationalFault, saveVehicleTrip, removeOperationalEvent };
+return { removeInventoryMistake, saveTemporaryLoan, returnTemporaryLoan, removeTemporaryLoan, saveControlEquipment, removeControlEquipment, saveControlEntry, removeControlEntry, saveManualStock, removeManualStock, saveLoans, returnLoan, removeLoan, saveOperationalFault, saveVehicleTrip, removeOperationalEvent };
 }

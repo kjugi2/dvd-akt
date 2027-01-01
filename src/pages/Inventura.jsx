@@ -20,10 +20,8 @@ import {equipmentNameCatalog,updateEquipmentName} from "./inventoryNameSuggestio
 import InventoryNumberingSettings from "./InventoryNumberingSettings";
 import {DEFAULT_INVENTORY_PREFIXES,nextInventoryNumber,activeInventoryCategories} from "./inventoryNumbering";
 
-const JEDINICE = ["kom", "par", "komplet", "m", "l", "kg"];
-const STANJA = ["Ispravno", "Za servis", "Neispravno", "Nije pregledano"];
-const STATUSI = ["U uporabi", "Na skladištu", "Zaduženo", "Na servisu", "Izvan uporabe", "Rashodovano"];
-const NACINI = ["Kupnja", "Donacija", "Prijenos", "Ostalo"];
+import {JEDINICE,STANJA,STATUSI,NACINI,validateInventoryDraft} from "./inventoryEditUtils.js";
+
 const EMPTY = {
   id: "", inv: "", naziv: "", kategorija: "", proizvodac: "", model: "", serijski: "",
   kolicina: 1, jedinica: "kom", lokacija: "", voziloId: "", podlokacija: "", godina: "", datumNabave: "",
@@ -230,18 +228,9 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
   async function submit(e) {
     e.preventDefault();
     if (busy || !ready || !canEdit) return;
-    const data = Object.fromEntries(Object.entries(draft).map(([key, value]) => [key, typeof value === "string" ? value.trim() : value]));
-    if (!data.naziv || !(KATEGORIJE.includes(data.kategorija)||data.id&&items.some(row=>row.id===data.id&&row.kategorija===data.kategorija)) || !allLocations.includes(data.lokacija)) return setError("Unesi naziv i odaberi kategoriju i lokaciju.");
-    if (data.lokacija === "Vozila" && !vehicles.some((v) => v.id === data.voziloId)) return setError("Odaberi vozilo iz evidencije svojeg DVD-a.");
-    if (data.lokacija !== "Vozila") data.voziloId = "";
-    if (data.kolicina === "" || !Number.isFinite(Number(data.kolicina)) || Number(data.kolicina) < 0) return setError("Količina mora biti broj jednak ili veći od nule.");
-    data.kolicina = Number(data.kolicina);
-    if (["kom", "par", "komplet"].includes(data.jedinica) && !Number.isInteger(data.kolicina)) return setError("Za komade, parove i komplete upiši cijeli broj.");
-    if (data.serijski && (data.kolicina !== 1 || data.jedinica !== "kom")) return setError("Oprema sa serijskim brojem evidentira se kao jedan komad.");
-    if (data.cijena !== "") {
-      data.cijena = Number(data.cijena);
-      if (!Number.isFinite(data.cijena) || data.cijena < 0) return setError("Nabavna cijena mora biti nenegativan broj.");
-    }
+    let data;
+    try{data=validateInventoryDraft(draft,KATEGORIJE,allLocations,vehicles,items.find(row=>row.id===draft.id));}
+    catch(err){return setError(err.message);}
     setBusy(true);
     try {
       await saveAsset(db, orgId, uid, data);

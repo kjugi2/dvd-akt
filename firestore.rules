@@ -1289,9 +1289,15 @@ service cloud.firestore {
           (exists(path) ? data.sequence == get(path).data.sequence + 1 : data.sequence == 1);
       }
 
+      function inventoryRemovalRevision() {
+        let path = /databases/$(database)/documents/orgs/$(orgId)/skladiste/__firetrack_book_revision;
+        return getAfter(path).data.updatedAt == request.time &&
+          getAfter(path).data.version == (exists(path) ? get(path).data.version + 1 : 1);
+      }
       match /inventar/{assetId} {
         allow read: if permitted(orgId,'inventar',1);
         allow create: if permitted(orgId,'inventar',2) &&
+          !request.resource.data.keys().hasAny(['removedAt','removedBy']) &&
           validAsset(request.resource.data, assetId) && activeInventoryCategory(request.resource.data.kategorija) &&
           request.resource.data.get('previousInv',[]) == [] && request.resource.data.get('movementId','') == '' &&
           request.resource.data.createdAt == request.time &&
@@ -1302,7 +1308,9 @@ service cloud.firestore {
             categoryPrefix(request.resource.data.kategorija) == request.resource.data.prefix &&
             !exists(markPath(assetId)) && nextCounter(request.resource.data)) ||
            (stableAssetId(assetId) && (request.resource.data.inv == '' || ownsMark(request.resource.data.inv,assetId))));
-        allow update: if (permitted(orgId,'inventar',2) ||
+        allow update: if !resource.data.keys().hasAny(['removedAt','removedBy']) &&
+          !request.resource.data.keys().hasAny(['removedAt','removedBy']) &&
+          (permitted(orgId,'inventar',2) ||
           (permitted(orgId,'inventar',1) && permitted(orgId,'kontrolnaKnjiga',2) &&
            resource.data.status != 'Rashodovano' && request.resource.data.status != 'Rashodovano' &&
            request.resource.data.operativniKvarovi is list &&
@@ -1315,6 +1323,19 @@ service cloud.firestore {
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['prefix','sequence','createdAt','createdBy']) &&
           request.resource.data.updatedAt == request.time &&
           request.resource.data.updatedBy == request.auth.uid;
+        // Soft deletion is distinct from ordinary editing / retirement.
+        allow update: if !resource.data.keys().hasAny(['removedAt','removedBy']) &&
+          request.resource.data.keys().hasAll(['removedAt','removedBy']) &&
+          canAdmin(orgId) && !youthOrg(orgId) &&
+          resource.data.status != 'Zaduženo' &&
+          resource.data.get('operativniKvarovi',[]) == [] &&
+          request.resource.data.status == 'Rashodovano' &&
+          request.resource.data.removedAt == request.time &&
+          request.resource.data.removedBy == request.auth.uid &&
+          request.resource.data.updatedAt == request.time &&
+          request.resource.data.updatedBy == request.auth.uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','removedAt','removedBy','updatedAt','updatedBy']) &&
+          inventoryRemovalRevision();
         allow delete: if false;
       }
       match /inventarOznake/{code} {

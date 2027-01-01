@@ -1,3 +1,4 @@
+import {activeInventoryRows} from "../pages/inventoryRemoval.js";
 import {scopedCollection} from "../services/orgQueries.js";
 import {useEffect,useState} from "react";
 import {onSnapshot} from "firebase/firestore";
@@ -15,7 +16,7 @@ export default function useBookData(orgId,names){
     let active=true;
     setState({scope,rows:{}});
     const stops=key.split("|").map(name=>onSnapshot(scopedCollection(db,orgId,name,session.orgType),{includeMetadataChanges:true},snap=>{
-      if(active&&!snap.metadata.fromCache)setState(prev=>({scope,rows:{...(prev.scope===scope?prev.rows:{}),[name]:{rows:snap.docs.map(d=>({...d.data(),id:d.id})),ready:true,error:""}}}));
+      if(active&&!snap.metadata.fromCache)setState(prev=>({scope,rows:{...(prev.scope===scope?prev.rows:{}),[name]:{rows:(name==="inventar"?activeInventoryRows:rows=>rows)(snap.docs.map(d=>({...d.data(),id:d.id}))),ready:true,error:""}}}));
     },()=>{
       if(active)setState(prev=>({scope,rows:{...(prev.scope===scope?prev.rows:{}),[name]:{rows:[],ready:false,error:"Podaci nisu dostupni: "+name}}}));
     }));

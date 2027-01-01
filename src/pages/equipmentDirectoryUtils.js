@@ -1,8 +1,8 @@
-import {numberAliases} from "./inventoryLocations.js";
+import {numberAliases,locationKey} from "./inventoryLocations.js";
 import { SITE_ORIGIN, LEGACY_ORIGIN } from "../constants/site.js";
 import {equipmentGroups} from "./operativaUtils.js";
-import {assetLocation,stockRows,normalizeInv,allReservations,equipmentCatalog,rowSearch,activeLoan,loanItemKey,inventoryNumber} from "./evidencijaUtils.js";
-export const DIRECTORY_SOURCES=["inventar","skladiste","kontrolnaKnjiga","posudbe","zaduzenja","vozila"];
+import {assetLocation,stockRows,normalizeInv,allReservations,equipmentCatalog,rowSearch,activeLoan,loanItemKey,inventoryNumber,vehicleName} from "./evidencijaUtils.js";
+export const DIRECTORY_SOURCES=["inventar","skladiste","kontrolnaKnjiga","posudbe","zaduzenja","vozila","inventarLokacije","inventarPostavke","inventarBrojaci"];
 export const SOURCE_NAMES={inventar:"Inventura",skladiste:"Ručna zaliha",kontrolnaKnjiga:"Kontrolna knjiga"};
 export const FT_ORIGIN=SITE_ORIGIN;
 export function directoryRows(data,readyBy={}){
@@ -24,7 +24,25 @@ export function directoryRows(data,readyBy={}){
      status:row.status==="Rashodovano"?"Rashodovano":g.blocked?"Neispravno / servis":loans.some(activeLoan)?"Posuđeno":assignments.some(activeLoan)?"Zaduženo":row.status||row.stanje||"Nije evidentirano"};
  }).sort((a,b)=>a.name.localeCompare(b.name,"hr")||a.number.localeCompare(b.number,"hr",{numeric:true}));
 }
-export const searchDirectory=(rows,q)=>rows.filter(r=>rowSearch(q,[r.name,r.number,r.category,r.location,...(r.asset?numberAliases(r.asset):[]),...r.sources.flatMap(s=>[s.row.naziv,s.row.serijskiBroj,s.row.model,s.row.proizvodac])]));
+// Key by actual vehicle ID rather than its name, so similarly named vehicles remain distinct.
+export function directoryLocationKey(row){
+ const source=row.primary.row;
+ if(source.voziloId&&(source.lokacija==="Vozila"||!row.asset))return "vehicle:"+source.voziloId;
+ return locationKey(source.lokacija||"");
+}
+export function directoryLocationOptions(rows,vehicles=[]){
+ const map=new Map();
+ for(const v of vehicles)map.set("vehicle:"+v.id,vehicleName(v));
+ for(const row of rows){
+  const key=directoryLocationKey(row);
+  if(!map.has(key))map.set(key,key.startsWith("vehicle:")?"Vozilo nije dostupno":row.primary.row.lokacija||"Bez lokacije");
+ }
+ return [...map].map(([value,label])=>({value,label})).sort((a,b)=>a.label.localeCompare(b.label,"hr")||a.value.localeCompare(b.value));
+}
+export function filterDirectoryLocation(rows,location){
+ return rows.filter(row=>!location||(location==="vehicles"?directoryLocationKey(row).startsWith("vehicle:"):directoryLocationKey(row)===location));
+}
+export const searchDirectory=(rows,q)=>rows.filter(r=>rowSearch(q,[r.name,r.number,r.category,r.location,...(r.asset?numberAliases(r.asset):[]),...r.sources.flatMap(s=>[s.row.naziv,s.row.serijski,s.row.serijskiBroj,s.row.model,s.row.proizvodac])]));
 export const findDirectoryNumber=(rows,number)=>rows.find(r=>r.number&&(r.number===normalizeInv(number)||r.asset&&numberAliases(r.asset).includes(normalizeInv(number))));
 export const findDirectoryAsset=(rows,id)=>rows.find(r=>r.sources.some(s=>s.module==="inventar"&&s.row.id===id));
 export const labelCount=r=>["kom","par","komplet"].includes(r.unit)&&Number.isSafeInteger(Number(r.quantity))&&Number(r.quantity)>1?Number(r.quantity):1;

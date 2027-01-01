@@ -1,7 +1,7 @@
 // Stable inventory identities are namespaced to preserve IDs in old events.
 export const eventInventoryId=id=>"inventar:"+id;
 export function eventEquipmentCatalog(assets=[],legacy=[]){
- const current=assets.filter(a=>a.id&&typeof a.naziv==="string"&&a.naziv.trim()).map(a=>({
+ const current=assets.filter(a=>!a.removedAt&&a.id&&typeof a.naziv==="string"&&a.naziv.trim()).map(a=>({
    id:eventInventoryId(a.id),naziv:a.naziv.trim()+(a.inv?" ("+a.inv+")":""),
    search:[a.naziv,a.inv,a.kategorija,...(Array.isArray(a.previousInv)?a.previousInv:[])].filter(Boolean).join(" "),
    selectable:a.status!=="Rashodovano"

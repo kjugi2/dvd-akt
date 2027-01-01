@@ -40,3 +40,43 @@ test("Pristup popisu traži postojeću dozvolu inventure, bez dodatnih ovlasti i
  const s={role:"member",active:true,permissions:cleanPermissions({popisOpreme:1,inventar:1})};
  assert.ok(mayView(s,"popisOpreme"));assert.ok(!mayEdit(s,"kontrolnaKnjiga"));assert.ok(!mayView(s,"posudbe"));
 });
+
+test("Lokacije i vozila filtriraju se prema stabilnom ID-u, ne nazivu; serijski broj je pretraživ",async()=>{
+ const {directoryLocationOptions,filterDirectoryLocation}=await import("../src/pages/equipmentDirectoryUtils.js");
+ const items=[{...asset,id:"a",inv:"A1",lokacija:"Vozila",voziloId:"v1",podlokacija:"L1",serijski:"S123"},{...asset,id:"b",inv:"A2",lokacija:"Vozila",voziloId:"v2",podlokacija:"D1"},{...asset,id:"c",inv:"A3",lokacija:"Ured"}];
+ const vehicles=[{id:"v1",oznaka:"Kombi"},{id:"v2",oznaka:"Kombi"}];
+ const rows=directoryRows({inventar:items,vozila:vehicles});
+ assert.equal(filterDirectoryLocation(rows,"vehicles").length,2);
+ assert.equal(filterDirectoryLocation(rows,"vehicle:v1")[0].asset.id,"a");
+ assert.equal(filterDirectoryLocation(rows,"vehicle:v2")[0].asset.id,"b");
+ assert.equal(filterDirectoryLocation(rows,"place:ured")[0].asset.id,"c");
+ assert.equal(directoryLocationOptions(rows,vehicles).filter(o=>o.label==="Kombi").length,2);
+ assert.equal(searchDirectory(rows,"s123")[0].asset.id,"a");
+});
+
+test("Pogrešan unos nestaje iz živog popisa bez oslobađanja starog inventarnog broja",async()=>{
+ const {assertInventoryRemovable,activeInventoryRows}=await import("../src/pages/inventoryRemoval.js");
+ const {equipmentCatalog,prepareManualStock}=await import("../src/pages/evidencijaUtils.js");
+ const {eventEquipmentCatalog}=await import("../src/pages/eventEquipment.js");
+ const a={...asset,previousInv:["OLD1"]},removed={...a,status:"Rashodovano",removedAt:{seconds:1}};
+ assert.doesNotThrow(()=>assertInventoryRemovable(a,{}));
+ for(const links of [{kontrolnaKnjiga:[{inv:"old 1"}]},{posudbe:[{inventarId:a.id,razduzenoDatum:"2026-01-01"}]},{zaduzenja:[{inv:a.inv}]},{skladiste:[{inv:a.inv}]},{dogadaji:[{oprema:["inventar:"+a.id]}]},{preglediVozila:[{items:[{assetId:a.id}]}]},{gorivo:[{kind:"equipment",targetId:a.id}]},{osobnaOpremaZapisi:[{assetId:a.id}]}])assert.throws(()=>assertInventoryRemovable(a,links),/povezana/);
+ assert.throws(()=>assertInventoryRemovable({...a,status:"Zaduženo"},{}));
+ assert.throws(()=>assertInventoryRemovable({...a,operativniKvarovi:[{}]},{}));
+ assert.throws(()=>assertInventoryRemovable(removed,{}));
+ assert.deepEqual(activeInventoryRows([removed]),[]);
+ assert.deepEqual(directoryRows({inventar:[removed]}),[]);
+ assert.deepEqual(equipmentCatalog([removed],[],[]),[]);
+ assert.deepEqual(eventEquipmentCatalog([removed]),[]);
+ assert.throws(()=>prepareManualStock({inv:"OLD1",naziv:"Pila",ukupno:1},[removed],[],[]),/postoji/);
+});
+test("Izravno uređivanje i inventura imaju jednake provjere i čuvaju identitet",async()=>{
+ const {validateInventoryDraft}=await import("../src/pages/inventoryEditUtils.js");
+ const a={...asset,numberMode:"keep",kolicina:"3",lokacija:"Vozila",voziloId:"v1",napomena:"  Ispravljeni opis  "};
+ const args=[["Agregati"],["Vozila"],[{id:"v1"}],asset];
+ const draft=validateInventoryDraft(a,...args);
+ assert.equal(draft.id,asset.id);assert.equal(draft.kolicina,3);assert.equal(draft.napomena,"Ispravljeni opis");
+ assert.throws(()=>validateInventoryDraft({...a,voziloId:"v2"},...args));
+ assert.throws(()=>validateInventoryDraft({...a,kolicina:"1.2"},...args));
+ assert.throws(()=>validateInventoryDraft({...a,serijski:"S1"},...args));
+});

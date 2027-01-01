@@ -33,3 +33,7 @@
 .eq-list-qty {color:var(--ft-text,#222b38);font-size:13px;font-weight:600;}
 .eq-list-row>svg {color:var(--ft-muted,#667085);}
 @media (max-width:600px) {.eq-list-name strong{font-size:15px;}}
+.eq-card-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.eq-note{white-space:pre-wrap;overflow-wrap:anywhere}
+.eq-filters input,.eq-filters select{min-width:0;max-width:100%}
+@media(max-width:600px){.eq-card-controls{width:100%}.eq-card-controls>button{flex:1 1 auto}}

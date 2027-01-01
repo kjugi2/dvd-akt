@@ -245,11 +245,11 @@ function VehicleWorkspace({ orgId }) {
       // Provjeri svježe veze neposredno prije brisanja; ne briši dokumente opreme ili događaja.
       const [eventSnap,assetSnap,loanSnap,controlSnap]=await Promise.all([
         getDocsFromServer(query(collection(db,"orgs",orgId,"dogadaji"),where("vozila","array-contains",vehicle.id),limit(1))),
-        getDocsFromServer(query(collection(db,"orgs",orgId,"inventar"),where("voziloId","==",vehicle.id),limit(1))),
+        getDocsFromServer(query(collection(db,"orgs",orgId,"inventar"),where("voziloId","==",vehicle.id))),
         getDocsFromServer(query(collection(db,"orgs",orgId,"zaduzenja"),where("voziloId","==",vehicle.id),limit(1))),
         getDocsFromServer(collection(db,"orgs",orgId,"kontrolnaKnjiga")),
       ]);
-      if(!eventSnap.empty||!assetSnap.empty||!loanSnap.empty||controlSnap.docs.some(d=>{const r=d.data();return r.voziloId===vehicle.id||(Array.isArray(r.unosi)&&r.unosi.some(e=>e.voziloId===vehicle.id));})){setError("Vozilo je povezano s drugim zapisima. Promijeni status u Izvan uporabe.");return;}
+      if(!eventSnap.empty||assetSnap.docs.some(d=>!d.data().removedAt)||!loanSnap.empty||controlSnap.docs.some(d=>{const r=d.data();return r.voziloId===vehicle.id||(Array.isArray(r.unosi)&&r.unosi.some(e=>e.voziloId===vehicle.id));})){setError("Vozilo je povezano s drugim zapisima. Promijeni status u Izvan uporabe.");return;}
       await deleteVehicleInDb(db,orgId,vehicle.id);
     }catch{setError("Brisanje nije uspjelo ili veze nisu dostupne. Pokušaj ponovno.");}
     finally{deleteRef.current=false;setDeleting("");}

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {initializeTestEnvironment,assertFails,assertSucceeds} from "@firebase/rules-unit-testing";
-import {collection,doc,getDocFromServer,getDocsFromServer,setDoc,serverTimestamp,writeBatch} from "firebase/firestore";
+import {collection,doc,getDocFromServer,getDocsFromServer,setDoc,updateDoc,deleteDoc,serverTimestamp,writeBatch} from "firebase/firestore";
+import {saveAsset} from "../src/services/inventar.js";
+import {directoryRows} from "../src/pages/equipmentDirectoryUtils.js";
 import {createBookService} from "../src/services/evidencijeCore.js";
 const env=await initializeTestEnvironment({projectId:"demo-firetrack",firestore:{host:"127.0.0.1",port:8085,rules:readFileSync("firestore.rules","utf8")}});
 const org="directory-test",email=id=>id+"@example.test",rec=(db,name,id)=>doc(db,"orgs",org,name,id),col=(db,name)=>collection(db,"orgs",org,name);
@@ -12,7 +14,7 @@ try{
  await env.clearFirestore();
  await env.withSecurityRulesDisabled(async c=>{
   const db=c.firestore();await setDoc(doc(db,"orgs",org),{name:"Test",status:"active"});
-  for(const [id,role,permissions] of [["admin","admin",{}],["operator","member",{popisOpreme:1,inventar:1,kontrolnaKnjiga:2,zaduzenja:1,clanovi:1,vozila:1}],["viewer","member",{popisOpreme:1,inventar:1}]]){
+  for(const [id,role,permissions] of [["admin","admin",{}],["operator","member",{popisOpreme:1,inventar:1,kontrolnaKnjiga:2,zaduzenja:1,clanovi:1,vozila:1}],["viewer","member",{popisOpreme:1,inventar:1}],["delegate","member",{inventar:3,zaduzenja:1,kontrolnaKnjiga:1,posudbe:1,dogadaji:1,preglediVozila:1,gorivo:1,osobnaOprema:1}]]){
    const common={email:email(id),fullName:id,role,active:true};
    await setDoc(doc(db,"userIndex",email(id)),{...common,orgId:org});await setDoc(rec(db,"members",email(id)),{...common,permissions,clanId:id});
    await setDoc(rec(db,"clanovi",id),{ime:id,prezime:"Test"});
@@ -33,5 +35,32 @@ try{
  await assertSucceeds(getDocFromServer(rec(viewer,"inventar","AG001")));
  const batch=writeBatch(admin);batch.update(doc(admin,"userIndex",email("viewer")),{updatedAt:serverTimestamp()});batch.update(rec(admin,"members",email("viewer")),{permissions:{popisOpreme:1,inventar:1},updatedAt:serverTimestamp()});await assertSucceeds(batch.commit());
  console.log("OK: Ručna zaliha se povezuje, pregled ne daje pravo rada ili uvida u druge module; admin sprema novu dozvolu.");
+ const adminService=createBookService(admin);
+ const linked=(await rows(admin,"inventar")).find(a=>a.id==="AG001");
+ await assert.rejects(adminService.removeInventoryMistake(org,"admin",linked),/povezana/);
+ const id=await saveAsset(admin,org,"admin",{naziv:"Pogrešan unos",kategorija:"Armature",kolicina:1,jedinica:"kom",lokacija:"Skladište",stanje:"Ispravno",status:"Na skladištu",numberMode:"manual",numberInput:"TEST-REMOVE"});
+ const readAsset=async()=>(await rows(admin,"inventar")).find(a=>a.id===id);
+ const first=await readAsset();
+ await saveAsset(admin,org,"admin",{...first,naziv:"Ispravljen naziv",proizvodac:"Test",napomena:"Opis",lokacija:"Ured",numberMode:"keep"});
+ const changed=await readAsset();
+ assert.equal(changed.naziv,"Ispravljen naziv");assert.equal(changed.lokacija,"Ured");
+ assert.equal((await rows(admin,"inventarPremjestanja")).filter(r=>r.assetId===id).length,1);
+ await assert.rejects(adminService.removeInventoryMistake(org,"admin",first),/izmijenio/);
+ await assertFails(createBookService(viewer).removeInventoryMistake(org,"viewer",changed));
+ const unauthorizedPatch={removedAt:serverTimestamp(),removedBy:"admin",status:"Rashodovano",updatedAt:serverTimestamp(),updatedBy:"admin"};
+ await assertFails(updateDoc(rec(admin,"inventar",id),unauthorizedPatch));
+ await assertSucceeds(adminService.removeInventoryMistake(org,"admin",changed));
+ const removed=await readAsset();assert.equal(removed.removedBy,"admin");assert.ok(removed.removedAt);assert.equal(removed.inv,"TEST-REMOVE");
+ assert.equal(directoryRows({inventar:[removed]}).length,0);
+ await assertFails(deleteDoc(rec(admin,"inventar",id)));
+ await assertFails(updateDoc(rec(admin,"inventar",id),{naziv:"Povrat",updatedAt:serverTimestamp(),updatedBy:"admin"}));
+ await assert.rejects(saveAsset(admin,org,"admin",{...removed,naziv:"Povrat"}),/više ne postoji/);
+ await assert.rejects(saveAsset(admin,org,"admin",{...changed,id:"",numberMode:"manual",numberInput:"TEST-REMOVE"}),/već je dodijeljen/);
+ const delegate=auth("delegate");
+ const delegatedId=await saveAsset(admin,org,"admin",{naziv:"Pogrešan unos 2",kategorija:"Armature",kolicina:1,jedinica:"kom",lokacija:"Skladište",stanje:"Ispravno",status:"Na skladištu",numberMode:"later"});
+ const delegated=(await rows(admin,"inventar")).find(a=>a.id===delegatedId);
+ await assertFails(createBookService(delegate).removeInventoryMistake(org,"delegate",delegated));
+ assert.equal((await getDocFromServer(rec(admin,"inventar",delegatedId))).data().removedAt,undefined);
+ console.log("OK: Izravne izmjene, povijest lokacije, potvrđeno uklanjanje, provjere ovlasti i trajno rezervirana oznaka.");
  console.log("PROLAZ: provjere centralnog popisa opreme.");
 }finally{await env.cleanup();}

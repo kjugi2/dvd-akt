@@ -2,6 +2,12 @@
 // Pri svakoj nadogradnji dodati novu stavku na vrh ili dopuniti aktualni datum.
 // U zapis ne stavljati osobne podatke, ključeve ni detalje konfiguracije.
 export const UPDATE_LOG = [
+  {date:"2027-01-02",title:"Izravno upravljanje opremom",changes:[
+    "Dodano: uređivanje inventarskih stavki izravno u kartonu Popisa opreme, bez odlaska u inventuru.",
+    "Dodano: administratorsko uklanjanje pogrešno unesenih stavki uz potvrdu i provjeru povezanih evidencija; dodijeljene oznake i povijesni zapisi ostaju sačuvani.",
+    "Dodano: filtriranje popisa po lokacijama, svim vozilima ili pojedinačnom vozilu.",
+    "Ispravljeno: prikaz i pretraživanje serijskog broja inventarske stavke."
+  ]},
   {date:"2027-01-01",title:"Inventura i administracija",changes:[
     "Dodano: Dnevnik ažuriranja za administratore i SuperAdmina.",
     "Dodano: Oprema → Kategorija opreme; dodavanje, preimenovanje, skrivanje i vraćanje kategorija, povezanih s inventarnim brojevima.",

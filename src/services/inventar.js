@@ -1,3 +1,4 @@
+import {activeInventoryRows} from "../pages/inventoryRemoval.js";
 // Firestore: imovina je živi popis, inventure su zasebne povijesne snimke.
 // Funkcija prima db i uid kako bi isti kod radio u aplikaciji i Emulatoru.
 import {
@@ -21,7 +22,7 @@ const created = (uid) => ({ ...audit(uid), createdAt: serverTimestamp(), created
 const docs = (snap) => snap.docs.map((d) => ({ ...d.data(), id: d.id }));
 
 export function observeAssets(db, orgId, next, error) {
-  return onSnapshot(orgCollection(db, orgId, "inventar"), (snap) => next(docs(snap)), error);
+  return onSnapshot(orgCollection(db, orgId, "inventar"), (snap) => next(activeInventoryRows(docs(snap))), error);
 }
 export function observeCounters(db, orgId, next, error) {
   return onSnapshot(orgCollection(db, orgId, "inventarBrojaci"), (snap) =>
@@ -74,7 +75,7 @@ function ensureLocationVersion(snapshot,original){
   if(current ? !expected||!current.isEqual(expected) : !!expected)
     throw Error("Lokaciju je netko promijenio. Zatvori i ponovno otvori uređivanje.");
 }
-async function liveAssets(db,orgId){return docs(await getDocsFromServer(orgCollection(db,orgId,"inventar")));}
+async function liveAssets(db,orgId){return activeInventoryRows(docs(await getDocsFromServer(orgCollection(db,orgId,"inventar"))));}
 const moveSignature=m=>JSON.stringify([m.id,m.from,m.to]);
 // Each move is its own guarded transaction with an immutable movement record.
 // If the network fails after some moves, no equipment is lost and the old
@@ -189,7 +190,7 @@ async function saveFlexibleAsset(db,orgId,uid,data,values){
     let attemptedCounter,attemptedSequence;
     try{return await runTransaction(db,async tx=>{
     const snap=await tx.get(ref), current=snap.exists()?snap.data():null;
-    if(data.id&&!current)throw Error("Stavka više ne postoji.");
+    if(data.id&&(!current||current.removedAt))throw Error("Stavka više ne postoji u živom inventaru.");
     if(!data.id&&current)throw Error("Stavka već postoji.");
     if(current&&data.expectedLocation&&locationChanged(current,data.expectedLocation))throw Error("Lokacija stavke se promijenila. Ponovno otvori uređivanje.");
     if(current&&data.updatedAt&&!current.updatedAt?.isEqual(data.updatedAt))throw Error("Stavku je netko izmijenio. Ponovno otvori uređivanje.");
