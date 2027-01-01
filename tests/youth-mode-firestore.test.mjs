@@ -42,6 +42,10 @@ try{
   await assertSucceeds(getDocs(query(collection(actor,"orgs","youth","kalendar"),where("group","==","youth"))));
   await assertFails(setDoc(ref(actor,"youth","clanovi","bad"),{uloga:"Operativni"}));
   await assertSucceeds(setDoc(ref(actor,"youth","clanovi","mentor-"+(actor===db?"admin":"super")),{ime:"Iva",prezime:"Test",uloga:"Mentor"}));
+  await assertSucceeds(updateDoc(ref(actor,"youth","clanovi","child"),{ime:"Iva - ispravak"+(actor===db?" admin":" super")}));
+  await assertFails(updateDoc(ref(actor,"youth","clanovi","child"),{uloga:"Operativni"}));
+  await assertFails(updateDoc(ref(actor,"youth","clanovi","child"),{duznosti:["Zapovjednik"]}));
+  await assertFails(updateDoc(ref(actor,"youth","clanovi","child"),{lijecnicki:"2029-01-01"}));
  }
  console.log("PROLAZ: odvojeni načini rada, izolacija operativnih modula i ograničeni upiti.");
 }finally{await env.cleanup();}

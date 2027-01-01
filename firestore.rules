@@ -97,15 +97,16 @@ service cloud.firestore {
 
     // Članstvo provjeravamo jednom po zahtjevu. Oba server-side
     // zapisa i dalje moraju biti aktivna, pripadati istom DVD-u i imati istu ulogu.
-    function matchingOrgRole(orgId, roles) {
-      let index = indexData(orgId);
-      let member = memberData(orgId);
+    function matchingRoleData(orgId, roles, index, member) {
       return index.active == true &&
         index.orgId == orgId &&
         index.role in roles &&
         member.active == true &&
         member.role == index.role &&
         activeOrg(orgId);
+    }
+    function matchingOrgRole(orgId, roles) {
+      return matchingRoleData(orgId, roles, indexData(orgId), memberData(orgId));
     }
 
     function canAccess(orgId) {
@@ -140,7 +141,9 @@ service cloud.firestore {
     }
 
     function permitted(orgId, module, minimum) {
-      return enabledModule(orgId,module) && (superWorkspaceOpen(orgId) || (verifiedEmail() && may(orgId, module, minimum)));
+      // may() već provjerava je li modul dostupan toj vrsti društva.
+      return superWorkspaceOpen(orgId) ? enabledModule(orgId,module) :
+        (verifiedEmail() && may(orgId, module, minimum));
     }
 
     function moduleKey(module) {
@@ -422,11 +425,13 @@ service cloud.firestore {
       }
       function ownContactValid(clanId) {
         let fields = profileContactChanges(resource.data,request.resource.data);
-        return ownLinkedClan(clanId) && fields.size() > 0 && fields.hasOnly(['telefon','email','adresa']) &&
+        return fields.size() > 0 && fields.hasOnly(['telefon','email','adresa']) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasAny(['profileChangeId']) &&
           (!fields.hasAny(['telefon']) || contactPhoneValid(request.resource.data.telefon)) &&
           (!fields.hasAny(['email']) || contactEmailValid(request.resource.data.email)) &&
           (!fields.hasAny(['adresa']) || contactAddressValid(request.resource.data.adresa)) &&
           request.resource.data.updatedAt == request.time &&
+          ownLinkedClan(clanId) &&
           receiptMatches(request.resource.data.profileChangeId,fields,clanId);
       }
       function contactReceiptProof(id,r) {
@@ -1120,6 +1125,30 @@ service cloud.firestore {
         return d.get('uloga','') in ['Podmladak','Mladež','Voditelj podmlatka i mladeži','Mentor','Pomoćnik mentora'] &&
           !commanderDuty(d);
       }
+      // Jednom učitaj članstvo i indeks. Višestruki pozivi permitted() za isti
+      // upis mogu potrošiti Firestoreov limit od 1000 evaluiranih izraza.
+      function staffClanFields(changed, admin, member) {
+        let youth = youthOrg(orgId);
+        return ((admin || hasModulePermission(member,'clanovi',2)) &&
+          (!youth || youthMemberValid(request.resource.data)) &&
+          (admin || commanderDuty(resource.data) == commanderDuty(request.resource.data)) &&
+          (!changed.hasAny(['lijecnicki','lijecnickiDatum']) ||
+            (!youth && (admin || hasModulePermission(member,'lijecnicki',2))))) ||
+          (!youth && changed.hasOnly(['lijecnicki','lijecnickiDatum','updatedAt']) &&
+            (admin || (hasModulePermission(member,'clanovi',1) && hasModulePermission(member,'lijecnicki',2))));
+      }
+      function regularClanUpdate(changed) {
+        let index = indexData(orgId);
+        let member = memberData(orgId);
+        return matchingRoleData(orgId,['admin','member'],index,member) &&
+          staffClanFields(changed,index.role == 'admin',member);
+      }
+      function staffClanUpdate() {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        return !changed.hasAny(['profileChangeId']) &&
+          (isSuperAdmin() ? (superWorkspaceOpen(orgId) && staffClanFields(changed,true,{})) :
+            (verifiedEmail() && regularClanUpdate(changed)));
+      }
       match /clanovi/{clanId} {
         allow get: if ownLinkedClan(clanId);
         allow update: if ownContactValid(clanId);
@@ -1131,15 +1160,7 @@ service cloud.firestore {
           (((!('lijecnicki' in request.resource.data) || request.resource.data.lijecnicki == '') &&
             (!('lijecnickiDatum' in request.resource.data) || request.resource.data.lijecnickiDatum == '')) ||
            permitted(orgId,'lijecnicki',2));
-        allow update: if
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['lijecnicki','lijecnickiDatum','profileChangeId']) &&
-          permitted(orgId,'clanovi',2) && (!youthOrg(orgId) || youthMemberValid(request.resource.data)) && (commanderDuty(resource.data) == commanderDuty(request.resource.data) || canAdmin(orgId));
-        allow update: if permitted(orgId,'clanovi',2) && permitted(orgId,'lijecnicki',2) &&
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['profileChangeId']) &&
-          (commanderDuty(resource.data) == commanderDuty(request.resource.data) || canAdmin(orgId));
-        allow update: if
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lijecnicki','lijecnickiDatum','updatedAt']) &&
-          permitted(orgId,'clanovi',1) && permitted(orgId,'lijecnicki',2);
+        allow update: if staffClanUpdate();
         allow delete: if permitted(orgId,'clanovi',3) && (!commanderDuty(resource.data) || canAdmin(orgId));
       }
 

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {initializeTestEnvironment,assertFails,assertSucceeds} from "@firebase/rules-unit-testing";
-import {collection,doc,getDoc,getDocs,setDoc,updateDoc,deleteDoc,writeBatch,serverTimestamp} from "firebase/firestore";
+import {collection,doc,getDoc,getDocs,setDoc,updateDoc,deleteDoc,deleteField,writeBatch,serverTimestamp} from "firebase/firestore";
 const env=await initializeTestEnvironment({projectId:"demo-firetrack",firestore:{host:"127.0.0.1",port:8085,rules:readFileSync("firestore.rules","utf8")}});
 // Production stores both membership and index under normalized email document IDs.
 const email=id=>id.toLowerCase()+"@example.test";
@@ -30,7 +30,7 @@ try{
  await env.withSecurityRulesDisabled(async context=>{
   const db=context.firestore();
   for(const org of ["a","b"])await setDoc(doc(db,"orgs",org),{status:"active"});
-  for(const [id,org,role,permissions] of [["admin","a","admin",{}],["otherAdmin","b","admin",{}],["legacy","a","member",{}],["viewer","a","member",{dogadaji:1}],["secretary","a","member",{clanovi:1,lijecnicki:2}],["memberEditor","a","member",{clanovi:2}],["operator","a","member",{dogadaji:2}],["deleter","a","member",{dogadaji:3}]]){
+  for(const [id,org,role,permissions] of [["admin","a","admin",{}],["otherAdmin","b","admin",{}],["legacy","a","member",{}],["viewer","a","member",{dogadaji:1}],["secretary","a","member",{clanovi:1,lijecnicki:2}],["memberEditor","a","member",{clanovi:2}],["medicalEditor","a","member",{clanovi:2,lijecnicki:2}],["medicalOnly","a","member",{lijecnicki:2}],["revokedEditor","a","member",{clanovi:2,lijecnicki:2}],["operator","a","member",{dogadaji:2}],["deleter","a","member",{dogadaji:3}]]){
    const common={email:email(id),fullName:id,role,active:true};
    await setDoc(account(db,id),{...common,orgId:org});
    await setDoc(membership(db,org,id),{...common,...(id==="legacy"?{}:{permissions})});
@@ -40,6 +40,9 @@ try{
   await setDoc(rec(db,"a","posudbe","test"),{naziv:"Pila"});
   await setDoc(rec(db,"a","dogadaji","event"),{naziv:"Test"});
   await setDoc(rec(db,"a","clanovi","person"),{ime:"Test",lijecnicki:"2028-01-01",lijecnickiDatum:"2026-01-01"});
+  await setDoc(rec(db,"a","clanovi","commander"),{ime:"Zapovjednik",uloga:"Operativni",duznosti:["Zapovjednik"]});
+  // Scoped inactive grant overrides legacy active access, even if the member grants edit.
+  await setDoc(doc(db,"userIndex",email("revokedEditor"),"orgMemberships","a"),{email:email("revokedEditor"),orgId:"a",active:false,role:"member"});
   await setDoc(rec(db,"a","atesti","test"),{naziv:"Atest"});
   await setDoc(rec(db,"a","inventar","A001"),{naziv:"Test"});
  });
@@ -63,6 +66,17 @@ try{
  await ok("Uređivanje članova dopušta unos bez liječničkog",setDoc(rec(editor,"a","clanovi","noMedical"),{ime:"Novi član"}));
  await no("Uređivanje članova ne dopušta unos datuma liječničkog bez ovlasti",setDoc(rec(editor,"a","clanovi","withMedical"),{ime:"Novi član",lijecnicki:"2028-01-01"}));
  await no("Uređivanje članova ne dopušta uklanjanje datuma liječničkog bez ovlasti",setDoc(rec(editor,"a","clanovi","person"),{ime:"Ispravak"}));
+ const medicalEditor=auth("medicalEditor");
+ await ok("Urednik s obje ovlasti mijenja ime i liječnički u istom upisu",updateDoc(rec(medicalEditor,"a","clanovi","person"),{ime:"Dopuna",lijecnicki:"2029-01-01"}));
+ await ok("Tajnik smije ukloniti datum liječničkog",updateDoc(rec(secretary,"a","clanovi","person"),{lijecnicki:deleteField()}));
+ await no("Tajnik ne smije istodobno promijeniti ime i liječnički",updateDoc(rec(secretary,"a","clanovi","person"),{ime:"Zabranjeno",lijecnicki:"2030-01-01"}));
+ await no("Urednik ne može sam sebi dodijeliti dužnost zapovjednika",updateDoc(rec(medicalEditor,"a","clanovi","person"),{duznosti:["Zapovjednik"],lijecnicki:"2030-01-01"}));
+ await no("Urednik ne može ukloniti dužnost zapovjednika",updateDoc(rec(medicalEditor,"a","clanovi","commander"),{duznosti:[]}));
+ await no("Urednik ne može krivotvoriti obavijest o promjeni profila",updateDoc(rec(medicalEditor,"a","clanovi","person"),{profileChangeId:"fake",ime:"Zabranjeno"}));
+ await no("Neaktivni zasebni indeks ne dopušta pisanje liječničkih podataka",updateDoc(rec(auth("revokedEditor"),"a","clanovi","person"),{lijecnicki:"2031-01-01"}));
+ await no("Liječnički bez prava uvida u članove ne omogućuje izmjenu",updateDoc(rec(auth("medicalOnly"),"a","clanovi","person"),{lijecnicki:"2031-01-01"}));
+ await no("Drugi DVD ne može mijenjati liječnički",updateDoc(rec(other,"a","clanovi","person"),{lijecnicki:"2031-01-01"}));
+ await ok("Admin može promijeniti dužnost i datum liječničkog",updateDoc(rec(admin,"a","clanovi","person"),{duznosti:["Zapovjednik"],lijecnicki:"2029-02-01"}));
  await ok("Operativac dodaje događaj",setDoc(rec(operator,"a","dogadaji","new"),{naziv:"Novo"}));
  await no("Unos i uređivanje ne dopušta brisanje",deleteDoc(rec(operator,"a","dogadaji","new")));
  await ok("Puna prava modula dopuštaju brisanje",deleteDoc(rec(auth("deleter"),"a","dogadaji","new")));
