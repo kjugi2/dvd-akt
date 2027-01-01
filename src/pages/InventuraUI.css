@@ -83,3 +83,14 @@
 .inv-numbering-example strong{font-size:15px;max-width:145px;overflow-wrap:anywhere;color:var(--ft-red-text);font-variant-numeric:tabular-nums}
 .inv-numbering .inv-actions button{min-height:44px}
 @media(max-width:600px){.inv-numbering-list{grid-template-columns:1fr}.inv-numbering-common button{width:100%}}
+
+/* Suggestions from saved equipment — inline, readable on mobile and desktop. */
+.inv-name-entry{display:grid;gap:6px;min-width:0}
+.inv-name-entry>label{font-weight:600;font-size:13px}
+.inv-name-entry>input{width:100%;min-width:0}
+.inv-name-suggestions{display:grid;gap:0;min-width:0;border:1px solid var(--ft-border);background:var(--ft-surface);border-radius:10px;overflow:hidden}
+.inv-page.inv-page.inv-page .inv-name-suggestions .inv-name-option{min-height:48px;width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;white-space:normal;text-align:left;background:var(--ft-surface)!important;color:var(--ft-text)!important;border:0!important;border-radius:0;padding:10px 12px;font-size:14px}
+.inv-page.inv-page.inv-page .inv-name-suggestions .inv-name-option+.inv-name-option{border-top:1px solid var(--ft-border)!important}
+.inv-page.inv-page.inv-page .inv-name-suggestions .inv-name-option:hover,.inv-page.inv-page.inv-page .inv-name-suggestions .inv-name-option[aria-selected="true"]{background:var(--ft-muted-surface)!important;color:var(--ft-text)!important}
+.inv-name-option strong{font-weight:600;min-width:0;overflow-wrap:anywhere}
+.inv-page .inv-name-option small{font-size:12px;font-weight:500;line-height:1.3;color:var(--ft-muted);margin:0;text-align:right;max-width:45%;overflow-wrap:anywhere}

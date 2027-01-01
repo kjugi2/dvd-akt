@@ -15,6 +15,8 @@ import { observeAssets, observeCounters, observeLocations, observeNumberingSetti
 
 import {locationOptions,locationValues,assetLocationKey,locationKey} from "./inventoryLocations";
 import InventoryQuickEntry from "./InventoryQuickEntry";
+import InventoryNameInput from "./InventoryNameInput";
+import {equipmentNameCatalog,updateEquipmentName} from "./inventoryNameSuggestions.js";
 import InventoryNumberingSettings from "./InventoryNumberingSettings";
 import {DEFAULT_INVENTORY_PREFIXES,nextInventoryNumber} from "./inventoryNumbering";
 
@@ -117,6 +119,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
   }, [orgId]);
   const orgName = orgInfo && orgInfo.id === orgId ? orgInfo.name : orgId || "Vatrogasno društvo";
   const [items, setItems] = useState([]);
+  const nameCatalog = useMemo(()=>equipmentNameCatalog(items,KATEGORIJE),[items]);
   const [effectiveCounters, setNumberCounters] = useState({});
   const [numbering,setNumbering]=useState({prefixes:{...DEFAULT_INVENTORY_PREFIXES},updatedAt:null}),[numberingReady,setNumberingReady]=useState(false);
   const [itemsReady, setItemsReady] = useState(false);
@@ -163,6 +166,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
   const [sortKey, setSortKey] = useState("inv");
   const [ascending, setAscending] = useState(true);
   const [draft, setDraft] = useState(null);
+  const [manualCategory,setManualCategory]=useState(false);
   const [detailId, setDetailId] = useState(null);
   const [move,setMove]=useState(null);
   const [error, setError] = useState("");
@@ -217,15 +221,22 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
     if (!ready || busy || !canEdit) return;
     setError("");
     setDetailId(null);
+    setManualCategory(!!item||!!preset?.kategorija);
     setDraft(item ? { ...item,numberMode:"keep",numberInput:item.inv||"" } : { ...EMPTY,kategorija:"Ostala oprema",numberMode:"later",numberInput:"",...preset });
   }
   function closeForm() { if (busy) return; setError(""); setDraft(null); }
   function change(key, value) {
+    if(key==="kategorija")setManualCategory(true);
     setDraft((old) => ({
       ...old, [key]: value,
       ...(key === "lokacija" && old.lokacija !== value ? { voziloId: "", podlokacija: "" } : {}),
       ...(key === "voziloId" && old.voziloId !== value ? { podlokacija: "" } : {}),
     }));
+    setError("");
+  }
+  function changeName(name,selected=null){
+    setDraft(old=>updateEquipmentName(old,name,nameCatalog,manualCategory,selected));
+    if(selected?.category)setManualCategory(false);
     setError("");
   }
   async function submit(e) {
@@ -302,7 +313,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
       <nav className="inv-tabs" aria-label="Inventura">
         {[["quick","Brzi unos i lokacije"],["assets", "Popis imovine"], ["count", "Provođenje inventure"], ["archive", "Arhiva inventura"],["numbering","Inventarni brojevi"]].map(([key, label]) => <button key={key} type="button" className={"inv-tab" + (tab === key ? " inv-active" : "")} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
       </nav>
-      {tab==="quick"&&ready&&<InventoryQuickEntry prefixes={numbering.prefixes} counters={effectiveCounters} options={options} items={items} categories={KATEGORIJE} canEdit={canEdit} canDelete={mayDelete(session,"inventar")} onDetails={id=>setDetailId(id)} onSave={data=>saveAsset(db,orgId,uid,{...EMPTY,...data})} onLocation={entry=>saveLocation(db,orgId,uid,entry)} onRemoveLocation={entry=>deleteDoc(doc(db,"orgs",orgId,"inventarLokacije",entry.id))}/> }
+      {tab==="quick"&&ready&&<InventoryQuickEntry prefixes={numbering.prefixes} counters={effectiveCounters} options={options} items={items} categories={KATEGORIJE} nameCatalog={nameCatalog} canEdit={canEdit} canDelete={mayDelete(session,"inventar")} onDetails={id=>setDetailId(id)} onSave={data=>saveAsset(db,orgId,uid,{...EMPTY,...data})} onLocation={entry=>saveLocation(db,orgId,uid,entry)} onRemoveLocation={entry=>deleteDoc(doc(db,"orgs",orgId,"inventarLokacije",entry.id))}/> }
       {tab==="numbering"&&ready&&<InventoryNumberingSettings settings={numbering} counters={effectiveCounters} canEdit={canEdit} onSave={(prefixes,expected)=>saveNumberingSettings(db,orgId,uid,prefixes,expected)}/>}
       {tab === "assets" && <OperationalSection orgId={orgId} scope="equipment" linkedId={linkedAssetId}/>}
       {tab === "assets" && ready && <>
@@ -393,7 +404,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
           <div className="inv-dialog-body">
             <h4>Osnovni podaci</h4>
             <div className="inv-fields">
-              <Field label="Naziv opreme *" wide>{input("naziv", "text", { required: true, autoFocus: true, placeholder: "npr. Tlačna cijev C52" })}</Field>
+              {draft.id?<Field label="Naziv opreme *" wide>{input("naziv", "text", { required: true, autoFocus: true, placeholder: "npr. Tlačna cijev C52" })}</Field>:<InventoryNameInput className="inv-field inv-wide" autoFocus value={draft.naziv} catalog={nameCatalog} onChange={changeName} onSelect={option=>changeName(option.name,option)}/>}
               <Field label="Kategorija *">{select("kategorija", KATEGORIJE, true)}</Field>
               <Field label="Inventarski broj" wide>
                 {draft.id&&draft.inv&&<small>Trenutno: {draft.inv}. QR i povijest ostaju povezani.</small>}
