@@ -1,8 +1,9 @@
 import {KEYS} from "../src/pages/permissionsUtils.js";
+import {DEFAULT_INVENTORY_PREFIXES,NUMERIC_COUNTER} from "../src/pages/inventoryNumbering.js";
 const testGrants=Object.fromEntries(KEYS.map(key=>[key,3]));
 // Isključivo Firestore Emulator. Ne može koristiti projekt firetrack-d9b65.
 import assert from "node:assert/strict";
-import { saveAsset, saveLocation, createInventory, saveInventory, closeInventory, loadInventories } from "../src/services/inventar.js";
+import { saveAsset, saveLocation, saveNumberingSettings, createInventory, saveInventory, closeInventory, loadInventories } from "../src/services/inventar.js";
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
 import { doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "firebase/firestore";
@@ -178,6 +179,42 @@ try {
   assert.equal((await getDoc(oldRef)).data().inv,"DVD-01");
   await assert.rejects(saveAsset(other,orgId,"other",{...flex,numberMode:"manual",numberInput:"A001"}),/već je dodijeljen/);
   passed+=7;console.log("OK: Brzi unos, opcionalni broj, automatski broj preskače zauzetu oznaku, premještanje i povijesni brojevi.");
+  // Prilagođene serije su zasebne po društvu, a isti prefiks dijeli isti brojač.
+  const prefsRef=doc(other,"orgs",orgId,"inventarPostavke","numeriranje");
+  const prefs={...DEFAULT_INVENTORY_PREFIXES,Armature:"ML-",Cijevi:"ML-",Alati:""};
+  await saveNumberingSettings(other,orgId,"other",prefs);
+  await assert.rejects(saveNumberingSettings(other,orgId,"other",prefs),/netko promijenio/);
+  const numberOf=async id=>(await getDoc(doc(other,"orgs",orgId,"inventar",id))).data().inv;
+  await saveAsset(other,orgId,"other",{...flex,numberMode:"manual",numberInput:"ML-001"});
+  const customId=await saveAsset(other,orgId,"other",{...flex,numberMode:"auto"});
+  assert.equal(await numberOf(customId),"ML-002");
+  assert.equal(await numberOf(await saveAsset(other,orgId,"other",{...flex,kategorija:"Cijevi",numberMode:"auto"})),"ML-003");
+  assert.equal(await numberOf(await saveAsset(other,orgId,"other",{...flex,kategorija:"Alati",numberMode:"auto"})),"001");
+  assert.equal((await getDoc(doc(other,"orgs",orgId,"inventarBrojaci",NUMERIC_COUNTER))).data().sequence,1);
+  await deny("Nevaljani prilagođeni prefiks",setDoc(prefsRef,{prefixes:{...prefs,Armature:"A/1"},updatedAt:serverTimestamp(),updatedBy:"other"}));
+  await deny("Drugi DVD ne može čitati postavke numeriranja",getDoc(doc(member,"orgs",orgId,"inventarPostavke","numeriranje")));
+  await deny("Drugi DVD ne može uređivati postavke",setDoc(doc(member,"orgs",orgId,"inventarPostavke","numeriranje"),{prefixes:prefs,updatedAt:serverTimestamp(),updatedBy:"member"}));
+  await deny("Postavke numeriranja se ne brišu",deleteDoc(prefsRef));
+  await env.withSecurityRulesDisabled(async c=>{
+    await setDoc(doc(c.firestore(),"userIndex","inventory-viewer@example.test"),{email:"inventory-viewer@example.test",orgId,role:"member",active:true});
+    await setDoc(doc(c.firestore(),"orgs",orgId,"members","inventory-viewer@example.test"),{email:"inventory-viewer@example.test",role:"member",active:true,permissions:{inventar:1}});
+  });
+  const inventoryViewer=auth("inventory-viewer","inventory-viewer@example.test");
+  const vRef=doc(inventoryViewer,"orgs",orgId,"inventarPostavke","numeriranje");
+  await ok("Pregled inventure čita prefikse",getDoc(vRef));
+  await deny("Pregled ne uređuje prefikse",setDoc(vRef,{prefixes:prefs,updatedAt:serverTimestamp(),updatedBy:"inventory-viewer"}));
+  await saveNumberingSettings(other,orgId,"other",DEFAULT_INVENTORY_PREFIXES,(await getDoc(prefsRef)).data().updatedAt);
+  assert.equal(await numberOf(await saveAsset(other,orgId,"other",{...flex,numberMode:"auto"})),"A006");
+  await saveNumberingSettings(other,orgId,"other",prefs,(await getDoc(prefsRef)).data().updatedAt);
+  assert.equal(await numberOf(await saveAsset(other,orgId,"other",{...flex,numberMode:"auto"})),"ML-004");
+  assert.equal(await numberOf(customId),"ML-002");
+  assert.equal(await numberOf(await saveAsset(other,orgId,"other",data)),"ML-005");
+  const together=await Promise.all([
+    saveAsset(other,orgId,"other",{...flex,numberMode:"auto"}),
+    saveAsset(other,orgId,"other",{...flex,kategorija:"Cijevi",numberMode:"auto"}),
+  ]);
+  assert.deepEqual((await Promise.all(together.map(numberOf))).sort(),["ML-006","ML-007"]);
+  passed+=9;console.log("OK: Prilagođeni prefiksi, zajednički brojač, numeriranje bez slova, očuvanje oznaka i nastavak prethodne serije.");
   console.log("PROLAZ: " + passed + " sigurnosnih i funkcionalnih provjera.");
 } finally {
   await env.cleanup();

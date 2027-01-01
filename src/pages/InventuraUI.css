@@ -67,3 +67,19 @@
 .inv-quick-notice{background:var(--ft-green-soft);color:var(--ft-green-text)!important;padding:12px;border-radius:8px}
 .inv-move-record{border:1px solid var(--ft-border);padding:10px;border-radius:8px;margin:6px 0;display:grid;gap:4px}.inv-move-record small{color:var(--ft-muted)}
 @media(max-width:600px){.inv-quick-panel{padding:12px}.inv-quick-head h3{font-size:15px}.inv-page .inv-tabs{gap:5px}.inv-page.inv-page.inv-page .inv-tabs button{font-size:11px;padding:7px 8px}}
+.inv-numbering .inv-quick-head h3{display:flex;align-items:center;gap:8px}
+.inv-numbering-info{background:var(--ft-muted-surface);border:1px solid var(--ft-border);border-radius:8px;padding:10px;display:flex;gap:9px;align-items:flex-start;color:var(--ft-muted)}
+.inv-numbering-info svg{flex-shrink:0;margin-top:3px}
+.inv-numbering-info p{margin:0;line-height:1.55}
+.inv-numbering-common{display:flex;gap:9px;align-items:flex-end;flex-wrap:wrap}
+.inv-numbering-common label{flex:1;min-width:140px}
+.inv-numbering label{display:grid;gap:5px;font-weight:600;font-size:13px}
+.inv-numbering :is(input,select){min-height:44px;width:100%;padding:9px;font-size:16px;text-transform:uppercase}
+.inv-numbering-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.inv-numbering-row{display:flex;justify-content:space-between;align-items:flex-end;gap:9px;padding:10px;background:var(--ft-muted-surface);border:1px solid var(--ft-border);border-radius:9px;min-width:0}
+.inv-numbering-row label{flex:1;min-width:0;min-height:44px}
+.inv-numbering-example{display:grid;text-align:right;justify-items:end;gap:5px;flex-shrink:0}
+.inv-numbering-example small{font-size:11px;margin:0}
+.inv-numbering-example strong{font-size:15px;max-width:145px;overflow-wrap:anywhere;color:var(--ft-red-text);font-variant-numeric:tabular-nums}
+.inv-numbering .inv-actions button{min-height:44px}
+@media(max-width:600px){.inv-numbering-list{grid-template-columns:1fr}.inv-numbering-common button{width:100%}}

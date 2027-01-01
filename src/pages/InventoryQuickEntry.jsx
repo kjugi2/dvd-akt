@@ -1,9 +1,10 @@
 import {useEffect,useRef,useState} from "react";
 import FireTrackIcon from "../components/FireTrackIcon";
 import {assetLocationKey,locationValues,locationPayload} from "./inventoryLocations.js";
+import {nextInventoryNumber} from "./inventoryNumbering.js";
 
 const empty=()=>({naziv:"",kolicina:"1",jedinica:"kom",kategorija:"Ostala oprema",numberMode:"later",numberInput:"",proizvodac:"",model:"",serijski:"",datumNabave:"",napomena:""});
-export default function InventoryQuickEntry({options,items,categories,canEdit,canDelete,onDetails,onSave,onLocation,onRemoveLocation}){
+export default function InventoryQuickEntry({prefixes,counters,options,items,categories,canEdit,canDelete,onDetails,onSave,onLocation,onRemoveLocation}){
  const [key,setKey]=useState(""),[position,setPosition]=useState(""),[draft,setDraft]=useState(empty),[editor,setEditor]=useState(null),[notice,setNotice]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
  const nameRef=useRef(null),editorRef=useRef(null),selectedRef=useRef(null),selected=options.find(o=>o.key===key)||null;
  const rows=items.filter(a=>assetLocationKey(a)===key&&(!position||a.podlokacija===position));
@@ -43,7 +44,7 @@ export default function InventoryQuickEntry({options,items,categories,canEdit,ca
     <div className="inv-quick-pair"><label>Količina *<input inputMode="decimal" type="number" step="any" min="0.000001" required value={draft.kolicina} onChange={e=>put("kolicina",e.target.value)}/></label><label>Jedinica<select value={draft.jedinica} onChange={e=>put("jedinica",e.target.value)}>{["kom","par","komplet","m","l","kg"].map(x=><option key={x}>{x}</option>)}</select></label></div>
     <label>Inventarni broj<select value={draft.numberMode} onChange={e=>put("numberMode",e.target.value)}><option value="later">Dodijeli kasnije</option><option value="manual">Upiši postojeći broj</option><option value="auto">Generiraj broj</option></select></label>
     {draft.numberMode==="manual"&&<label>Broj<input required value={draft.numberInput} maxLength={40} onChange={e=>put("numberInput",e.target.value)}/></label>}
-    {draft.numberMode==="auto"&&<label>Kategorija za generiranje<select value={draft.kategorija} onChange={e=>put("kategorija",e.target.value)}>{categories.map(c=><option key={c}>{c}</option>)}</select></label>}
+    {draft.numberMode==="auto"&&<><label>Kategorija za generiranje<select value={draft.kategorija} onChange={e=>put("kategorija",e.target.value)}>{categories.map(c=><option key={c}>{c}</option>)}</select></label><small>Predložena oznaka: <strong>{nextInventoryNumber(draft.kategorija,counters,prefixes)}</strong> · prema postavkama DVD-a</small></>}
     <details><summary>Dodatni podaci (neobavezno)</summary><div className="inv-quick-extra">
      {draft.numberMode!=="auto"&&<label>Kategorija<select value={draft.kategorija} onChange={e=>put("kategorija",e.target.value)}>{categories.map(c=><option key={c}>{c}</option>)}</select></label>}
      {[["proizvodac","Marka / proizvođač"],["model","Model"],["serijski","Serijski broj"],["datumNabave","Datum nabave"],["napomena","Napomena"]].map(([k,l])=><label key={k}>{l}<input type={k==="datumNabave"?"date":"text"} value={draft[k]} onChange={e=>put(k,e.target.value)}/></label>)}

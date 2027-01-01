@@ -8,12 +8,8 @@ import {
 import {locationChanged,normalizeInventoryCode,locationPayload} from "../pages/inventoryLocations.js";
 import {currentFault,inventoryFaultStatus} from "../pages/operativaUtils.js";
 
-export const INV_PREFIX = {
-  "Armature": "A", "Cijevi": "C", "Agregati": "AG", "Motorne pile": "MP",
-  "Pjenilo": "P", "Gorivo i mazivo": "GM", "Osobna zaštitna oprema": "OZO",
-  "Ostala oprema": "OO", "Informatička oprema": "IO", "Baterije i punjači": "BP",
-  "Alati": "AL",
-};
+import {DEFAULT_INVENTORY_PREFIXES,normalizeNumberingSettings,validateNumberingSettings,inventorySeries,formatInventoryNumber} from "../pages/inventoryNumbering.js";
+export const INV_PREFIX = DEFAULT_INVENTORY_PREFIXES;
 
 const orgCollection = (db, orgId, name) => collection(db, "orgs", orgId, name);
 const assetFields = ["naziv","kategorija","proizvodac","model","serijski","kolicina","jedinica",
@@ -31,6 +27,21 @@ export function observeCounters(db, orgId, next, error) {
   return onSnapshot(orgCollection(db, orgId, "inventarBrojaci"), (snap) =>
     next(Object.fromEntries(snap.docs.map((d) => [d.id, d.data().sequence]))), error);
 }
+const numberingRef=(db,orgId)=>doc(orgCollection(db,orgId,"inventarPostavke"),"numeriranje");
+export function observeNumberingSettings(db,orgId,next,error){
+  return onSnapshot(numberingRef(db,orgId),{includeMetadataChanges:true},snap=>{
+    if(!snap.metadata.hasPendingWrites)next({prefixes:normalizeNumberingSettings(snap.data()?.prefixes),updatedAt:snap.data()?.updatedAt||null});
+  },error);
+}
+export async function saveNumberingSettings(db,orgId,uid,prefixes,expectedUpdatedAt=null){
+  const values=validateNumberingSettings(prefixes),ref=numberingRef(db,orgId);
+  await runTransaction(db,async tx=>{
+    const current=(await tx.get(ref)).data()?.updatedAt||null;
+    if(current? !expectedUpdatedAt||!current.isEqual(expectedUpdatedAt) : expectedUpdatedAt)
+      throw Error("Postavke je netko promijenio. Ponovno otvori karticu numeriranja.");
+    tx.set(ref,{prefixes:values,...audit(uid)});
+  });
+}
 export function observeLocations(db,orgId,next,error){
   return onSnapshot(orgCollection(db,orgId,"inventarLokacije"),snap=>next(docs(snap)),error);
 }
@@ -45,6 +56,11 @@ export async function saveAsset(db, orgId, uid, data) {
   if (data.numberMode || data.id) return saveFlexibleAsset(db,orgId,uid,data,values);
   const prefix = INV_PREFIX[data.kategorija];
   if (!prefix) throw new Error("Odaberi kategoriju.");
+  const settings=await getDocFromServer(numberingRef(db,orgId));
+  // Stari pozivi bez numberMode zadržavaju klasičan identitet samo dok je
+  // odabrana zadana serija; prilagođena oznaka koristi stabilan identitet.
+  if(inventorySeries(data.kategorija,settings.data()?.prefixes).prefix!==prefix)
+    return saveFlexibleAsset(db,orgId,uid,{...data,numberMode:"auto"},values);
   const counterRef = doc(orgCollection(db, orgId, "inventarBrojaci"), prefix);
   // Dva korisnika mogu pokušati dodijeliti isti sljedeći broj. Emulator
   // ponekad takav konflikt vrati kao PERMISSION_DENIED umjesto ABORTED.
@@ -81,7 +97,11 @@ export async function saveAsset(db, orgId, uid, data) {
 async function saveFlexibleAsset(db,orgId,uid,data,values){
   const col=orgCollection(db,orgId,"inventar"), marks=orgCollection(db,orgId,"inventarOznake");
   const ref=data.id?doc(col,data.id):doc(col,"item_"+doc(col).id);
-  return runTransaction(db,async tx=>{
+  // Dijeljeni prefiks koriste i različite kategorije. U emulatoru se utrka
+  // ponekad vrati kao permission-denied umjesto standardnog konflikta.
+  for(let attempt=0;attempt<5;attempt++){
+    let attemptedCounter,attemptedSequence;
+    try{return await runTransaction(db,async tx=>{
     const snap=await tx.get(ref), current=snap.exists()?snap.data():null;
     if(data.id&&!current)throw Error("Stavka više ne postoji.");
     if(!data.id&&current)throw Error("Stavka već postoji.");
@@ -102,15 +122,17 @@ async function saveFlexibleAsset(db,orgId,uid,data,values){
       markRef=result.index;mark=result.m;
     }
     if(mode==="auto"){
-      const prefix=INV_PREFIX[values.kategorija]||"OO";
-      counter=doc(orgCollection(db,orgId,"inventarBrojaci"),prefix);
+      const settings=await tx.get(numberingRef(db,orgId));
+      const {prefix,key}=inventorySeries(values.kategorija||current?.kategorija,settings.data()?.prefixes);
+      counter=doc(orgCollection(db,orgId,"inventarBrojaci"),key);
       const count=await tx.get(counter);sequence=count.exists()?count.data().sequence:0;
       let found=false;
       for(let i=0;i<50;i++){
-        sequence++;const code=prefix+String(sequence).padStart(3,"0"),result=await checkCode(code);
+        sequence++;const code=formatInventoryNumber(prefix,sequence),result=await checkCode(code);
         if(result.available&&!result.m.exists()&&code!==ref.id){inv=code;markRef=result.index;mark=result.m;found=true;break;}
       }
       if(!found)throw Error("Nema slobodnog broja u sljedećih 50 oznaka. Odaberi ručni unos.");
+      attemptedCounter=counter;attemptedSequence=sequence;
     }
     if(current&&current.inv&&!inv)throw Error("Dodijeljeni broj nije moguće ukloniti, samo zamijeniti.");
     if(markRef&&!mark.exists())tx.set(markRef,{assetId:ref.id,createdAt:serverTimestamp(),createdBy:uid});
@@ -127,7 +149,12 @@ async function saveFlexibleAsset(db,orgId,uid,data,values){
     if(current)tx.update(ref,patch);
     else tx.set(ref,{...patch,prefix:"",sequence:0,...created(uid)});
     return ref.id;
-  });
+    });}catch(error){
+      if(data.numberMode!=="auto"||error.code!=="permission-denied"||!attemptedCounter||attempt===4)throw error;
+      let latest;try{latest=await getDocFromServer(attemptedCounter);}catch{throw error;}
+      if(!latest.exists()||latest.data().sequence<attemptedSequence)throw error;
+    }
+  }
 }
 
 // Svako spremanje radne inventure stvara nepromjenjiv skup manjih dokumenata.

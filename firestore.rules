@@ -1157,6 +1157,35 @@ service cloud.firestore {
         return prefix in ['A', 'C', 'AG', 'MP', 'P', 'GM', 'OZO', 'OO', 'IO', 'BP', 'AL'];
       }
 
+      function validInventorySeries(prefix) {
+        return prefix is string && prefix.matches('([A-Z]{1,8}-?)?');
+      }
+      function numberSettingsPath() {
+        return /databases/$(database)/documents/orgs/$(orgId)/inventarPostavke/numeriranje;
+      }
+      function configuredInventoryPrefix(category) {
+        let path = numberSettingsPath();
+        return exists(path) ? get(path).data.prefixes.get(category,categoryPrefix(category)) : categoryPrefix(category);
+      }
+      function validNumberingSettings(data) {
+        let p = data.prefixes;
+        return p is map && p.keys().hasOnly(['Armature','Cijevi','Agregati','Motorne pile','Pjenilo','Gorivo i mazivo','Osobna zaštitna oprema','Ostala oprema','Informatička oprema','Baterije i punjači','Alati']) &&
+          p.keys().size() == 11 &&
+          validInventorySeries(p['Armature']) && validInventorySeries(p['Cijevi']) &&
+          validInventorySeries(p['Agregati']) && validInventorySeries(p['Motorne pile']) &&
+          validInventorySeries(p['Pjenilo']) && validInventorySeries(p['Gorivo i mazivo']) &&
+          validInventorySeries(p['Osobna zaštitna oprema']) && validInventorySeries(p['Ostala oprema']) &&
+          validInventorySeries(p['Informatička oprema']) && validInventorySeries(p['Baterije i punjači']) &&
+          validInventorySeries(p['Alati']);
+      }
+      match /inventarPostavke/{settingsId} {
+        allow read: if permitted(orgId,'inventar',1);
+        allow create, update: if settingsId == 'numeriranje' && permitted(orgId,'inventar',2) &&
+          request.resource.data.keys().hasOnly(['prefixes','updatedAt','updatedBy']) &&
+          request.resource.data.updatedBy == request.auth.uid &&
+          request.resource.data.updatedAt == request.time && validNumberingSettings(request.resource.data);
+        allow delete: if false;
+      }
       function invNumber(prefix, seq) {
         return prefix + (seq < 10 ? '00' : seq < 100 ? '0' : '') + string(seq);
       }
@@ -1263,13 +1292,15 @@ service cloud.firestore {
       function validCounter(prefix, minSeq) {
         let data = request.resource.data;
         let seq = data.sequence;
-        let id = invNumber(prefix, seq);
+        let series = prefix == '__numeric__' ? '' : prefix;
+        let id = invNumber(series, seq);
         let path = assetPath(data.lastAssetId);
-        return validPrefix(prefix) && seq is int && seq >= minSeq && seq < minSeq + 50 &&
+        return (prefix == '__numeric__' || (prefix != '' && validInventorySeries(prefix))) && seq is int && seq >= minSeq && seq < minSeq + 50 &&
           data.keys().hasOnly(['sequence','lastAssetId','updatedAt']) &&
           data.updatedAt == request.time &&
           getAfter(path).data.inv == id &&
-          ((data.lastAssetId == id && seq == minSeq && !exists(path) &&
+          configuredInventoryPrefix(getAfter(path).data.kategorija) == series &&
+          ((validPrefix(prefix) && data.lastAssetId == id && seq == minSeq && !exists(path) &&
             getAfter(path).data.prefix == prefix && getAfter(path).data.sequence == seq) ||
            (ownsMark(id,data.lastAssetId) && getAfter(path).data.updatedAt == request.time &&
             (!exists(path) || get(path).data.inv != id)));

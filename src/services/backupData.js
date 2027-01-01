@@ -9,7 +9,7 @@ export const BACKUP_GROUPS = Object.freeze([
   {key:"vozila",label:"Vozila",description:"Podaci, fotografije, izlasci, servisi i kvarovi vozila.",collections:["vozila"]},
   {key:"kilometraza",label:"Kilometar knjižica",description:"Ručni zapisi vožnji i sažeci kilometara. Operativni izlasci nalaze se u evidenciji vozila.",collections:["kilometraza","kilometrazaStanje"]},
   {key:"odrzavanje",label:"Održavanje vozila",description:"Servisi, troškovi, planovi održavanja i sažeci. Operativni popravci nalaze se u evidenciji vozila.",collections:["odrzavanjeVozila","odrzavanjeStanje"]},
-  {key:"inventar",label:"Inventar i inventure",description:"Trenutna imovina, brojači, radne i zaključane inventure sa svim revizijama.",collections:["inventar","inventarBrojaci","inventarLokacije","inventarOznake","inventarPremjestanja","inventure"]},
+  {key:"inventar",label:"Inventar i inventure",description:"Trenutna imovina, brojači, radne i zaključane inventure sa svim revizijama.",collections:["inventar","inventarBrojaci","inventarPostavke","inventarLokacije","inventarOznake","inventarPremjestanja","inventure"]},
   {key:"zaduzenja",label:"Knjiga zaduženja i skladište",description:"Zadužena oprema i stanje skladišta.",collections:["zaduzenja","skladiste"]},
   {key:"posudbe",label:"Posudbe opreme",description:"Aktivne i završene privremene posudbe.",collections:["posudbe"]},
   {key:"kontrolna",label:"Kontrolna knjiga opreme",description:"Kontrole, probni rad i evidencija neispravnosti.",collections:["kontrolnaKnjiga"]},
@@ -31,7 +31,7 @@ export const SHEET_NAMES = {
   kalendar:"Kalendar",najamDoma:"Najmovi",kalendarOdazivi:"Odazivi",kalendarStanje:"Revizija kalendara",preglediVozila:"Pregledi vozila",pregledPredlosci:"Predlošci pregleda",gorivo:"Gorivo",osobnaOprema:"Osobni kartoni",osobnaOpremaZapisi:"Pregledi zaštitne opreme",hidranti:"Hidranti",hidrantPregledi:"Pregledi hidranata",
   org:"Društvo",clanovi:"Članovi",dogadaji:"Događaji",aktivnostiKategorije:"Kategorije aktivnosti",
   aktivnosti:"Vrste aktivnosti",oprema:"Oprema za događaje",vozila:"Vozila",kilometraza:"Kilometar knjižica",kilometrazaStanje:"Stanje kilometara",odrzavanjeVozila:"Održavanje vozila",odrzavanjeStanje:"Servisni rokovi",inventar:"Inventar",
-  inventarBrojaci:"Brojači inventara",inventarLokacije:"Lokacije opreme",inventarOznake:"Rezervirane oznake",inventarPremjestanja:"Premještanja opreme",inventure:"Inventure",stavke:"Stavke inventura",
+  inventarBrojaci:"Brojači inventara",inventarPostavke:"Postavke numeriranja",inventarLokacije:"Lokacije opreme",inventarOznake:"Rezervirane oznake",inventarPremjestanja:"Premještanja opreme",inventure:"Inventure",stavke:"Stavke inventura",
   zaduzenja:"Zaduženja",skladiste:"Skladište",posudbe:"Posudbe",kontrolnaKnjiga:"Kontrolna knjiga",
   atesti:"Atesti",izvjestajiSjednica:"Izvještaji sjednica",members:"Korisnici i dozvole",accountAudit:"Dnevnik pristupa",profileChanges:"Promjene profila"
 };
