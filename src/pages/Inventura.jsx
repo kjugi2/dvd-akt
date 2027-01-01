@@ -18,14 +18,7 @@ import InventoryQuickEntry from "./InventoryQuickEntry";
 import InventoryNameInput from "./InventoryNameInput";
 import {equipmentNameCatalog,updateEquipmentName} from "./inventoryNameSuggestions.js";
 import InventoryNumberingSettings from "./InventoryNumberingSettings";
-import {DEFAULT_INVENTORY_PREFIXES,nextInventoryNumber} from "./inventoryNumbering";
-
-const KATEGORIJE = [
-  "Armature", "Cijevi", "Agregati", "Motorne pile", "Pjenilo",
-  "Gorivo i mazivo", "Osobna zaštitna oprema", "Ostala oprema",
-  "Informatička oprema", "Baterije i punjači", "Alati",
-];
-
+import {DEFAULT_INVENTORY_PREFIXES,nextInventoryNumber,activeInventoryCategories} from "./inventoryNumbering";
 
 const JEDINICE = ["kom", "par", "komplet", "m", "l", "kg"];
 const STANJA = ["Ispravno", "Za servis", "Neispravno", "Nije pregledano"];
@@ -111,9 +104,12 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
   }, [orgId]);
   const orgName = orgInfo && orgInfo.id === orgId ? orgInfo.name : orgId || "Vatrogasno društvo";
   const [items, setItems] = useState([]);
-  const nameCatalog = useMemo(()=>equipmentNameCatalog(items,KATEGORIJE),[items]);
   const [effectiveCounters, setNumberCounters] = useState({});
-  const [numbering,setNumbering]=useState({prefixes:{...DEFAULT_INVENTORY_PREFIXES},updatedAt:null}),[numberingReady,setNumberingReady]=useState(false);
+  const [numbering,setNumbering]=useState({prefixes:{...DEFAULT_INVENTORY_PREFIXES},hidden:[],updatedAt:null}),[numberingReady,setNumberingReady]=useState(false);
+  const KATEGORIJE=useMemo(()=>activeInventoryCategories(numbering),[numbering]);
+  const allCategories=useMemo(()=>[...new Set([...KATEGORIJE,...items.map(x=>x.kategorija).filter(Boolean)])],[KATEGORIJE,items]);
+  const nameCatalog=useMemo(()=>equipmentNameCatalog(items,KATEGORIJE),[items,KATEGORIJE]);
+  const fallbackCategory=KATEGORIJE.includes("Ostala oprema")?"Ostala oprema":KATEGORIJE[0]||"";
   const [itemsReady, setItemsReady] = useState(false);
   const [countersReady, setCountersReady] = useState(false);
   const [loadError, setLoadError] = useState("");
@@ -136,7 +132,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedVehicleId = searchParams.get("vozilo") || "";
   const linkedAssetId = searchParams.get("oprema") || "";
-  useEffect(()=>{if(searchParams.get("operativa")||linkedAssetId||linkedVehicleId)setTab("assets");else if(searchParams.get("brzi"))setTab("quick");},[searchParams]);
+  useEffect(()=>{if(searchParams.get("operativa")||linkedAssetId||linkedVehicleId)setTab("assets");else if(searchParams.get("brzi"))setTab("quick");else if(searchParams.get("numeriranje"))setTab("numbering");},[searchParams]);
   const [localLocation, setLocalLocation] = useState("");
   const location = linkedVehicleId ? "vehicle:" + linkedVehicleId : localLocation;
   function setLocation(value) {
@@ -214,7 +210,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
     setError("");
     setDetailId(null);
     setManualCategory(!!item||!!preset?.kategorija);
-    setDraft(item ? { ...item,numberMode:"keep",numberInput:item.inv||"" } : { ...EMPTY,kategorija:"Ostala oprema",numberMode:"later",numberInput:"",...preset });
+    setDraft(item ? { ...item,numberMode:"keep",numberInput:item.inv||"" } : { ...EMPTY,kategorija:fallbackCategory,numberMode:"later",numberInput:"",...preset });
   }
   function closeForm() { if (busy) return; setError(""); setDraft(null); }
   function change(key, value) {
@@ -227,7 +223,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
     setError("");
   }
   function changeName(name,selected=null){
-    setDraft(old=>updateEquipmentName(old,name,nameCatalog,manualCategory,selected));
+    setDraft(old=>{const next=updateEquipmentName(old,name,nameCatalog,manualCategory,selected);return {...next,kategorija:KATEGORIJE.includes(next.kategorija)||old.id&&old.kategorija===next.kategorija?next.kategorija:fallbackCategory};});
     if(selected?.category)setManualCategory(false);
     setError("");
   }
@@ -235,7 +231,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
     e.preventDefault();
     if (busy || !ready || !canEdit) return;
     const data = Object.fromEntries(Object.entries(draft).map(([key, value]) => [key, typeof value === "string" ? value.trim() : value]));
-    if (!data.naziv || !KATEGORIJE.includes(data.kategorija) || !allLocations.includes(data.lokacija)) return setError("Unesi naziv i odaberi kategoriju i lokaciju.");
+    if (!data.naziv || !(KATEGORIJE.includes(data.kategorija)||data.id&&items.some(row=>row.id===data.id&&row.kategorija===data.kategorija)) || !allLocations.includes(data.lokacija)) return setError("Unesi naziv i odaberi kategoriju i lokaciju.");
     if (data.lokacija === "Vozila" && !vehicles.some((v) => v.id === data.voziloId)) return setError("Odaberi vozilo iz evidencije svojeg DVD-a.");
     if (data.lokacija !== "Vozila") data.voziloId = "";
     if (data.kolicina === "" || !Number.isFinite(Number(data.kolicina)) || Number(data.kolicina) < 0) return setError("Količina mora biti broj jednak ili veći od nule.");
@@ -316,7 +312,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
         <div className="inv-list-heading"><h3>Popis imovine</h3><span>{filtered.length} od {items.length} stavki</span></div>
         <div className="inv-filters">
           <input type="search" className="inv-search" placeholder="Pretraži naziv, inv. broj, lokaciju…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Pretraži inventar"/>
-          {selectFilter(category, setCategory, "Sve kategorije", KATEGORIJE)}
+          {selectFilter(category, setCategory, "Sve kategorije", allCategories)}
           <select value={location} onChange={(e) => setLocation(e.target.value)} aria-label="Sve lokacije">
             <option value="">Sve lokacije</option>
             {allLocations.filter((loc) => loc !== "Vozila").map((loc) => <option key={loc} value={loc}>{loc}</option>)}
@@ -360,7 +356,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
         </div>
       </div>
       </>}
-      {ready && tab!=="quick" && tab!=="numbering" && <InventuraIzvjestaji uid={uid} canAdmin={canAdmin} orgId={orgId} tab={tab} onTab={setTab} items={items} categories={KATEGORIJE} locations={allLocations} vehicles={vehicles} locationName={locationName} orgName={orgName} clanovi={clanovi}/>}
+      {ready && tab!=="quick" && tab!=="numbering" && <InventuraIzvjestaji uid={uid} canAdmin={canAdmin} orgId={orgId} tab={tab} onTab={setTab} items={items} categories={allCategories} locations={allLocations} vehicles={vehicles} locationName={locationName} orgName={orgName} clanovi={clanovi}/>}
       {detail && <InventoryModal title={detail.naziv} onClose={() => setDetailId(null)}>
         <div className="inv-dialog-body">
           <div className="inv-detail-summary"><span className="inv-id">{fmt(detail.inv)}</span><StatusBadge value={detail.stanje}/><span className="inv-status">{detail.status}</span></div>
@@ -397,7 +393,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
             <h4>Osnovni podaci</h4>
             <div className="inv-fields">
               {draft.id?<Field label="Naziv opreme *" wide>{input("naziv", "text", { required: true, autoFocus: true, placeholder: "npr. Tlačna cijev C52" })}</Field>:<InventoryNameInput className="inv-field inv-wide" autoFocus value={draft.naziv} catalog={nameCatalog} onChange={changeName} onSelect={option=>changeName(option.name,option)}/>}
-              <Field label="Kategorija *">{select("kategorija", KATEGORIJE, true)}</Field>
+              <Field label="Kategorija *">{select("kategorija", [...new Set([...KATEGORIJE,...(draft.id&&draft.kategorija?[draft.kategorija]:[])])], true)}</Field>
               <Field label="Inventarski broj" wide>
                 {draft.id&&draft.inv&&<small>Trenutno: {draft.inv}. QR i povijest ostaju povezani.</small>}
                 <select value={draft.numberMode} onChange={e=>change("numberMode",e.target.value)}>

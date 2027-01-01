@@ -1,3 +1,4 @@
+import {eventEquipmentName} from "../pages/eventEquipment.js";
 import {jsPDF} from "jspdf";
 import regular from "../assets/reportFont-regular.js";
 import bold from "../assets/reportFont-bold.js";
@@ -188,7 +189,7 @@ export function createEventReport({event,group=eventGroup(event),orgName,logo=nu
     table(["Ime i prezime","Vrijeme sudjelovanja"],participants.rows,[119,67],{total:[totalLabel,participants.recorded?durationLabel(participants.minutes):"Nije evidentirano"]});
   }else paragraph("Nema evidentiranih sudionika.");
   const vehicles=asArray(event.vozila).map(id=>{const v=asArray(vozila).find(x=>x.id===id);return v?[v.oznaka,v.model,v.registracija].filter(Boolean).join(" · ")||"Vozilo bez naziva":"Vozilo nije u evidenciji";});
-  const equipment=asArray(event.oprema).map(id=>asArray(oprema).find(x=>x.id===id)?.naziv||"Oprema nije u evidenciji");
+  const equipment=asArray(event.oprema).map(id=>eventEquipmentName(event,id,asArray(oprema).find(x=>x.id===id)?.naziv)||"Oprema nije u evidenciji");
   const details=interventionDetailRows(event.intervencijaDetalji).map(([label,value])=>[label==="CO₂"?"CO2":label,value]);
   if(!youthOnly)equipmentAndMedia(vehicles,equipment,details.slice(0,4));
   if(intervention&&event.intervencijaDetalji?.ostalaSredstva){fields([details[4]]);}

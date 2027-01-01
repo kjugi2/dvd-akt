@@ -29,6 +29,7 @@ import FutureCalendar from "../pages/FutureCalendar";
 import VehicleChecks from "../pages/VehicleChecks";
 import Planning from "../pages/Planning";
 import EquipmentDirectory from "../pages/EquipmentDirectory";
+import EquipmentCategories from "../pages/EquipmentCategories";
 import EquipmentLabels from "../pages/EquipmentLabels";
 import Fuel from "../pages/Fuel";
 import ProtectiveGear from "../pages/ProtectiveGear";
@@ -37,6 +38,7 @@ import Korisnici from "../pages/Korisnici";
 import SigurnosneKopije from "../pages/SigurnosneKopije";
 import {AnnouncementBoard,NotificationCenter,SocietySettings} from "../pages/Communication";
 import ReportSettings from "../pages/ReportSettings";
+import UpdateLog from "../pages/UpdateLog";
 import {isYouthOrg,moduleEnabled} from "../pages/orgMode";
 import {YouthHome,YouthRoster,YouthActivities,YouthStatistics} from "../pages/YouthWorkspace";
 import Terminal from "../pages/Terminal";
@@ -66,6 +68,8 @@ export default function AppOrgRoutes(props) {
     <Route path="/masovno-zaduzivanje" element={mayEdit(session,"zaduzenja")?<PermissionPage module="zaduzenja"><MasovnoZaduzenje {...props}/></PermissionPage>:<Navigate to={`/app/${orgId}/knjiga-zaduzenja`} replace/>}/>
     <Route path="/korisnici" element={role==="admin"?<Korisnici/>:<Navigate to={`/app/${orgId}`} replace/>}/>
     <Route path="/postavke-izvjesca" element={role==="admin"&&session.active?<ReportSettings key={orgId+":"+session.user?.uid}/>:<Navigate to={`/app/${orgId}`} replace/>}/>
+    <Route path="/kategorije-opreme" element={mayView(session,"inventar")?<EquipmentCategories key={orgId+":"+session.user?.uid}/>:<Navigate to={`/app/${orgId}`} replace/>}/>
+    <Route path="/azuriranja" element={role==="admin"&&session.active?<UpdateLog/>:<Navigate to={`/app/${orgId}`} replace/>}/>
     <Route path="/sigurnosne-kopije" element={role==="admin"&&session.active?<SigurnosneKopije key={orgId+":"+session.user?.uid}/>:<Navigate to={`/app/${orgId}`} replace/>}/>
     <Route path="*" element={<Navigate to={`/app/${orgId}`} replace/>}/>
   </Routes>;

@@ -11,6 +11,7 @@ import SessionTimeout from "./components/SessionTimeout";
 import SuperAdminGate from "./components/SuperAdminGate";
 import SuperAdmin from "./pages/SuperAdmin";
 import SuperAdminOrg from "./pages/SuperAdminOrg";
+import UpdateLog from "./pages/UpdateLog";
 
 import OrgGate from "./components/OrgGate";
 import OrgRedirect from "./components/OrgRedirect";
@@ -156,6 +157,7 @@ function AppRouter() {
         }
       >
         <Route index element={<SuperAdmin />} />
+        <Route path="azuriranja" element={<UpdateLog />} />
         <Route path=":orgId" element={<SuperAdminOrg />} />
       </Route>
 

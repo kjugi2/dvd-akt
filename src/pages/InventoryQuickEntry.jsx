@@ -7,12 +7,14 @@ import {updateEquipmentName} from "./inventoryNameSuggestions.js";
 
 const empty=()=>({naziv:"",kolicina:"1",jedinica:"kom",kategorija:"Ostala oprema",numberMode:"later",numberInput:"",proizvodac:"",model:"",serijski:"",datumNabave:"",napomena:""});
 export default function InventoryQuickEntry({prefixes,counters,options,items,categories,nameCatalog,canEdit,canDelete,onDetails,onSave,onLocation,onRemoveLocation}){
- const [key,setKey]=useState(""),[position,setPosition]=useState(""),[draft,setDraft]=useState(empty),[editor,setEditor]=useState(null),[notice,setNotice]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+ const fallback=categories.includes("Ostala oprema")?"Ostala oprema":categories[0]||"";
+ const [key,setKey]=useState(""),[position,setPosition]=useState(""),[draft,setDraft]=useState(()=>({...empty(),kategorija:fallback})),[editor,setEditor]=useState(null),[notice,setNotice]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
  const [manualCategory,setManualCategory]=useState(false);
  const nameRef=useRef(null),editorRef=useRef(null),selectedRef=useRef(null),rowId=useRef(0),selected=options.find(o=>o.key===key)||null;
  const rows=items.filter(a=>assetLocationKey(a)===key&&(!position||a.podlokacija===position));
  const put=(k,v)=>setDraft(d=>({...d,[k]:v}));
- const changeName=(name,selected=null)=>{setDraft(d=>updateEquipmentName(d,name,nameCatalog,manualCategory,selected));if(selected?.category)setManualCategory(false);};
+ const changeName=(name,selected=null)=>{setDraft(d=>{const next=updateEquipmentName(d,name,nameCatalog,manualCategory,selected);return {...next,kategorija:categories.includes(next.kategorija)?next.kategorija:fallback};});if(selected?.category)setManualCategory(false);};
+ useEffect(()=>{if(!categories.includes(draft.kategorija))setDraft(d=>({...d,kategorija:fallback}));},[categories,draft.kategorija,fallback]);
  const changeCategory=value=>{setManualCategory(true);put("kategorija",value);};
  const select=o=>{setKey(o.key);setPosition("");setError("");setNotice("");};
  useEffect(()=>{if(key)selectedRef.current?.scrollIntoView({block:"start",behavior:"smooth"});},[key]);
@@ -23,10 +25,11 @@ export default function InventoryQuickEntry({prefixes,counters,options,items,cat
   setBusy(true);setError("");setNotice("");
   try{
    const naziv=draft.naziv.trim(),kolicina=Number(draft.kolicina);
+   if(!categories.includes(draft.kategorija))throw Error("Odaberi aktivnu kategoriju.");
    if(!naziv||!Number.isFinite(kolicina)||kolicina<=0||(["kom","par","komplet"].includes(draft.jedinica)&&!Number.isInteger(kolicina)))throw Error("Unesi naziv i ispravnu pozitivnu količinu.");
    if(draft.serijski&&(kolicina!==1||draft.jedinica!=="kom"))throw Error("Serijski broj pripada jednoj stavci.");
    await onSave({...draft,naziv,kolicina,...locationValues(selected,position)});
-   setNotice("Spremljeno: "+naziv);setDraft(empty());setManualCategory(false);nameRef.current?.focus();
+   setNotice("Spremljeno: "+naziv);setDraft({...empty(),kategorija:fallback});setManualCategory(false);nameRef.current?.focus();
   }catch(e){setError(e.message);}finally{setBusy(false);}
  }
  async function saveConfig(e){

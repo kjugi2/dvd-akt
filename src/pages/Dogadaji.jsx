@@ -15,7 +15,8 @@ import { format, differenceInMinutes } from "date-fns";
 import hr from "date-fns/locale/hr";
 import "./Dogadaji.css";
 import useActiveOrg from "../hooks/useActiveOrg";
-import {mayEdit,mayDelete} from "./permissionsUtils";
+import {mayEdit,mayDelete,mayView} from "./permissionsUtils";
+import {eventEquipmentCatalog,equipmentOptions,equipmentSnapshot,eventEquipmentName} from "./eventEquipment.js";
 import {removeOperationalEvent} from "../services/evidencije";
 import {compareMembers} from "./clanoviUtils";
 import {participationCounts,participantGroups} from "./participantUtils";
@@ -37,7 +38,6 @@ import {
 
 import {
   DogadajiAPI,
-  OpremaAPI,
   AktivnostiAPI,
 } from "../services/db";
 
@@ -68,7 +68,8 @@ export default function Dogadaji({ dogadaji, clanovi, vozila, interventionsOnly=
   const [timeEditSelectedIds, setTimeEditSelectedIds] = useState([]);
 
   // žive liste
-  const [opremaList, setOpremaList] = useState([]);
+  const {data:equipmentData,readyBy:equipmentReady}=useBookData(orgId,["inventar","oprema"]);
+  const opremaList=useMemo(()=>eventEquipmentCatalog(equipmentData.inventar,equipmentData.oprema),[equipmentData.inventar,equipmentData.oprema]);
   const {data:categoryData,ready:catalogReady,error:catalogLoadError}=useBookData(orgId,["aktivnostiKategorije"]);
   const katList=useMemo(()=>regularCategories(categoryData.aktivnostiKategorije).sort((a,b)=>String(a.naziv||"").localeCompare(String(b.naziv||""),"hr")),[categoryData.aktivnostiKategorije]);
   const interventionCatalog=interventionCatalogState(categoryData.aktivnostiKategorije.find(r=>r.id===INTERVENTION_CATALOG_ID));
@@ -107,18 +108,6 @@ export default function Dogadaji({ dogadaji, clanovi, vozila, interventionsOnly=
 
   const [editId, setEditId] = useState(null);
   const formTopRef = useRef(null);
-
-  /* === Žive liste iz aktivnog DVD-a === */
-  useEffect(() => {
-    if (!orgId) return;
-    let alive = true, unsub;
-    OpremaAPI.subscribe(orgId, list => {
-      if (!alive) return;
-      setOpremaList(list.map(o => ({id:o.id,naziv:(o.naziv || "").trim()})).filter(o => o.naziv));
-    }).then(stop => { if (alive) unsub=stop; else stop?.(); })
-      .catch(error => console.error("Oprema:",error));
-    return () => { alive=false; unsub?.(); };
-  },[orgId]);
 
   // Katalog aktivnosti je malen. Jedna pretplata omogućava odabir vrste
   // bez kombiniranog Firestore indeksa i bez utrke pri promjeni kategorije.
@@ -195,14 +184,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila, interventionsOnly=
     [vozila, qVoz]
   );
 
-  const fltOpr = useMemo(
-    () =>
-      opremaList
-        .slice()
-        .sort((a, b) => a.naziv.localeCompare(b.naziv, "hr"))
-        .filter((o) => (o.naziv || "").toLowerCase().includes(qOpr.toLowerCase())),
-    [opremaList, qOpr]
-  );
+  const fltOpr=useMemo(()=>equipmentOptions(opremaList,qOpr,selOprema),[opremaList,qOpr,selOprema]);
 
   const counts=useMemo(()=>participationCounts(dogadaji||[],new Date(),editId),[dogadaji,editId,showForm]);
   const groupedMembers=useMemo(()=>participantGroups(clanovi||[],{query:qClan,group,selectedIds:selClanovi,showOtherMembers,sort:participantSort,counts}),[clanovi,qClan,group,selClanovi,showOtherMembers,participantSort,counts]);
@@ -218,21 +200,11 @@ export default function Dogadaji({ dogadaji, clanovi, vozila, interventionsOnly=
     setSelOprema((prev) => prev.filter((x) => x !== id));
   };
 
-  // === Oprema: Enter doda postojeću ili kreira novu ===
-  const onOpremaSearchKeyDown = async (e) => {
-    if (e.key !== "Enter") return;
-    const val = qOpr.trim();
-    if (!val) return;
-    try {
-      const exact = opremaList.find((o) => (o.naziv || "").toLowerCase() === val.toLowerCase());
-      const newId = exact ? exact.id : await OpremaAPI.createIfNotExists(orgId, val);
-
-      setSelOprema((prev) => (prev.includes(newId) ? prev : [...prev, newId]));
-      setQOpr("");
-    } catch (err) {
-      console.error(err);
-      alert("Ne mogu dodati opremu.");
-    }
+  // Odabire se samo postojeća oprema iz inventara; nema paralelnog stvaranja.
+  const onOpremaSearchKeyDown = (e) => {
+    if(e.key!=="Enter")return;
+    e.preventDefault();
+    if(fltOpr.length===1)pickOpremaSuggestion(fltOpr[0].id);
   };
   const pickOpremaSuggestion = (id) => {
     setSelOprema((prev) => (prev.includes(id) ? prev : [...prev, id]));
@@ -276,7 +248,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila, interventionsOnly=
       aktivnostId: houseEntry?"":vrstaId || "", aktivnostNaziv, voditelj, ...descriptionPayload(opis),
       ...(group==="intervention"||editingEvent?.intervencijaPodvrstaId||editingEvent?.intervencijaPodvrstaNaziv?{intervencijaPodvrstaId:newIntervention?subId:"",intervencijaPodvrstaNaziv:newIntervention?subName:""}:{}),
       ...(group==="intervention"?{intervencijaRucniNaziv:manual,intervencijaDetalji:normalizedDetails}:{}),
-      clanovi: selClanovi.slice(), clanoviPodmlatka:group==="youth"?youthIdsForSave(selClanovi,clanovi||[],editingEvent):[], vozila: selVozila.slice(), oprema: selOprema.slice(),
+      clanovi: selClanovi.slice(), clanoviPodmlatka:group==="youth"?youthIdsForSave(selClanovi,clanovi||[],editingEvent):[], vozila: selVozila.slice(), oprema: selOprema.slice(), opremaNazivi:equipmentSnapshot(selOprema,opremaList,editingEvent?.opremaNazivi),
       // Zadrži evidentirana vremena za članove koji i dalje sudjeluju.
       clanSudjelovanje: defaultAttendance(editingEvent,selClanovi,pocetak,kraj,defaultFull),
       tip: subName || aktivnostNaziv || manual || kategorijaNaziv || (editingEvent && !editingEvent.aktivnostKategorijaId && !editingEvent.aktivnostId && !katId && !vrstaId ? editingEvent.tip || "" : ""),
@@ -659,7 +631,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila, interventionsOnly=
                           onClick={() => removeSelOprema(id)}
                           title="Ukloni"
                         >
-                          {o ? o.naziv : id} &nbsp;×
+                          {eventEquipmentName(editingEvent,id,o?.naziv)||id} &nbsp;×
                         </button>
                       );
                     })}
@@ -669,14 +641,16 @@ export default function Dogadaji({ dogadaji, clanovi, vozila, interventionsOnly=
                 <div className="form-col">
                   <input
                     className="picker-search"
-                    placeholder="Upiši naziv opreme i Enter…" aria-label="Pretraži ili dodaj opremu"
+                    placeholder="Naziv, kategorija ili inventarni broj…" aria-label="Pretraži opremu iz inventara"
+                    disabled={!equipmentReady.inventar}
                     value={qOpr}
                     onChange={(e) => setQOpr(e.target.value)}
                     onKeyDown={onOpremaSearchKeyDown}
                   />
                 </div>
 
-                {qOpr.trim() && (
+                {!mayView(session,"inventar")?<p className="picker-empty">Za odabir opreme iz inventara potreban je pregled inventure.</p>:!equipmentReady.inventar?<p className="picker-empty">Učitavanje inventara…</p>:null}
+                {equipmentReady.inventar && qOpr.trim() && (
                   <div className="picker-list" style={{ maxHeight: 220 }}>
                     {fltOpr.slice(0, 12).map((o) => (
                       <button
@@ -692,7 +666,7 @@ export default function Dogadaji({ dogadaji, clanovi, vozila, interventionsOnly=
                     ))}
                     {fltOpr.length === 0 && (
                       <div className="picker-empty">
-                        Nema rezultata. Pritisni <b>Enter</b> za dodati “{qOpr.trim()}”.
+                        Nema rezultata u inventuri. Novu opremu prvo dodaj u inventuru.
                       </div>
                     )}
                   </div>
@@ -760,7 +734,7 @@ function EventRow({
     const v = (vozila || []).find(x => x.id === id);
     return v ? [v.model,v.registracija].filter(Boolean).join(" · ") : "Vozilo nije u evidenciji";
   });
-  const equipmentNames = (Array.isArray(d.oprema) ? d.oprema : []).map(id => (oprema || []).find(o => o.id === id)?.naziv || "Oprema nije u evidenciji");
+  const equipmentNames = (Array.isArray(d.oprema) ? d.oprema : []).map(id => eventEquipmentName(d,id,(oprema || []).find(o => o.id === id)?.naziv) || "Oprema nije u evidenciji");
   const toggle = () => setExpandedId(expanded ? null : d.id);
   return (
     <article className={"ev-event" + (expanded ? " ev-expanded" : "")}>

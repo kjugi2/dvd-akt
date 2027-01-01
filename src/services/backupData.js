@@ -1,3 +1,4 @@
+import {eventInventoryId,eventEquipmentName} from "../pages/eventEquipment.js";
 import {eventGroup,eventGroupLabel} from "../pages/dogadajiUtils.js";
 import {displayMemberRole} from "../pages/clanoviUtils.js";
 import {INTERVENTION_CATALOG_ID,interventionCatalogState,interventionChildren} from "../pages/interventionCatalog.js";
@@ -133,7 +134,7 @@ const LABELS={
   oib:"OIB",OIB:"OIB",email:"E-mail",telefon:"Telefon",mobitel:"Mobitel",cin:"Čin",specijalnosti:"Specijalnosti",
   lijecnickiDatum:"Datum liječničkog",lijecnicki:"Liječnički vrijedi do",duznosti:"Dužnosti",
   naziv:"Naziv",opis:"Opis",opisRich:"Oblikovani opis (izvor)",vrstaDogadajaVersion:"Verzija razvrstavanja",datum:"Datum",date:"Datum",pocetak:"Početak",kraj:"Završetak",
-  clanovi:"Sudionici",vozila:"Vozila",oprema:"Oprema",clanSudjelovanje:"Vremena članova",
+  clanovi:"Sudionici",vozila:"Vozila",oprema:"Oprema",opremaNazivi:"Nazivi opreme u trenutku događaja",clanSudjelovanje:"Vremena članova",
   clanoviPodmlatka:"Podmladak",minutes:"Minute",kategorija:"Kategorija",kategorijaId:"ID kategorije",aktivnostId:"ID aktivnosti",
   kolicinaVode:"Količina vode (l)",kolicinaPjenila:"Količina pjenila (l)",vrstaPumpe:"Vrsta pumpe",intervencijaPodvrstaId:"ID podvrste intervencije",brojDojavnice:"Broj dojavnice",intervencijaVrsta:"Oznaka intervencije",razlogUlaska:"Razlog ulaska",voziloFotoId:"ID fotografije vozila",intervencijaRucniNaziv:"Dodatni naziv intervencije",intervencijaDetalji:"Sredstva za gašenje i službe",intervencijaFotoCount:"Broj fotografija",intervencijaPodvrstaNaziv:"Podvrsta intervencije",
   vrstaDogadaja:"Skupina događaja",aktivnostKategorijaNaziv:"Kategorija aktivnosti",aktivnostNaziv:"Vrsta aktivnosti",aktivnostKategorijaId:"ID kategorije aktivnosti",voditelj:"Voditelj",vrsta:"Vrsta",tip:"Tip",model:"Model",registracija:"Registracija",oznaka:"Oznaka",
@@ -175,6 +176,7 @@ export function backupSheets(backup){
   const people=names(c.clanovi,d=>[d.ime,d.prezime].filter(Boolean).join(" "));
   const vehicles=names(c.vozila,d=>[d.oznaka,d.model,d.registracija].filter(Boolean).join(" "));
   const equipment=names(c.oprema,d=>d.naziv);
+  (c.inventar||[]).forEach(r=>equipment.set(eventInventoryId(r.id),r.data.naziv+(r.data.inv?" ("+r.data.inv+")":"")));
   const fields=(name,records)=>{
     const rows=records.map(r=>r.data);
     const keys=[...new Set(rows.flatMap(d=>Object.keys(d)))].sort((a,b)=>{
@@ -208,7 +210,7 @@ export function backupSheets(backup){
       if(key==="clanovi")return {...r,data:{...r.data,uloga:displayMemberRole(r.data.uloga)}};
       if(key!=="dogadaji")return r;
       const resolve=(v,map)=>Array.isArray(v)?v.map(id=>map.get(id)||id):v;
-      return {...r,data:{...r.data,vrstaDogadaja:eventGroupLabel(eventGroup(r.data,(c.aktivnostiKategorije||[]).map(x=>({...x.data,id:x.id})),(c.aktivnosti||[]).map(x=>({...x.data,id:x.id})))),...(r.data.intervencijaVrsta?{intervencijaVrsta:({real:"Prava",internal:"Interna"}[r.data.intervencijaVrsta]||r.data.intervencijaVrsta)}:{}),clanovi:resolve(r.data.clanovi,people),vozila:resolve(r.data.vozila,vehicles),oprema:resolve(r.data.oprema,equipment)}};
+      return {...r,data:{...r.data,vrstaDogadaja:eventGroupLabel(eventGroup(r.data,(c.aktivnostiKategorije||[]).map(x=>({...x.data,id:x.id})),(c.aktivnosti||[]).map(x=>({...x.data,id:x.id})))),...(r.data.intervencijaVrsta?{intervencijaVrsta:({real:"Prava",internal:"Interna"}[r.data.intervencijaVrsta]||r.data.intervencijaVrsta)}:{}),clanovi:resolve(r.data.clanovi,people),vozila:resolve(r.data.vozila,vehicles),oprema:Array.isArray(r.data.oprema)?r.data.oprema.map(id=>eventEquipmentName(r.data,id,equipment.get(id))||id):r.data.oprema}};
     });
     fields(SHEET_NAMES[key]||key,display);
     if(key==="aktivnostiKategorije"){

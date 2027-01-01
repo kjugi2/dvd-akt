@@ -1,3 +1,4 @@
+import {eventEquipmentName} from "./eventEquipment.js";
 // Izračuni prikaza; ne mijenjaju postojeće Firestore zapise.
 export const foldText = (value) => String(value ?? "").toLocaleLowerCase("hr")
   .normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/đ/g, "d").trim();
@@ -116,7 +117,7 @@ export function filterEvents(events, {query="", year="", month="", category="", 
       event.voditelj, event.opis, event.brojDojavnice, event.razlogUlaska, eventGroup(event,cats,activities)==="intervention"?interventionKindLabel(event):"",
       ...memberIds(event).map(id => names.get(id)),
       ...(Array.isArray(event.vozila) ? event.vozila.map(id => cars.get(id)) : []),
-      ...(Array.isArray(event.oprema) ? event.oprema.map(id => equipment.get(id)) : []),
+      ...(Array.isArray(event.oprema) ? event.oprema.map(id => eventEquipmentName(event,id,equipment.get(id))) : []),
     ].map(foldText).join(" ");
     return term.split(/\s+/).every(word => search.includes(word));
   });

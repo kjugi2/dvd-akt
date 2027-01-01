@@ -1188,10 +1188,22 @@ service cloud.firestore {
         let path = numberSettingsPath();
         return exists(path) ? get(path).data.prefixes.get(category,categoryPrefix(category)) : categoryPrefix(category);
       }
+      function knownInventoryCategory(category) {
+        let path = numberSettingsPath();
+        return category is string && category.size() > 0 && category.size() <= 80 &&
+          (categoryPrefix(category) != '' || (exists(path) && category in get(path).data.prefixes));
+      }
+      function activeInventoryCategory(category) {
+        let path = numberSettingsPath();
+        return knownInventoryCategory(category) && validInventorySeries(configuredInventoryPrefix(category)) &&
+          (!exists(path) || !(category in get(path).data.get('hidden',[])));
+      }
       function validNumberingSettings(data) {
         let p = data.prefixes;
-        return p is map && p.keys().hasOnly(['Armature','Cijevi','Agregati','Motorne pile','Pjenilo','Gorivo i mazivo','Osobna zaštitna oprema','Ostala oprema','Informatička oprema','Baterije i punjači','Alati']) &&
-          p.keys().size() == 11 &&
+        return p is map && p.keys().hasAll(['Armature','Cijevi','Agregati','Motorne pile','Pjenilo','Gorivo i mazivo','Osobna zaštitna oprema','Ostala oprema','Informatička oprema','Baterije i punjači','Alati']) &&
+          p.keys().size() <= 100 && data.get('hidden',[]) is list &&
+          p.keys().hasAll(data.get('hidden',[])) && data.get('hidden',[]).size() < p.keys().size() &&
+          data.get('hidden',[]).toSet().size() == data.get('hidden',[]).size() &&
           validInventorySeries(p['Armature']) && validInventorySeries(p['Cijevi']) &&
           validInventorySeries(p['Agregati']) && validInventorySeries(p['Motorne pile']) &&
           validInventorySeries(p['Pjenilo']) && validInventorySeries(p['Gorivo i mazivo']) &&
@@ -1202,9 +1214,14 @@ service cloud.firestore {
       match /inventarPostavke/{settingsId} {
         allow read: if permitted(orgId,'inventar',1);
         allow create, update: if settingsId == 'numeriranje' && permitted(orgId,'inventar',2) &&
-          request.resource.data.keys().hasOnly(['prefixes','updatedAt','updatedBy']) &&
+          request.resource.data.keys().hasOnly(['prefixes','hidden','updatedAt','updatedBy']) &&
           request.resource.data.updatedBy == request.auth.uid &&
-          request.resource.data.updatedAt == request.time && validNumberingSettings(request.resource.data);
+          request.resource.data.updatedAt == request.time && validNumberingSettings(request.resource.data) &&
+          (canAdmin(orgId) || (request.resource.data.get('hidden',[]) == [] &&
+            request.resource.data.prefixes.keys().size() == 11 && resource == null) ||
+            (resource != null && request.resource.data.prefixes.keys().toSet() == resource.data.prefixes.keys().toSet() &&
+              request.resource.data.get('hidden',[]) == resource.data.get('hidden',[]))) &&
+          (resource == null || request.resource.data.prefixes.keys().hasAll(resource.data.prefixes.keys()));
         allow delete: if false;
       }
       function invNumber(prefix, seq) {
@@ -1232,7 +1249,7 @@ service cloud.firestore {
         return (legacyIdentity(data,assetId) || (stableAssetId(assetId) && data.prefix == '' && data.sequence == 0)) &&
           (validCode(data.inv) || (stableAssetId(assetId) && data.inv == '')) &&
           data.naziv is string && data.naziv.size() > 0 &&
-          categoryPrefix(data.kategorija) != '' &&
+          knownInventoryCategory(data.kategorija) &&
           (data.kolicina is int || data.kolicina is float) && data.kolicina >= 0 &&
           data.jedinica in ['kom', 'par', 'komplet', 'm', 'l', 'kg'] &&
           data.lokacija is string && data.lokacija.size() > 0 && data.lokacija.size() <= 100 &&
@@ -1275,7 +1292,7 @@ service cloud.firestore {
       match /inventar/{assetId} {
         allow read: if permitted(orgId,'inventar',1);
         allow create: if permitted(orgId,'inventar',2) &&
-          validAsset(request.resource.data, assetId) &&
+          validAsset(request.resource.data, assetId) && activeInventoryCategory(request.resource.data.kategorija) &&
           request.resource.data.get('previousInv',[]) == [] && request.resource.data.get('movementId','') == '' &&
           request.resource.data.createdAt == request.time &&
           request.resource.data.createdBy == request.auth.uid &&
@@ -1292,6 +1309,7 @@ service cloud.firestore {
            request.resource.data.diff(resource.data).affectedKeys().hasAny(['operativniKvarovi']) &&
            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['operativniKvarovi','status','stanje','updatedAt','updatedBy']))) &&
           validAsset(request.resource.data, assetId) &&
+          (request.resource.data.kategorija == resource.data.kategorija || activeInventoryCategory(request.resource.data.kategorija)) &&
           validRenumber(resource.data,request.resource.data,assetId) &&
           validMove(resource.data,request.resource.data,assetId) &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['prefix','sequence','createdAt','createdBy']) &&

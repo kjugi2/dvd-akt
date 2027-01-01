@@ -3,7 +3,7 @@ import {DEFAULT_INVENTORY_PREFIXES,NUMERIC_COUNTER} from "../src/pages/inventory
 const testGrants=Object.fromEntries(KEYS.map(key=>[key,3]));
 // Isključivo Firestore Emulator. Ne može koristiti projekt firetrack-d9b65.
 import assert from "node:assert/strict";
-import { saveAsset, saveLocation, editInventoryLocation, removeInventoryLocation, saveNumberingSettings, createInventory, saveInventory, closeInventory, loadInventories } from "../src/services/inventar.js";
+import { saveAsset, saveLocation, editInventoryLocation, removeInventoryLocation, saveNumberingSettings, changeInventoryCategory, createInventory, saveInventory, closeInventory, loadInventories } from "../src/services/inventar.js";
 import { locationOptions, locationEditPlan, locationConfigId } from "../src/pages/inventoryLocations.js";
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
@@ -216,6 +216,26 @@ try {
   ]);
   assert.deepEqual((await Promise.all(together.map(numberOf))).sort(),["ML-006","ML-007"]);
   passed+=9;console.log("OK: Prilagođeni prefiksi, zajednički brojač, numeriranje bez slova, očuvanje oznaka i nastavak prethodne serije.");
+  // Dinamičke kategorije i ista konfiguracija numeriranja po društvu.
+  const categorySettings=async()=>{const v=(await getDoc(prefsRef)).data();return {...v,hidden:v.hidden||[]};};
+  await changeInventoryCategory(other,orgId,"other",await categorySettings(),"add","","Hidraulični alati","HA-");
+  const categoryItem=await saveAsset(other,orgId,"other",{...flex,kategorija:"Hidraulični alati",lokacija:"Kategorije test",numberMode:"auto"});
+  const categoryItemRef=doc(other,"orgs",orgId,"inventar",categoryItem);
+  assert.equal(await numberOf(categoryItem),"HA-001");
+  await changeInventoryCategory(other,orgId,"other",await categorySettings(),"rename","Hidraulični alati","Tehnička oprema");
+  assert.equal((await getDoc(categoryItemRef)).data().kategorija,"Tehnička oprema");
+  assert.equal(await numberOf(categoryItem),"HA-001");
+  await assert.rejects(saveAsset(other,orgId,"other",{...flex,kategorija:"Hidraulični alati",numberMode:"later"}),/aktivnu kategoriju/);
+  const oldSettings=await categorySettings();
+  await changeInventoryCategory(other,orgId,"other",oldSettings,"hide","Tehnička oprema","Armature");
+  assert.equal((await getDoc(categoryItemRef)).data().kategorija,"Armature");
+  assert.equal(await numberOf(categoryItem),"HA-001");
+  await changeInventoryCategory(other,orgId,"other",await categorySettings(),"restore","Tehnička oprema");
+  assert.equal(await numberOf(await saveAsset(other,orgId,"other",{...flex,kategorija:"Tehnička oprema",lokacija:"Kategorije test",numberMode:"auto"})),"HA-002");
+  const memberPrefs=doc(member,"orgs","dvd-a","inventarPostavke","numeriranje");
+  await deny("Član ne dodaje kategorije bez administratorskih ovlasti",setDoc(memberPrefs,{prefixes:{...DEFAULT_INVENTORY_PREFIXES,Nova:"N"},hidden:[],updatedAt:serverTimestamp(),updatedBy:"member"}));
+  await deny("Član ne skriva kategorije bez administratorskih ovlasti",setDoc(memberPrefs,{prefixes:DEFAULT_INVENTORY_PREFIXES,hidden:["Armature"],updatedAt:serverTimestamp(),updatedBy:"member"}));
+  passed+=7;console.log("OK: Dinamičke kategorije, premještanje stavki bez promjene oznaka i nastavak zajedničkog brojača.");
   // Uređivač lokacija: promjene zauzetih pozicija ne brišu opremu ni povijest.
   const readRows=async key=>(await getDocs(collection(other,"orgs",orgId,key))).docs.map(d=>({...d.data(),id:d.id}));
   const readLocation=async name=>locationOptions(await readRows("inventarLokacije"),[],await readRows("inventar")).find(o=>o.name===name);

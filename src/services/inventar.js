@@ -8,7 +8,7 @@ import {
 import {locationChanged,normalizeInventoryCode,locationPayload,locationConfigId,assetLocationKey,locationKey,locationEditPlan} from "../pages/inventoryLocations.js";
 import {currentFault,inventoryFaultStatus} from "../pages/operativaUtils.js";
 
-import {DEFAULT_INVENTORY_PREFIXES,normalizeNumberingSettings,validateNumberingSettings,inventorySeries,formatInventoryNumber} from "../pages/inventoryNumbering.js";
+import {DEFAULT_INVENTORY_PREFIXES,normalizeNumberingSettings,validateCategorySettings,normalizeHiddenCategories,categoryPlan,activeInventoryCategories,inventorySeries,formatInventoryNumber} from "../pages/inventoryNumbering.js";
 export const INV_PREFIX = DEFAULT_INVENTORY_PREFIXES;
 
 const orgCollection = (db, orgId, name) => collection(db, "orgs", orgId, name);
@@ -30,17 +30,36 @@ export function observeCounters(db, orgId, next, error) {
 const numberingRef=(db,orgId)=>doc(orgCollection(db,orgId,"inventarPostavke"),"numeriranje");
 export function observeNumberingSettings(db,orgId,next,error){
   return onSnapshot(numberingRef(db,orgId),{includeMetadataChanges:true},snap=>{
-    if(!snap.metadata.hasPendingWrites)next({prefixes:normalizeNumberingSettings(snap.data()?.prefixes),updatedAt:snap.data()?.updatedAt||null});
+    if(!snap.metadata.hasPendingWrites&&!snap.metadata.fromCache){const prefixes=normalizeNumberingSettings(snap.data()?.prefixes);next({prefixes,hidden:normalizeHiddenCategories(snap.data()?.hidden,prefixes),updatedAt:snap.data()?.updatedAt||null});}
   },error);
 }
-export async function saveNumberingSettings(db,orgId,uid,prefixes,expectedUpdatedAt=null){
-  const values=validateNumberingSettings(prefixes),ref=numberingRef(db,orgId);
+export async function saveNumberingSettings(db,orgId,uid,prefixes,expectedUpdatedAt=null,hidden){
+  const ref=numberingRef(db,orgId);
   await runTransaction(db,async tx=>{
-    const current=(await tx.get(ref)).data()?.updatedAt||null;
-    if(current? !expectedUpdatedAt||!current.isEqual(expectedUpdatedAt) : expectedUpdatedAt)
+    const current=(await tx.get(ref)).data(),version=current?.updatedAt||null;
+    if(version? !expectedUpdatedAt||!version.isEqual(expectedUpdatedAt) : expectedUpdatedAt)
       throw Error("Postavke je netko promijenio. Ponovno otvori karticu numeriranja.");
-    tx.set(ref,{prefixes:values,...audit(uid)});
+    const values=validateCategorySettings(prefixes,hidden??current?.hidden??[]);
+    tx.set(ref,{...values,...audit(uid)});
   });
+}
+// Skrivanje/preimenovanje prvo zatvara staru kategoriju za novi unos.
+// Oprema se premješta zasebnim transakcijama; identitet i oznake ostaju isti.
+export async function changeInventoryCategory(db,orgId,uid,settings,action,name,target,prefix){
+  const plan=categoryPlan(settings,action,name,target,prefix);
+  if(action!=="move")await saveNumberingSettings(db,orgId,uid,plan.prefixes,settings.updatedAt,plan.hidden);
+  if(!plan.moveTo)return 0;
+  let moved=0;
+  try{
+    const rows=(await liveAssets(db,orgId)).filter(row=>row.kategorija===name);
+    for(const row of rows){
+      await saveAsset(db,orgId,uid,{id:row.id,updatedAt:row.updatedAt,kategorija:plan.moveTo});
+      moved++;
+    }
+    return moved;
+  }catch(error){
+    throw Error("Premješteno stavki: "+moved+". Preostala oprema i inventarni brojevi su sačuvani. Ponovno odaberi premještanje skrivene kategorije. "+error.message);
+  }
 }
 export function observeLocations(db,orgId,next,error){
   return onSnapshot(orgCollection(db,orgId,"inventarLokacije"),snap=>next(docs(snap)),error);
@@ -120,8 +139,10 @@ export async function saveAsset(db, orgId, uid, data) {
   const values = pick(data, assetFields);
   if (data.numberMode || data.id) return saveFlexibleAsset(db,orgId,uid,data,values);
   const prefix = INV_PREFIX[data.kategorija];
-  if (!prefix) throw new Error("Odaberi kategoriju.");
   const settings=await getDocFromServer(numberingRef(db,orgId));
+  const configured={prefixes:normalizeNumberingSettings(settings.data()?.prefixes),hidden:settings.data()?.hidden||[]};
+  if(!activeInventoryCategories(configured).includes(data.kategorija))throw Error("Odaberi aktivnu kategoriju.");
+  if(!prefix)return saveFlexibleAsset(db,orgId,uid,{...data,numberMode:"auto"},values);
   // Stari pozivi bez numberMode zadržavaju klasičan identitet samo dok je
   // odabrana zadana serija; prilagođena oznaka koristi stabilan identitet.
   if(inventorySeries(data.kategorija,settings.data()?.prefixes).prefix!==prefix)
@@ -174,8 +195,11 @@ async function saveFlexibleAsset(db,orgId,uid,data,values){
     if(current&&data.updatedAt&&!current.updatedAt?.isEqual(data.updatedAt))throw Error("Stavku je netko izmijenio. Ponovno otvori uređivanje.");
     if(current&&currentFault(current)&&(("stanje" in values&&values.stanje!==current.stanje)||("status" in values&&values.status!==current.status)))throw Error("Prvo evidentiraj popravak otvorenog kvara.");
     if(current&&values.status!=="Rashodovano"&&inventoryFaultStatus(current)!==inventoryFaultStatus({...current,...values}))throw Error("Promjenu neispravnosti evidentiraj kroz prijavu kvara ili popravka.");
-    let inv=current?.inv||"",counter=null,sequence=0,markRef=null,mark=null;
     const mode=data.numberMode||"keep";
+    const category=values.kategorija||current?.kategorija;
+    const settings=(!current||category!==current.kategorija||mode==="auto")?await tx.get(numberingRef(db,orgId)):null;
+    if(settings&&(!current||category!==current.kategorija)&&!activeInventoryCategories({prefixes:normalizeNumberingSettings(settings.data()?.prefixes),hidden:settings.data()?.hidden||[]}).includes(category))throw Error("Odaberi aktivnu kategoriju opreme.");
+    let inv=current?.inv||"",counter=null,sequence=0,markRef=null,mark=null;
     async function checkCode(code){
       const index=doc(marks,code),oldRef=doc(col,code);
       const [m,old]=await Promise.all([tx.get(index),tx.get(oldRef)]);
@@ -188,8 +212,7 @@ async function saveFlexibleAsset(db,orgId,uid,data,values){
       markRef=result.index;mark=result.m;
     }
     if(mode==="auto"){
-      const settings=await tx.get(numberingRef(db,orgId));
-      const {prefix,key}=inventorySeries(values.kategorija||current?.kategorija,settings.data()?.prefixes);
+      const {prefix,key}=inventorySeries(category,settings?.data()?.prefixes);
       counter=doc(orgCollection(db,orgId,"inventarBrojaci"),key);
       const count=await tx.get(counter);sequence=count.exists()?count.data().sequence:0;
       let found=false;
