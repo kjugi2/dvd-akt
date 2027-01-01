@@ -4,7 +4,9 @@ export const DEFAULT_INVENTORY_PREFIXES=Object.freeze({
  "Pjenilo":"P","Gorivo i mazivo":"GM","Osobna zaštitna oprema":"OZO",
  "Ostala oprema":"OO","Informatička oprema":"IO","Baterije i punjači":"BP","Alati":"AL",
 });
-export const NUMERIC_COUNTER="__numeric__";
+// Firestore reserves identifiers of the form __.*__. This key is outside
+// the user prefix alphabet but is a valid document ID.
+export const NUMERIC_COUNTER="numeric-series";
 const valid=v=>typeof v==="string"&&/^(?:[A-Z]{1,8}-?)?$/.test(v);
 export function normalizePrefix(value){
  if(typeof value!=="string")throw Error("Prefiks mora biti tekst.");

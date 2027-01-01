@@ -1292,10 +1292,10 @@ service cloud.firestore {
       function validCounter(prefix, minSeq) {
         let data = request.resource.data;
         let seq = data.sequence;
-        let series = prefix == '__numeric__' ? '' : prefix;
+        let series = prefix == 'numeric-series' ? '' : prefix;
         let id = invNumber(series, seq);
         let path = assetPath(data.lastAssetId);
-        return (prefix == '__numeric__' || (prefix != '' && validInventorySeries(prefix))) && seq is int && seq >= minSeq && seq < minSeq + 50 &&
+        return (prefix == 'numeric-series' || (prefix != '' && validInventorySeries(prefix))) && seq is int && seq >= minSeq && seq < minSeq + 50 &&
           data.keys().hasOnly(['sequence','lastAssetId','updatedAt']) &&
           data.updatedAt == request.time &&
           getAfter(path).data.inv == id &&

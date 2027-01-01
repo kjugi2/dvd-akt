@@ -15,6 +15,9 @@ test("Kategorije s istim prefiksom dijele brojač; vraćanje starog nastavlja nj
  assert.equal(nextInventoryNumber("Armature",{"DVD-":15,A:45},settings),"DVD-016");
  assert.equal(nextInventoryNumber("Armature",{"DVD-":15,A:45},DEFAULT_INVENTORY_PREFIXES),"A046");
  assert.equal(inventorySeries("Alati",{Alati:""}).key,NUMERIC_COUNTER);
+ assert(!/^__.*__$/.test(NUMERIC_COUNTER),"Firestore ne dopušta rezervirane ID-eve dokumenata");
+ assert(!NUMERIC_COUNTER.includes("/"));
+ assert.throws(()=>normalizePrefix(NUMERIC_COUNTER));
 });
 test("Prihvaćaju se samo sigurni prefiksi, puna konfiguracija i postojeće kategorije",()=>{
  assert.equal(normalizePrefix(" vat- "),"VAT-");
