@@ -3,7 +3,8 @@ import {DEFAULT_INVENTORY_PREFIXES,NUMERIC_COUNTER} from "../src/pages/inventory
 const testGrants=Object.fromEntries(KEYS.map(key=>[key,3]));
 // Isključivo Firestore Emulator. Ne može koristiti projekt firetrack-d9b65.
 import assert from "node:assert/strict";
-import { saveAsset, saveLocation, saveNumberingSettings, createInventory, saveInventory, closeInventory, loadInventories } from "../src/services/inventar.js";
+import { saveAsset, saveLocation, editInventoryLocation, removeInventoryLocation, saveNumberingSettings, createInventory, saveInventory, closeInventory, loadInventories } from "../src/services/inventar.js";
+import { locationOptions, locationEditPlan, locationConfigId } from "../src/pages/inventoryLocations.js";
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
 import { doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "firebase/firestore";
@@ -215,6 +216,44 @@ try {
   ]);
   assert.deepEqual((await Promise.all(together.map(numberOf))).sort(),["ML-006","ML-007"]);
   passed+=9;console.log("OK: Prilagođeni prefiksi, zajednički brojač, numeriranje bez slova, očuvanje oznaka i nastavak prethodne serije.");
+  // Uređivač lokacija: promjene zauzetih pozicija ne brišu opremu ni povijest.
+  const readRows=async key=>(await getDocs(collection(other,"orgs",orgId,key))).docs.map(d=>({...d.data(),id:d.id}));
+  const readLocation=async name=>locationOptions(await readRows("inventarLokacije"),[],await readRows("inventar")).find(o=>o.name===name);
+  const renameLocation=async (oldName,name,rows)=>{
+    const original=await readLocation(oldName),assets=await readRows("inventar");
+    const plan=locationEditPlan(original,name,"",rows,assets);
+    await editInventoryLocation(other,orgId,"other",{original,name,vehicleId:"",rows,approvedMoves:plan.moves});
+  };
+  await saveLocation(other,orgId,"other",{name:"Test polica",vehicleId:"",positions:["Boks 1","Boks 2"]});
+  const positionAsset=await saveAsset(other,orgId,"other",{...flex,lokacija:"Test polica",podlokacija:"Boks 1",numberMode:"manual",numberInput:"TEST-P1"});
+  const posRef=doc(other,"orgs",orgId,"inventar",positionAsset);
+  const original=await readLocation("Test polica");
+  await assert.rejects(removeInventoryLocation(other,orgId,"other",original),/premjesti opremu/);
+  const rows=[{original:"Boks 1",name:"Prednji boks"},{original:"Boks 2",name:"Boks 2"}];
+  await renameLocation("Test polica","Test polica",rows);
+  assert.equal((await getDoc(posRef)).data().podlokacija,"Prednji boks");
+  await renameLocation("Test polica","Test polica",[{original:"Boks 2",name:"Boks 2"}]);
+  assert.equal((await getDoc(posRef)).data().podlokacija,"");
+  await renameLocation("Test polica","Novo spremište",[{original:"Boks 2",name:"Boks 2"}]);
+  const finalAsset=(await getDoc(posRef)).data();
+  assert.equal(finalAsset.lokacija,"Novo spremište");assert.equal(finalAsset.inv,"TEST-P1");
+  assert(!(await readLocation("Test polica")));
+  assert.equal((await readRows("inventarPremjestanja")).filter(m=>m.assetId===positionAsset).length,3);
+  const unused=await readLocation("Ured");
+  await removeInventoryLocation(other,orgId,"other",unused);
+  assert(!(await readLocation("Ured")));
+  const hiddenRef=doc(other,"orgs",orgId,"inventarLokacije",locationConfigId("Ured"));
+  assert.equal((await getDoc(hiddenRef)).data().hidden,true);
+  await env.withSecurityRulesDisabled(async c=>{
+    await setDoc(doc(c.firestore(),"userIndex","inventory-editor@example.test"),{email:"inventory-editor@example.test",orgId,role:"member",active:true});
+    await setDoc(doc(c.firestore(),"orgs",orgId,"members","inventory-editor@example.test"),{email:"inventory-editor@example.test",role:"member",active:true,permissions:{inventar:2}});
+  });
+  const inventoryEditor=auth("inventory-editor","inventory-editor@example.test");
+  const invalidHidden={name:"Skladište",vehicleId:"",positions:[],hidden:true,updatedAt:serverTimestamp(),updatedBy:"inventory-editor"};
+  await deny("Samo ovlašteni mogu ukloniti lokacije",setDoc(doc(inventoryEditor,"orgs",orgId,"inventarLokacije",locationConfigId("Skladište")),invalidHidden));
+  await deny("Drugi DVD ne može ukloniti lokaciju",setDoc(doc(member,"orgs",orgId,"inventarLokacije",locationConfigId("Skladište")),{...invalidHidden,updatedBy:"member"}));
+  await deny("Uklonjena lokacija ne može imati pozicije",setDoc(hiddenRef,{...invalidHidden,name:"Ured",positions:["Polica"],updatedBy:"other"}));
+  passed+=9;console.log("OK: Uređivanje zadanih i zauzetih pozicija, premještanje bez gubitka opreme, povijest i dozvole.");
   console.log("PROLAZ: " + passed + " sigurnosnih i funkcionalnih provjera.");
 } finally {
   await env.cleanup();

@@ -1,7 +1,7 @@
 // FireTrack – inventar društva u Firestoreu
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { doc, getDoc, deleteDoc } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import useActiveOrg from "../hooks/useActiveOrg";
 import useBookData from "../hooks/useBookData";
@@ -11,9 +11,9 @@ import InventuraIzvjestaji, { printAssetList } from "./InventuraIzvjestaji";
 import "./InventuraUI.css";
 import {OperationalSection} from "../components/OperationalUI";
 import {currentFault} from "./operativaUtils";
-import { observeAssets, observeCounters, observeLocations, observeNumberingSettings, saveNumberingSettings, saveLocation, saveAsset } from "../services/inventar";
+import { observeAssets, observeCounters, observeLocations, observeNumberingSettings, saveNumberingSettings, editInventoryLocation, removeInventoryLocation, saveAsset } from "../services/inventar";
 
-import {locationOptions,locationValues,assetLocationKey,locationKey} from "./inventoryLocations";
+import {locationOptions,locationValues,assetLocationKey} from "./inventoryLocations";
 import InventoryQuickEntry from "./InventoryQuickEntry";
 import InventoryNameInput from "./InventoryNameInput";
 import {equipmentNameCatalog,updateEquipmentName} from "./inventoryNameSuggestions.js";
@@ -27,14 +27,6 @@ const KATEGORIJE = [
 ];
 
 
-const LOKACIJE = ["Spremište", "Ured", "Skladište", "Vozila"];
-const PODLOKACIJE = {
-  "Spremište": ["Ormar 1", "Ormar 2", "Polica 1", "Polica 2", "Vješalica", "Podna zona"],
-  "Ured": ["Radni stol", "Ormarić", "Polica", "Ladica", "Zid"],
-  "Skladište": ["Regal 1", "Regal 2", "Regal 3", "Polica 1", "Polica 2", "Kutija", "Podna zona"],
-  "Vozila": ["Kabina vozača", "Kabina posade", "L1 – lijevi spremnik 1", "L2 – lijevi spremnik 2", "L3 – lijevi spremnik 3",
-    "D1 – desni spremnik 1", "D2 – desni spremnik 2", "D3 – desni spremnik 3", "Stražnji spremnik", "Krov"],
-};
 const JEDINICE = ["kom", "par", "komplet", "m", "l", "kg"];
 const STANJA = ["Ispravno", "Za servis", "Neispravno", "Nije pregledano"];
 const STATUSI = ["U uporabi", "Na skladištu", "Zaduženo", "Na servisu", "Izvan uporabe", "Rashodovano"];
@@ -313,7 +305,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
       <nav className="inv-tabs" aria-label="Inventura">
         {[["quick","Brzi unos i lokacije"],["assets", "Popis imovine"], ["count", "Provođenje inventure"], ["archive", "Arhiva inventura"],["numbering","Inventarni brojevi"]].map(([key, label]) => <button key={key} type="button" className={"inv-tab" + (tab === key ? " inv-active" : "")} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
       </nav>
-      {tab==="quick"&&ready&&<InventoryQuickEntry prefixes={numbering.prefixes} counters={effectiveCounters} options={options} items={items} categories={KATEGORIJE} nameCatalog={nameCatalog} canEdit={canEdit} canDelete={mayDelete(session,"inventar")} onDetails={id=>setDetailId(id)} onSave={data=>saveAsset(db,orgId,uid,{...EMPTY,...data})} onLocation={entry=>saveLocation(db,orgId,uid,entry)} onRemoveLocation={entry=>deleteDoc(doc(db,"orgs",orgId,"inventarLokacije",entry.id))}/> }
+      {tab==="quick"&&ready&&<InventoryQuickEntry prefixes={numbering.prefixes} counters={effectiveCounters} options={options} items={items} categories={KATEGORIJE} nameCatalog={nameCatalog} canEdit={canEdit} canDelete={mayDelete(session,"inventar")} onDetails={id=>setDetailId(id)} onSave={data=>saveAsset(db,orgId,uid,{...EMPTY,...data})} onLocation={entry=>editInventoryLocation(db,orgId,uid,entry)} onRemoveLocation={entry=>removeInventoryLocation(db,orgId,uid,entry)}/> }
       {tab==="numbering"&&ready&&<InventoryNumberingSettings settings={numbering} counters={effectiveCounters} canEdit={canEdit} onSave={(prefixes,expected)=>saveNumberingSettings(db,orgId,uid,prefixes,expected)}/>}
       {tab === "assets" && <OperationalSection orgId={orgId} scope="equipment" linkedId={linkedAssetId}/>}
       {tab === "assets" && ready && <>
@@ -431,7 +423,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
               </Field>}
               <Field label="Podlokacija / pozicija">
                 {input("podlokacija", "text", { list: "inv-positions", placeholder: draft.lokacija ? "Odaberi ili upiši vlastitu poziciju" : "Prvo odaberi lokaciju", disabled: !draft.lokacija })}
-                <datalist id="inv-positions">{([...new Set([...(options.find(o=>o.key===assetLocationKey(draft))?.positions||[]),...(PODLOKACIJE[draft.lokacija]||[])])]).map((p) => <option key={p} value={p}/>)}</datalist>
+                <datalist id="inv-positions">{(options.find(o=>o.key===assetLocationKey(draft))?.positions||[]).map((p) => <option key={p} value={p}/>)}</datalist>
               </Field>
               <Field label="Količina *">{input("kolicina", "number", { required: true, min: 0, step: "any" })}</Field>
               <Field label="Jedinica mjere">{select("jedinica", JEDINICE)}</Field>

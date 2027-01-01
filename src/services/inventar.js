@@ -5,7 +5,7 @@ import {
   runTransaction, serverTimestamp, setDoc,
 } from "firebase/firestore";
 
-import {locationChanged,normalizeInventoryCode,locationPayload} from "../pages/inventoryLocations.js";
+import {locationChanged,normalizeInventoryCode,locationPayload,locationConfigId,assetLocationKey,locationKey,locationEditPlan} from "../pages/inventoryLocations.js";
 import {currentFault,inventoryFaultStatus} from "../pages/operativaUtils.js";
 
 import {DEFAULT_INVENTORY_PREFIXES,normalizeNumberingSettings,validateNumberingSettings,inventorySeries,formatInventoryNumber} from "../pages/inventoryNumbering.js";
@@ -45,11 +45,76 @@ export async function saveNumberingSettings(db,orgId,uid,prefixes,expectedUpdate
 export function observeLocations(db,orgId,next,error){
   return onSnapshot(orgCollection(db,orgId,"inventarLokacije"),snap=>next(docs(snap)),error);
 }
+const locationRef=(db,orgId,name,vehicleId,id)=>doc(orgCollection(db,orgId,"inventarLokacije"),id||locationConfigId(name,vehicleId));
 export async function saveLocation(db,orgId,uid,entry){
   const values=locationPayload(entry.name,entry.vehicleId,entry.positions);
-  // One definition per physical location, including each vehicle.
-  const key=encodeURIComponent(values.name==="Vozila"?"vehicle:"+values.vehicleId:"place:"+values.name.toLocaleLowerCase("hr"));
-  await setDoc(doc(orgCollection(db,orgId,"inventarLokacije"),key),{...values,...audit(uid)});
+  await setDoc(locationRef(db,orgId,values.name,values.vehicleId),{...values,...audit(uid)});
+}
+function ensureLocationVersion(snapshot,original){
+  const current=snapshot.data()?.updatedAt||null,expected=original?.updatedAt||null;
+  if(current ? !expected||!current.isEqual(expected) : !!expected)
+    throw Error("Lokaciju je netko promijenio. Zatvori i ponovno otvori uređivanje.");
+}
+async function liveAssets(db,orgId){return docs(await getDocsFromServer(orgCollection(db,orgId,"inventar")));}
+const moveSignature=m=>JSON.stringify([m.id,m.from,m.to]);
+// Each move is its own guarded transaction with an immutable movement record.
+// If the network fails after some moves, no equipment is lost and the old
+// definition is not retired. The remaining items are still visible.
+export async function editInventoryLocation(db,orgId,uid,{original,name,vehicleId,rows,approvedMoves=[]}){
+  const assets=await liveAssets(db,orgId);
+  const plan=locationEditPlan(original,name,vehicleId,rows,assets);
+  const {values,moves}=plan, targetKey=locationKey(values.name,values.vehicleId);
+  if(JSON.stringify(moves.map(moveSignature).sort())!==JSON.stringify(approvedMoves.map(moveSignature).sort()))
+    throw Error("Oprema na lokaciji se promijenila. Ponovno otvori uređivanje i potvrdi novi popis.");
+  const source=original?locationRef(db,orgId,original.name,original.vehicleId,original.id):null;
+  const renamed=!!original&&original.key!==targetKey;
+  const destination=original&&!renamed?source:locationRef(db,orgId,values.name,values.vehicleId);
+  if(source)ensureLocationVersion(await getDocFromServer(source),original);
+  const targetSnapshot=await getDocFromServer(destination);
+  if(!original||renamed){
+    if((targetSnapshot.exists()&&targetSnapshot.data().hidden!==true)||assets.some(a=>assetLocationKey(a)===targetKey))throw Error("Lokacija s tim nazivom već postoji.");
+  }
+  let moved=0;
+  try{
+    for(const move of moves){
+      // saveAsset reads the asset again and refuses a stale version.
+      // Only the position fields are changed, not the equipment itself.
+      await saveAsset(db,orgId,uid,{id:move.id,updatedAt:move.updatedAt,expectedLocation:move.from,...move.to});
+      moved++;
+    }
+    const latest=await liveAssets(db,orgId);
+    if(original){
+      const done=new Map(moves.map(m=>[m.id,m.to]));
+      const allowed=new Set(values.positions);
+      if(latest.some(a=>assetLocationKey(a)===original.key&&
+        (renamed || a.lokacija!==values.name || (a.podlokacija&&!allowed.has(a.podlokacija)) ||
+         (done.has(a.id)&&locationChanged(a,done.get(a.id))))))
+        throw Error("Na lokaciju je u međuvremenu dodana oprema. Ponovno otvori uređivanje.");
+    }
+    await runTransaction(db,async tx=>{
+      const before=source?await tx.get(source):null;
+      const target=source===destination?before:await tx.get(destination);
+      if(before)ensureLocationVersion(before,original);
+      const oldTarget=targetSnapshot.data()?.updatedAt||null,nowTarget=target.data()?.updatedAt||null;
+      if(oldTarget? !nowTarget||!oldTarget.isEqual(nowTarget):!!nowTarget)
+        throw Error("Odredišna lokacija je promijenjena. Ponovno otvori uređivanje.");
+      tx.set(destination,{...values,...audit(uid)});
+      if(renamed)tx.set(source,{name:original.name,vehicleId:"",positions:[],hidden:true,...audit(uid)});
+    });
+    return values;
+  }catch(error){
+    if(moved)throw Error("Premješteno stavki: "+moved+". Lokacija nije dovršena; oprema i povijest su sačuvane. Osvježi prikaz. "+error.message);
+    throw error;
+  }
+}
+export async function removeInventoryLocation(db,orgId,uid,original){
+  if(original.vehicleId)throw Error("Vozilo se uređuje u modulu Vozila.");
+  if((await liveAssets(db,orgId)).some(a=>assetLocationKey(a)===original.key))throw Error("Prvo premjesti opremu na drugu lokaciju.");
+  const ref=locationRef(db,orgId,original.name,"",original.id);
+  await runTransaction(db,async tx=>{
+    ensureLocationVersion(await tx.get(ref),original);
+    tx.set(ref,{name:original.name,vehicleId:"",positions:[],hidden:true,...audit(uid)});
+  });
 }
 export async function saveAsset(db, orgId, uid, data) {
   const values = pick(data, assetFields);
@@ -105,6 +170,7 @@ async function saveFlexibleAsset(db,orgId,uid,data,values){
     const snap=await tx.get(ref), current=snap.exists()?snap.data():null;
     if(data.id&&!current)throw Error("Stavka više ne postoji.");
     if(!data.id&&current)throw Error("Stavka već postoji.");
+    if(current&&data.expectedLocation&&locationChanged(current,data.expectedLocation))throw Error("Lokacija stavke se promijenila. Ponovno otvori uređivanje.");
     if(current&&data.updatedAt&&!current.updatedAt?.isEqual(data.updatedAt))throw Error("Stavku je netko izmijenio. Ponovno otvori uređivanje.");
     if(current&&currentFault(current)&&(("stanje" in values&&values.stanje!==current.stanje)||("status" in values&&values.status!==current.status)))throw Error("Prvo evidentiraj popravak otvorenog kvara.");
     if(current&&values.status!=="Rashodovano"&&inventoryFaultStatus(current)!==inventoryFaultStatus({...current,...values}))throw Error("Promjenu neispravnosti evidentiraj kroz prijavu kvara ili popravka.");

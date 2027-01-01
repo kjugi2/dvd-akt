@@ -1334,8 +1334,11 @@ service cloud.firestore {
       }
       match /inventarLokacije/{locationId} {
         allow read: if permitted(orgId,'inventar',1);
-        allow create, update: if permitted(orgId,'inventar',2) &&
-          request.resource.data.keys().hasOnly(['name','vehicleId','positions','updatedAt','updatedBy']) &&
+        allow create, update: if permitted(orgId,'inventar',request.resource.data.get('hidden',false) == true ? 3 : 2) &&
+          request.resource.data.keys().hasOnly(['name','vehicleId','positions','updatedAt','updatedBy','hidden']) &&
+          request.resource.data.get('hidden',false) is bool &&
+          (!request.resource.data.get('hidden',false) ||
+            (request.resource.data.name != 'Vozila' && request.resource.data.positions.size() == 0)) &&
           request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100 &&
           request.resource.data.vehicleId is string &&
           (request.resource.data.name == 'Vozila' ?

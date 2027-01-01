@@ -94,3 +94,13 @@
 .inv-page.inv-page.inv-page .inv-name-suggestions .inv-name-option:hover,.inv-page.inv-page.inv-page .inv-name-suggestions .inv-name-option[aria-selected="true"]{background:var(--ft-muted-surface)!important;color:var(--ft-text)!important}
 .inv-name-option strong{font-weight:600;min-width:0;overflow-wrap:anywhere}
 .inv-page .inv-name-option small{font-size:12px;font-weight:500;line-height:1.3;color:var(--ft-muted);margin:0;text-align:right;max-width:45%;overflow-wrap:anywhere}
+
+.inv-location-editor{scroll-margin-top:86px}
+.inv-location-editor .inv-quick-form{border-top:0;padding-top:0;gap:14px}
+.inv-position-edit-list{display:grid;gap:8px;min-width:0}
+.inv-position-edit-row{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.inv-position-edit-field{flex:1;min-width:0;display:grid;gap:4px}
+.inv-position-edit-field small{margin:0 4px;color:var(--ft-muted)}
+.inv-page.inv-page.inv-page .inv-location-editor button.inv-remove-position{width:44px;min-width:44px;min-height:44px;padding:0;display:grid;place-items:center;font-size:17px}
+.inv-page.inv-page.inv-page .inv-location-editor .inv-add-position{display:flex;align-items:center;gap:5px;min-height:40px}
+.inv-page.inv-page.inv-page .inv-location-editor button[type=submit]{min-height:48px;font-size:14px}

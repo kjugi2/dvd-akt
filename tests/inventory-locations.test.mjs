@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {assetLocationKey,locationOptions,locationValues,locationPayload,normalizeInventoryCode,locationChanged} from "../src/pages/inventoryLocations.js";
+import {assetLocationKey,locationOptions,locationValues,locationPayload,locationEditPlan,locationConfigId,normalizeInventoryCode,locationChanged} from "../src/pages/inventoryLocations.js";
 import {equipmentGroups} from "../src/pages/operativaUtils.js";
 import {loanItemKey,matchInventory,sameAsset} from "../src/pages/evidencijaUtils.js";
 import {directoryRows,findDirectoryNumber,directoryQRLink,parseEquipmentScan} from "../src/pages/equipmentDirectoryUtils.js";
@@ -38,4 +38,36 @@ test("Promjena oznake čuva povijest, zaduženja i stare QR poveznice",()=>{
 test("Nova spremišta podataka slijede prava inventure i nisu dostupna podmlatku",()=>{
  const session={active:true,role:"member",permissions:{inventar:2}};
  for(const key of ["inventarLokacije","inventarOznake","inventarPremjestanja"]){assert(mayView(session,key));assert(mayEdit(session,key));assert(!mayView({...session,orgType:"youth"},key));}
+});
+
+test("Zadane i spremljene pozicije dijele jedan popis; prazne i uklonjene se ne vraćaju",()=>{
+ const vehicles=[{id:"ac",label:"AC"}];
+ const initial=locationOptions([],vehicles,[]);
+ assert(initial.find(o=>o.name==="Spremište").positions.includes("Polica 1"));
+ assert(initial.find(o=>o.vehicleId==="ac").positions.includes("Krov"));
+ const config=[{name:"Spremište",positions:[]},{name:"Ured",positions:[],hidden:true},{name:"Vozila",vehicleId:"ac",positions:["Boks 1"]}];
+ const configured=locationOptions(config,vehicles,[]);
+ assert.deepEqual(configured.find(o=>o.name==="Spremište").positions,[]);
+ assert.deepEqual(configured.find(o=>o.vehicleId==="ac").positions,["Boks 1"]);
+ assert(!configured.some(o=>o.name==="Ured"));
+ assert(locationOptions(config,vehicles,[{lokacija:"Ured",podlokacija:"Stara polica"}]).some(o=>o.name==="Ured"&&o.positions.includes("Stara polica")));
+ assert.equal(locationConfigId("  SPREMIŠTE "),locationConfigId("Spremište"));
+});
+test("Uređivanje zauzetih pozicija čuva opremu i razdvaja preimenovanje od uklanjanja",()=>{
+ const config=[{name:"Spremište",positions:["Polica 1","Polica 2","Ormar"]}];
+ const assets=[{id:"A001",lokacija:"Spremište",podlokacija:"Polica 1"},{id:"C001",lokacija:"Spremište",podlokacija:"Polica 2"},{id:"C002",lokacija:"Spremište",podlokacija:"Ormar"},{id:"U001",lokacija:"Ured",podlokacija:"Polica 1"}];
+ const original=locationOptions(config,[],assets).find(o=>o.name==="Spremište");
+ const rows=[{original:"Polica 1",name:"Boks 1"},{original:"Ormar",name:"Ormar"},{original:null,name:"Nova polica"}];
+ const plan=locationEditPlan(original,"Spremište","",rows,assets);
+ assert.deepEqual(plan.values.positions,["Boks 1","Ormar","Nova polica"]);
+ assert.deepEqual(plan.removed,["Polica 2"]);
+ assert.deepEqual(plan.moves.map(m=>[m.id,m.to.podlokacija]),[["A001","Boks 1"],["C001",""]]);
+ const rename=locationEditPlan(original,"Središnje spremište","",rows,assets);
+ assert.equal(rename.moves.length,3);assert(rename.moves.every(m=>m.to.lokacija==="Središnje spremište"));
+ const readd=locationEditPlan(original,"Spremište","",original.positions.map(name=>({original:null,name})),assets);
+ assert.deepEqual(readd.moves,[]);assert.deepEqual(readd.removed,[]);
+ assert.throws(()=>locationEditPlan(original,"Spremište","",[{original:"Polica 1",name:"Ormar"}],assets),/jedinstveni/);
+ assert.throws(()=>locationEditPlan(original,"Spremište","",[{original:null,name:"a"},{original:null,name:"A"}],assets),/već postoji/);
+ assert.throws(()=>locationEditPlan(original,"Spremište","",[{original:null,name:" "}],assets),/naziv svake pozicije/);
+ assert.throws(()=>locationEditPlan(original,"Spremište","",rows,[...assets,{id:"new",lokacija:"Spremište",podlokacija:"Neplanirano"}]),/nova pozicija/);
 });
