@@ -71,3 +71,14 @@ test("Uređivanje zauzetih pozicija čuva opremu i razdvaja preimenovanje od ukl
  assert.throws(()=>locationEditPlan(original,"Spremište","",[{original:null,name:" "}],assets),/naziv svake pozicije/);
  assert.throws(()=>locationEditPlan(original,"Spremište","",rows,[...assets,{id:"new",lokacija:"Spremište",podlokacija:"Neplanirano"}]),/nova pozicija/);
 });
+
+test("Zadane pozicije vozila nazivaju se boksovi, a postojeći korisnički nazivi ostaju sačuvani",()=>{
+ const vehicles=[{id:"navalno",label:"Navalno"}];
+ const option=locationOptions([],vehicles,[]).find(o=>o.vehicleId==="navalno");
+ assert(option.positions.includes("L1 – lijevi boks 1"));
+ assert(option.positions.includes("D3 – desni boks 3"));
+ assert(option.positions.includes("Stražnji boks"));
+ assert(!option.positions.some(p=>/spremnik/i.test(p)));
+ const saved=[{name:"Vozila",vehicleId:"navalno",positions:["Boks 1 desno","Moja pozicija"]}];
+ assert.deepEqual(locationOptions(saved,vehicles,[]).find(o=>o.vehicleId==="navalno").positions,saved[0].positions);
+});

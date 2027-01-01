@@ -3,8 +3,8 @@ export const DEFAULT_POSITIONS={
  "Spremište":["Ormar 1","Ormar 2","Polica 1","Polica 2","Vješalica","Podna zona"],
  "Ured":["Radni stol","Ormarić","Polica","Ladica","Zid"],
  "Skladište":["Regal 1","Regal 2","Regal 3","Polica 1","Polica 2","Kutija","Podna zona"],
- "Vozila":["Kabina vozača","Kabina posade","L1 – lijevi spremnik 1","L2 – lijevi spremnik 2","L3 – lijevi spremnik 3",
-  "D1 – desni spremnik 1","D2 – desni spremnik 2","D3 – desni spremnik 3","Stražnji spremnik","Krov"],
+ "Vozila":["Kabina vozača","Kabina posade","L1 – lijevi boks 1","L2 – lijevi boks 2","L3 – lijevi boks 3",
+  "D1 – desni boks 1","D2 – desni boks 2","D3 – desni boks 3","Stražnji boks","Krov"],
 };
 const clean=v=>String(v??"").trim();
 const fold=v=>clean(v).toLocaleLowerCase("hr");
