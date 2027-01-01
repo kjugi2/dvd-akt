@@ -1,3 +1,4 @@
+import {numberAliases} from "./inventoryLocations.js";
 import { SITE_ORIGIN, LEGACY_ORIGIN } from "../constants/site.js";
 import {equipmentGroups} from "./operativaUtils.js";
 import {assetLocation,stockRows,normalizeInv,allReservations,equipmentCatalog,rowSearch,activeLoan,loanItemKey,inventoryNumber} from "./evidencijaUtils.js";
@@ -23,12 +24,16 @@ export function directoryRows(data,readyBy={}){
      status:row.status==="Rashodovano"?"Rashodovano":g.blocked?"Neispravno / servis":loans.some(activeLoan)?"Posuđeno":assignments.some(activeLoan)?"Zaduženo":row.status||row.stanje||"Nije evidentirano"};
  }).sort((a,b)=>a.name.localeCompare(b.name,"hr")||a.number.localeCompare(b.number,"hr",{numeric:true}));
 }
-export const searchDirectory=(rows,q)=>rows.filter(r=>rowSearch(q,[r.name,r.number,r.category,r.location,...r.sources.flatMap(s=>[s.row.naziv,s.row.serijskiBroj,s.row.model,s.row.proizvodac])]));
-export const findDirectoryNumber=(rows,number)=>rows.find(r=>r.number&&r.number===normalizeInv(number));
+export const searchDirectory=(rows,q)=>rows.filter(r=>rowSearch(q,[r.name,r.number,r.category,r.location,...(r.asset?numberAliases(r.asset):[]),...r.sources.flatMap(s=>[s.row.naziv,s.row.serijskiBroj,s.row.model,s.row.proizvodac])]));
+export const findDirectoryNumber=(rows,number)=>rows.find(r=>r.number&&(r.number===normalizeInv(number)||r.asset&&numberAliases(r.asset).includes(normalizeInv(number))));
 export const findDirectoryAsset=(rows,id)=>rows.find(r=>r.sources.some(s=>s.module==="inventar"&&s.row.id===id));
 export const labelCount=r=>["kom","par","komplet"].includes(r.unit)&&Number.isSafeInteger(Number(r.quantity))&&Number(r.quantity)>1?Number(r.quantity):1;
 export const validUnit=(r,n)=>/^[1-9]\d*$/.test(String(n||""))&&Number(n)<=labelCount(r)&&labelCount(r)>1;
-export function directoryQRLink(orgId,number,unit=null){
+export function directoryQRLink(orgId,number,unit=null,assetId=null){
+ if(assetId){
+   if(!orgId||String(orgId).includes("/")||/[\/\\]/.test(assetId))throw Error("Neispravan identifikator opreme.");
+   return FT_ORIGIN+"/#/app/"+encodeURIComponent(orgId)+"/popis-opreme?"+new URLSearchParams({oprema:assetId,...(unit?{komad:String(unit)}:{})});
+ }
  if(!orgId||!normalizeInv(number)||String(orgId).includes("/"))throw Error("Nedostaje inventarni broj.");
  return FT_ORIGIN+"/#/app/"+encodeURIComponent(orgId)+"/popis-opreme?"+new URLSearchParams({broj:normalizeInv(number),...(unit?{komad:String(unit)}:{})});
 }
@@ -45,7 +50,8 @@ export function parseEquipmentScan(input,orgId,origin=FT_ORIGIN){
  if(!match)throw Error("QR kod nije poveznica na opremu.");
  if(decodeURIComponent(match[1])!==orgId)throw Error("Oprema pripada drugom DVD-u.");
  const params=new URLSearchParams(match[3]),unit=params.get("komad");
- const key=match[2]==="qr-oprema"?"oprema":"broj",id=params.get(key);
+ const key=match[2]==="qr-oprema"||params.has("oprema")?"oprema":"broj",id=params.get(key);
+ if(params.has("oprema")&&params.has("broj"))throw Error("QR kod ima dvije oznake opreme.");
  if(!id||/[\/\\]/.test(id)||params.getAll(key).length!==1)throw Error("QR kod ne sadrži valjanu oznaku opreme.");
  return {[key]:key==="broj"?normalizeInv(id):id,...(unit&&/^[1-9]\d*$/.test(unit)?{komad:unit}:{})};
 }

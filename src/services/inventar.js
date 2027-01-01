@@ -5,6 +5,7 @@ import {
   runTransaction, serverTimestamp, setDoc,
 } from "firebase/firestore";
 
+import {locationChanged,normalizeInventoryCode,locationPayload} from "../pages/inventoryLocations.js";
 import {currentFault,inventoryFaultStatus} from "../pages/operativaUtils.js";
 
 export const INV_PREFIX = {
@@ -30,23 +31,18 @@ export function observeCounters(db, orgId, next, error) {
   return onSnapshot(orgCollection(db, orgId, "inventarBrojaci"), (snap) =>
     next(Object.fromEntries(snap.docs.map((d) => [d.id, d.data().sequence]))), error);
 }
+export function observeLocations(db,orgId,next,error){
+  return onSnapshot(orgCollection(db,orgId,"inventarLokacije"),snap=>next(docs(snap)),error);
+}
+export async function saveLocation(db,orgId,uid,entry){
+  const values=locationPayload(entry.name,entry.vehicleId,entry.positions);
+  // One definition per physical location, including each vehicle.
+  const key=encodeURIComponent(values.name==="Vozila"?"vehicle:"+values.vehicleId:"place:"+values.name.toLocaleLowerCase("hr"));
+  await setDoc(doc(orgCollection(db,orgId,"inventarLokacije"),key),{...values,...audit(uid)});
+}
 export async function saveAsset(db, orgId, uid, data) {
   const values = pick(data, assetFields);
-  if (data.id) {
-    const ref = doc(orgCollection(db, orgId, "inventar"), data.id);
-    await runTransaction(db, async (tx) => {
-      const current = await tx.get(ref);
-      if (!current.exists()) throw new Error("Stavka više ne postoji.");
-      if (data.updatedAt && !current.data().updatedAt?.isEqual(data.updatedAt))
-        throw new Error("Stavku je netko u međuvremenu izmijenio. Ponovno otvori uređivanje.");
-      if(currentFault(current.data()) && (("stanje" in values&&values.stanje!==current.data().stanje)||("status" in values&&values.status!==current.data().status)))
-        throw new Error("Oprema ima otvoren kvar. Evidentiraj popravak u operativnom stanju prije promjene statusa.");
-      if(values.status!=="Rashodovano"&&inventoryFaultStatus(current.data())!==inventoryFaultStatus({...current.data(),...values}))
-        throw new Error("Promjenu neispravnosti evidentiraj kroz prijavu kvara ili popravka.");
-      tx.update(ref, { ...values, ...audit(uid) });
-    });
-    return data.id;
-  }
+  if (data.numberMode || data.id) return saveFlexibleAsset(db,orgId,uid,data,values);
   const prefix = INV_PREFIX[data.kategorija];
   if (!prefix) throw new Error("Odaberi kategoriju.");
   const counterRef = doc(orgCollection(db, orgId, "inventarBrojaci"), prefix);
@@ -78,6 +74,60 @@ export async function saveAsset(db, orgId, uid, data) {
       // Broj je dodijeljen drugom korisniku; nova transakcija čita novi broj.
     }
   }
+}
+
+// Stabilni identitet ne ovisi o inventarnom broju. Sve upotrijebljene
+// oznake ostaju rezervirane istom predmetu i nakon promjene vidljive oznake.
+async function saveFlexibleAsset(db,orgId,uid,data,values){
+  const col=orgCollection(db,orgId,"inventar"), marks=orgCollection(db,orgId,"inventarOznake");
+  const ref=data.id?doc(col,data.id):doc(col,"item_"+doc(col).id);
+  return runTransaction(db,async tx=>{
+    const snap=await tx.get(ref), current=snap.exists()?snap.data():null;
+    if(data.id&&!current)throw Error("Stavka više ne postoji.");
+    if(!data.id&&current)throw Error("Stavka već postoji.");
+    if(current&&data.updatedAt&&!current.updatedAt?.isEqual(data.updatedAt))throw Error("Stavku je netko izmijenio. Ponovno otvori uređivanje.");
+    if(current&&currentFault(current)&&(("stanje" in values&&values.stanje!==current.stanje)||("status" in values&&values.status!==current.status)))throw Error("Prvo evidentiraj popravak otvorenog kvara.");
+    if(current&&values.status!=="Rashodovano"&&inventoryFaultStatus(current)!==inventoryFaultStatus({...current,...values}))throw Error("Promjenu neispravnosti evidentiraj kroz prijavu kvara ili popravka.");
+    let inv=current?.inv||"",counter=null,sequence=0,markRef=null,mark=null;
+    const mode=data.numberMode||"keep";
+    async function checkCode(code){
+      const index=doc(marks,code),oldRef=doc(col,code);
+      const [m,old]=await Promise.all([tx.get(index),tx.get(oldRef)]);
+      return {index,m,available:(!m.exists()||m.data().assetId===ref.id)&&(!old.exists()||oldRef.id===ref.id)};
+    }
+    if(mode==="later"&&!current)inv="";
+    if(mode==="manual"){
+      inv=normalizeInventoryCode(data.numberInput);
+      const result=await checkCode(inv);if(!result.available)throw Error("Taj inventarni broj već je dodijeljen drugoj stavci.");
+      markRef=result.index;mark=result.m;
+    }
+    if(mode==="auto"){
+      const prefix=INV_PREFIX[values.kategorija]||"OO";
+      counter=doc(orgCollection(db,orgId,"inventarBrojaci"),prefix);
+      const count=await tx.get(counter);sequence=count.exists()?count.data().sequence:0;
+      let found=false;
+      for(let i=0;i<50;i++){
+        sequence++;const code=prefix+String(sequence).padStart(3,"0"),result=await checkCode(code);
+        if(result.available&&!result.m.exists()&&code!==ref.id){inv=code;markRef=result.index;mark=result.m;found=true;break;}
+      }
+      if(!found)throw Error("Nema slobodnog broja u sljedećih 50 oznaka. Odaberi ručni unos.");
+    }
+    if(current&&current.inv&&!inv)throw Error("Dodijeljeni broj nije moguće ukloniti, samo zamijeniti.");
+    if(markRef&&!mark.exists())tx.set(markRef,{assetId:ref.id,createdAt:serverTimestamp(),createdBy:uid});
+    if(counter)tx.set(counter,{sequence,lastAssetId:ref.id,updatedAt:serverTimestamp()});
+    const patch={...values,inv,...audit(uid)};
+    if(current&&inv!==current.inv&&current.inv)patch.previousInv=[...(current.previousInv||[]),current.inv];
+    if(current&&locationChanged(current,{...current,...values})){
+      const from={lokacija:current.lokacija||"",voziloId:current.voziloId||"",podlokacija:current.podlokacija||""};
+      const to={lokacija:values.lokacija??from.lokacija,voziloId:values.voziloId??from.voziloId,podlokacija:values.podlokacija??from.podlokacija};
+      const movement=doc(orgCollection(db,orgId,"inventarPremjestanja"));
+      patch.movementId=movement.id;
+      tx.set(movement,{assetId:ref.id,naziv:values.naziv||current.naziv,inv,from,to,kolicina:current.kolicina,jedinica:current.jedinica,createdAt:serverTimestamp(),createdBy:uid});
+    }
+    if(current)tx.update(ref,patch);
+    else tx.set(ref,{...patch,prefix:"",sequence:0,...created(uid)});
+    return ref.id;
+  });
 }
 
 // Svako spremanje radne inventure stvara nepromjenjiv skup manjih dokumenata.

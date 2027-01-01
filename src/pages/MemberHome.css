@@ -51,3 +51,29 @@
 @media(max-width:800px){.app-container[data-ft-theme].ft-member-shell .ft-topbar{padding:0 9px}.ft-member-shell .ft-org-title,.ft-member-shell .ft-user-info,.ft-member-shell .ft-theme-option span{display:none!important}.ft-member-shell .ft-topbar-right{gap:7px!important}.ft-member-shell .ft-user-badge{gap:5px;padding-left:4px}.ft-member-shell .ft-user-logout .ft-logout-button{font-size:10px;padding:5px!important}.ft-member-shell .ft-theme-option{padding:4px!important}.ft-member-shell .content{padding-bottom:10px!important}}
 
 .ft-member-dialog:not([open]){display:none}
+
+/* The global legacy button override includes three :not() selectors.
+   Scope these surfaces to the themed app so links and buttons have equal styling. */
+.app-container[data-ft-theme] .ft-member-home .ft-member-hero {
+ background:#166534!important;color:#fff!important;border:1px solid #166534!important;
+}
+.app-container[data-ft-theme] .ft-member-home .ft-member-hero:hover {background:#14532d!important}
+.app-container[data-ft-theme] .ft-member-home .ft-member-hero small {color:#dcfce7}
+.app-container[data-ft-theme] .ft-member-home .ft-member-tile {
+ background:var(--ft-surface)!important;color:var(--ft-text)!important;border:1px solid var(--ft-border)!important;
+ min-height:94px;box-shadow:none;padding:12px 8px;font-weight:600;
+}
+.app-container[data-ft-theme] .ft-member-home .ft-member-tile:hover {background:var(--ft-muted-surface)!important;border-color:var(--ft-muted)!important}
+.app-container[data-ft-theme] .ft-member-home .ft-member-tile.add {background:transparent!important;color:var(--ft-muted)!important;border-style:dashed!important}
+.app-container[data-ft-theme] .ft-member-home .ft-member-section-head button {
+ background:var(--ft-surface)!important;color:var(--ft-text)!important;border:1px solid var(--ft-border)!important;
+ border-radius:8px;padding:7px 10px;min-height:36px;font-weight:600;
+}
+.app-container[data-ft-theme] .ft-member-home .ft-member-full,.app-container[data-ft-theme] .ft-member-switchback button,
+.app-container[data-ft-theme] .ft-member-dialog :is(button,a.ft-member-choice) {
+ background:var(--ft-surface)!important;color:var(--ft-text)!important;border:1px solid var(--ft-border)!important;
+}
+.app-container[data-ft-theme] .ft-member-dialog button.primary {background:#b9282c!important;color:white!important;border-color:#b9282c!important}
+.app-container[data-ft-theme] .ft-member-home :is(button,a):focus-visible,.app-container[data-ft-theme] .ft-member-dialog :is(button,a):focus-visible {outline:2px solid var(--ft-red-text);outline-offset:3px}
+.app-container[data-ft-theme=light] .ft-member-tile.blue svg {color:#2463b1}
+.app-container[data-ft-theme=dark] .ft-member-tile.blue svg {color:#86b6fa}

@@ -49,7 +49,7 @@ export function memberShortcuts(session){
  if(canScan(session))items.push({id:"scan",label:"Skeniraj opremu",icon:"qr",to:route("popis-opreme",{scan:1})});
  items.push({id:"ownGear",label:"Moja oprema",icon:"memberCard",to:"/moj-profil"});
  // All already-granted modules remain reachable without a management view.
- for(const [key,label,path] of MODULES)if(mayView(session,key))items.push({id:"module:"+key,label,icon:"list",to:route(path.replace(/^\//,""))});
+ for(const [key,label,path] of MODULES)if(mayView(session,key))items.push({id:"module:"+key,label:key==="inventar"?"Brzi unos inventure":label,icon:key==="inventar"?"boxes":"list",to:route(path.replace(/^\//,""),key==="inventar"?{brzi:1}:undefined)});
  return items;
 }
 export function normalizeHomePreferences(value,available){

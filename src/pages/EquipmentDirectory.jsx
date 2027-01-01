@@ -18,7 +18,7 @@ function EquipmentCard({row,ctx,unit,back}){
  const hasUnit=validUnit(r,unit),[labelSize,setLabelSize]=useState(40),[allUnits,setAllUnits]=useState(false);
  const [selectedUnit,setSelectedUnit]=useState(hasUnit?Number(unit):0);
  useEffect(()=>{setSelectedUnit(hasUnit?Number(unit):0);setAllUnits(false);},[row.id,unit]);
- const qr=()=>directoryQRLink(ctx.orgId,r.number,selectedUnit||null);
+ const qr=()=>directoryQRLink(ctx.orgId,r.number,selectedUnit||null,r.asset?.id);
  let url="",qrError="";
  if(r.number)try{url=qr();qrMatrix(url);}catch(e){qrError=e.message;}
  const target=r.open[0]||r.legacy||r.primary;
@@ -33,7 +33,7 @@ function EquipmentCard({row,ctx,unit,back}){
  const print=()=>ctx.perform(async()=>{
    if(!r.number||printable>500)throw Error("Odaberi najviše 500 naljepnica po ispisu.");
    const asset={id:r.id,inv:r.number,naziv:r.name};
-   const labels=Array.from({length:printable},(_,i)=>{const unit=allUnits&&printable>1?i+1:selectedUnit||null;return {asset,unit,url:directoryQRLink(ctx.orgId,r.number,unit)};});
+   const labels=Array.from({length:printable},(_,i)=>{const unit=allUnits&&printable>1?i+1:selectedUnit||null;return {asset,unit,url:directoryQRLink(ctx.orgId,r.number,unit,r.asset?.id)};});
    labels.forEach(l=>qrMatrix(l.url));await labelsPDF(ctx.orgId,ctx.orgName,labels,Number(labelSize));
  },"QR naljepnice pripremljene.");
  return <>
@@ -89,7 +89,7 @@ export default function EquipmentDirectory(){
    if(params.get("scan")){setScan(true);const next=new URLSearchParams(params);next.delete("scan");setParams(next,{replace:true});}
    else if(params.get("brzo")&&sourcesReady){const match=findDirectoryNumber(rows,q);setParams(match?{broj:match.number}:q?{q}:{},{replace:true});}
  },[params,sourcesReady]);
- const show=r=>{if(r.number)setParams({broj:r.number});else if(r.asset)setParams({oprema:r.asset.id});else setParams({zapis:r.id});};
+ const show=r=>{if(r.asset)setParams({oprema:r.asset.id});else if(r.number)setParams({broj:r.number});else setParams({zapis:r.id});};
  const back=()=>setParams(q?{q}:{});
  const scanned=target=>{setScan(false);setParams(target);};
  return <Page title="Popis opreme" subtitle="Jedinstven pregled opreme, QR naljepnica, posudbi i održavanja." ctx={ctx} action={<button className="bk-primary" onClick={()=>setScan(true)}><FireTrackIcon name="qr"/> Skeniraj QR</button>}>

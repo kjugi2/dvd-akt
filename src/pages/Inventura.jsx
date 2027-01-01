@@ -1,17 +1,20 @@
 // FireTrack – inventar društva u Firestoreu
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { doc, getDoc } from "firebase/firestore";
+import { doc, getDoc, deleteDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import useActiveOrg from "../hooks/useActiveOrg";
 import useBookData from "../hooks/useBookData";
-import {mayView,mayEdit} from "./permissionsUtils";
+import {mayView,mayEdit,mayDelete} from "./permissionsUtils";
 import {stockRows,loanItemKey,activeLoan,loanQuantity,roundQty,qtyLabel} from "./evidencijaUtils";
 import InventuraIzvjestaji, { printAssetList } from "./InventuraIzvjestaji";
 import "./InventuraUI.css";
 import {OperationalSection} from "../components/OperationalUI";
 import {currentFault} from "./operativaUtils";
-import { INV_PREFIX, observeAssets, observeCounters, saveAsset } from "../services/inventar";
+import { INV_PREFIX, observeAssets, observeCounters, observeLocations, saveLocation, saveAsset } from "../services/inventar";
+
+import {locationOptions,locationValues,assetLocationKey,locationKey} from "./inventoryLocations";
+import InventoryQuickEntry from "./InventoryQuickEntry";
 
 const KATEGORIJE = [
   "Armature", "Cijevi", "Agregati", "Motorne pile", "Pjenilo",
@@ -100,7 +103,8 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
   const session=useActiveOrg();
   const {data:reservations,readyBy:reservationReady}=useBookData(orgId,["posudbe","skladiste","zaduzenja"]);
   const [orgInfo, setOrgInfo] = useState(null);
-  const [tab, setTab] = useState("assets");
+  const [tab, setTab] = useState(()=>window.matchMedia("(max-width: 800px)").matches?"quick":"assets");
+  const [locationConfig,setLocationConfig]=useState([]),[locationsReady,setLocationsReady]=useState(false);
   useEffect(() => {
     let alive = true;
     if (orgId) {
@@ -123,9 +127,12 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
     const fail = (err) => setLoadError("Čitanje inventara nije uspjelo: " + err.message);
     const stopItems = observeAssets(db, orgId, (data) => { setItems(data.map((r) => ({ ...EMPTY, ...r }))); setItemsReady(true); }, fail);
     const stopCounters = observeCounters(db, orgId, (data) => { setNumberCounters(data); setCountersReady(true); }, fail);
-    return () => { stopItems(); stopCounters(); };
+    const stopLocations=observeLocations(db,orgId,data=>{setLocationConfig(data);setLocationsReady(true);},fail);
+    return () => { stopItems(); stopCounters(); stopLocations(); };
   }, [orgId]);
-  const ready = itemsReady && countersReady && !loadError;
+  const ready = itemsReady && countersReady && locationsReady && !loadError;
+  const canEdit=mayEdit(session,"inventar");
+  const {data:movementData,readyBy:movementReady}=useBookData(orgId,["inventarPremjestanja"]);
   const posudeno=useMemo(()=>{const map=new Map();if(!reservationReady.posudbe||!itemsReady)return map;for(const row of reservations.posudbe.filter(activeLoan)){const key=loanItemKey(row,stockRows(reservations.skladiste),items);map.set(key,roundQty((map.get(key)||0)+loanQuantity(row)));}return map;},[reservations.posudbe,reservations.skladiste,items,reservationReady.posudbe,itemsReady]);
   const borrowed=item=>posudeno.get(loanItemKey({inventarId:item.id},stockRows(reservations.skladiste),items))||0;
   const [query, setQuery] = useState("");
@@ -133,7 +140,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedVehicleId = searchParams.get("vozilo") || "";
   const linkedAssetId = searchParams.get("oprema") || "";
-  useEffect(()=>{if(searchParams.get("operativa"))setTab("assets");},[searchParams]);
+  useEffect(()=>{if(searchParams.get("operativa")||linkedAssetId||linkedVehicleId)setTab("assets");else if(searchParams.get("brzi"))setTab("quick");},[searchParams]);
   const [localLocation, setLocalLocation] = useState("");
   const location = linkedVehicleId ? "vehicle:" + linkedVehicleId : localLocation;
   function setLocation(value) {
@@ -156,6 +163,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
   const [ascending, setAscending] = useState(true);
   const [draft, setDraft] = useState(null);
   const [detailId, setDetailId] = useState(null);
+  const [move,setMove]=useState(null);
   const [error, setError] = useState("");
 
   // Vozila dobivamo iz već postojeće pretplate na vozila aktivnog DVD-a u AppLayoutu.
@@ -164,6 +172,8 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
     .map((v) => ({ id: String(v.id), label: formatVehicle(v) }))
     .sort((a, b) => a.label.localeCompare(b.label, "hr")), [vozila]);
   const vehicleName = (id) => vehicles.find((v) => v.id === String(id))?.label || "Vozilo nije dostupno";
+  const options=useMemo(()=>locationOptions(locationConfig,vehicles,items),[locationConfig,vehicles,items]);
+  const allLocations=[...new Set([...options.map(o=>o.name),"Vozila"])];
   const locationName = (item) => item.lokacija === "Vozila" ? vehicleName(item.voziloId) : item.lokacija;
   const detail = items.find((item) => item.id === detailId);
   const filtered = useMemo(() => {
@@ -202,11 +212,11 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
     const next = new URLSearchParams(searchParams);
     next.delete("vozilo"); next.delete("oprema"); setSearchParams(next, {replace:true});
   }
-  function openForm(item = null) {
-    if (!ready || busy) return;
+  function openForm(item = null, preset = null) {
+    if (!ready || busy || !canEdit) return;
     setError("");
     setDetailId(null);
-    setDraft(item ? { ...item } : { ...EMPTY });
+    setDraft(item ? { ...item,numberMode:"keep",numberInput:item.inv||"" } : { ...EMPTY,kategorija:"Ostala oprema",numberMode:"later",numberInput:"",...preset });
   }
   function closeForm() { if (busy) return; setError(""); setDraft(null); }
   function change(key, value) {
@@ -219,9 +229,9 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
   }
   async function submit(e) {
     e.preventDefault();
-    if (busy || !ready) return;
+    if (busy || !ready || !canEdit) return;
     const data = Object.fromEntries(Object.entries(draft).map(([key, value]) => [key, typeof value === "string" ? value.trim() : value]));
-    if (!data.naziv || !KATEGORIJE.includes(data.kategorija) || !LOKACIJE.includes(data.lokacija)) return setError("Unesi naziv i odaberi kategoriju i lokaciju.");
+    if (!data.naziv || !KATEGORIJE.includes(data.kategorija) || !allLocations.includes(data.lokacija)) return setError("Unesi naziv i odaberi kategoriju i lokaciju.");
     if (data.lokacija === "Vozila" && !vehicles.some((v) => v.id === data.voziloId)) return setError("Odaberi vozilo iz evidencije svojeg DVD-a.");
     if (data.lokacija !== "Vozila") data.voziloId = "";
     if (data.kolicina === "" || !Number.isFinite(Number(data.kolicina)) || Number(data.kolicina) < 0) return setError("Količina mora biti broj jednak ili veći od nule.");
@@ -241,7 +251,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
     } finally { setBusy(false); }
   }
   async function remove(item) {
-    if (busy || item.status === "Rashodovano" || !ready) return;
+    if (busy || item.status === "Rashodovano" || !ready || !canEdit) return;
     if (!window.confirm(`Rashodovati stavku „${item.naziv}“? Inventarski broj i povijest ostaju sačuvani.`)) return;
     setBusy(true); setError("");
     try {
@@ -283,14 +293,15 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
           <button type="button" className="btn-secondary" disabled={!ready} onClick={() => setTab("count")}>Nova inventura / zaključavanje</button>
           <button type="button" className="btn-secondary" onClick={exportListPdf} disabled={!filtered.length}>Ispis / PDF popisa</button>
           <button type="button" className="btn-secondary" disabled={!ready || !filtered.length} onClick={exportCSV}>Izvoz CSV</button>
-          <button type="button" disabled={!ready || busy} onClick={() => openForm()}>+ Dodaj opremu</button>
+          <button type="button" disabled={!ready || busy || !canEdit} onClick={() => openForm()}>+ Dodaj opremu</button>
         </div>}
       </header>
       {loadError ? <div className="inv-error" role="alert">{loadError} Osvježi stranicu za ponovni pokušaj.</div> :
         !ready ? <div className="inv-notice">Učitavanje inventara iz baze…</div> : null}
       <nav className="inv-tabs" aria-label="Inventura">
-        {[["assets", "Popis imovine"], ["count", "Provođenje inventure"], ["archive", "Arhiva inventura"]].map(([key, label]) => <button key={key} type="button" className={"inv-tab" + (tab === key ? " inv-active" : "")} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
+        {[["quick","Brzi unos i lokacije"],["assets", "Popis imovine"], ["count", "Provođenje inventure"], ["archive", "Arhiva inventura"]].map(([key, label]) => <button key={key} type="button" className={"inv-tab" + (tab === key ? " inv-active" : "")} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
       </nav>
+      {tab==="quick"&&ready&&<InventoryQuickEntry options={options} items={items} categories={KATEGORIJE} canEdit={canEdit} canDelete={mayDelete(session,"inventar")} onDetails={id=>setDetailId(id)} onSave={data=>saveAsset(db,orgId,uid,{...EMPTY,...data})} onLocation={entry=>saveLocation(db,orgId,uid,entry)} onRemoveLocation={entry=>deleteDoc(doc(db,"orgs",orgId,"inventarLokacije",entry.id))}/> }
       {tab === "assets" && <OperationalSection orgId={orgId} scope="equipment" linkedId={linkedAssetId}/>}
       {tab === "assets" && ready && <>
       <div className="inv-stats">
@@ -303,7 +314,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
           {selectFilter(category, setCategory, "Sve kategorije", KATEGORIJE)}
           <select value={location} onChange={(e) => setLocation(e.target.value)} aria-label="Sve lokacije">
             <option value="">Sve lokacije</option>
-            {LOKACIJE.filter((loc) => loc !== "Vozila").map((loc) => <option key={loc} value={loc}>{loc}</option>)}
+            {allLocations.filter((loc) => loc !== "Vozila").map((loc) => <option key={loc} value={loc}>{loc}</option>)}
             <optgroup label="Vozila">
               <option value="Vozila">Sva vozila</option>
               {linkedVehicleId && !vehicles.some(v => v.id === linkedVehicleId) && <option value={"vehicle:" + linkedVehicleId}>Vozilo iz poveznice</option>}
@@ -335,7 +346,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
                   <td className="inv-qty">{item.kolicina.toLocaleString("hr-HR")} <span>{item.jedinica}</span></td>
                   <td><StatusBadge value={item.stanje}/></td>
                   <td><span className="inv-status">{item.status}</span>{reservationReady.posudbe&&borrowed(item)>0&&<small className="inv-borrowed">Posuđeno {qtyLabel(borrowed(item))} {item.jedinica}</small>}</td>
-                  <td><div className="inv-actions"><button type="button" className="btn-secondary inv-small" onClick={() => setDetailId(item.id)}>Detalji</button><button type="button" className="btn-secondary inv-small" onClick={() => openForm(item)}>Uredi</button></div></td>
+                  <td><div className="inv-actions"><button type="button" className="btn-secondary inv-small" onClick={() => setDetailId(item.id)}>Detalji</button><button type="button" className="btn-secondary inv-small" disabled={!canEdit} onClick={() => openForm(item)}>Uredi</button></div></td>
                 </tr>
               ))}
               {filtered.length === 0 && <tr><td colSpan={8} className="inv-empty">Nema stavki koje odgovaraju odabranim filtrima.</td></tr>}
@@ -344,7 +355,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
         </div>
       </div>
       </>}
-      {ready && <InventuraIzvjestaji uid={uid} canAdmin={canAdmin} orgId={orgId} tab={tab} onTab={setTab} items={items} categories={KATEGORIJE} locations={LOKACIJE} vehicles={vehicles} locationName={locationName} orgName={orgName} clanovi={clanovi}/>}
+      {ready && tab!=="quick" && <InventuraIzvjestaji uid={uid} canAdmin={canAdmin} orgId={orgId} tab={tab} onTab={setTab} items={items} categories={KATEGORIJE} locations={allLocations} vehicles={vehicles} locationName={locationName} orgName={orgName} clanovi={clanovi}/>}
       {detail && <InventoryModal title={detail.naziv} onClose={() => setDetailId(null)}>
         <div className="inv-dialog-body">
           <div className="inv-detail-summary"><span className="inv-id">{fmt(detail.inv)}</span><StatusBadge value={detail.stanje}/><span className="inv-status">{detail.status}</span></div>
@@ -356,13 +367,25 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
             {detail.status!=="Rashodovano"&&<Link className="btn-secondary" onClick={()=>setDetailId(null)} to={`/app/${orgId}/inventura?oprema=${encodeURIComponent(detail.id)}&operativa=${currentFault(detail)?"faultEnd":"faultStart"}&izvor=inventar&stavka=${encodeURIComponent(detail.id)}`}>{currentFault(detail)?"Evidentiraj popravak":"Prijavi kvar"}</Link>}
             <Link className="btn-secondary" onClick={()=>setDetailId(null)} to={`/app/${orgId}/inventura?oprema=${encodeURIComponent(detail.id)}&operativa=history`}>Povijest kvarova</Link>
           </div>
+          <div className="inv-actions" style={{marginBottom:12}}>{canEdit&&<button type="button" onClick={()=>{setMove({item:detail,key:assetLocationKey(detail),position:detail.podlokacija||""});setDetailId(null);setError("");}}>Premjesti opremu</button>}</div>
           <div className="inv-details">
             {FIELDS.filter(([key]) => !["naziv", "inv", "stanje", "status"].includes(key) && (key !== "voziloId" || detail.lokacija === "Vozila")).map(([key, title]) => <div key={key} className={key === "napomena" ? "inv-wide" : ""}><span>{title}</span><strong>{key === "voziloId" ? vehicleName(detail.voziloId) : key === "cijena" ? novac(detail[key]) : ["datumNabave", "zadnjaInventura"].includes(key) ? datum(detail[key]) : fmt(detail[key])}</strong></div>)}
           </div>
+          <h4>Povijest premještanja</h4>
+          {movementReady.inventarPremjestanja?movementData.inventarPremjestanja.filter(m=>m.assetId===detail.id).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)).map(m=><div className="inv-move-record" key={m.id}><strong>{[locationName(m.from),m.from.podlokacija].filter(Boolean).join(" / ")} → {[locationName(m.to),m.to.podlokacija].filter(Boolean).join(" / ")}</strong><small>{m.createdAt?.toDate().toLocaleString("hr-HR")} · {m.kolicina} {m.jedinica} · {m.createdBy===uid?(session.fullName||session.user?.displayName||session.user?.email||m.createdBy):m.createdBy}</small></div>):<p>Podaci se učitavaju.</p>}
         </div>
         {error && <div className="inv-error" role="alert">{error}</div>}
-        <div className="inv-dialog-footer"><button type="button" className="btn-danger inv-delete" disabled={busy || detail.status === "Rashodovano" || !!currentFault(detail)} onClick={() => remove(detail)}>Rashoduj stavku</button><button type="button" className="btn-secondary" disabled={busy} onClick={() => {setDetailId(null);setError("");}}>Zatvori</button><button type="button" onClick={() => openForm(detail)}>Uredi</button></div>
+        <div className="inv-dialog-footer"><button type="button" className="btn-danger inv-delete" disabled={!canEdit || busy || detail.status === "Rashodovano" || !!currentFault(detail)} onClick={() => remove(detail)}>Rashoduj stavku</button><button type="button" className="btn-secondary" disabled={busy} onClick={() => {setDetailId(null);setError("");}}>Zatvori</button><button type="button" disabled={!canEdit} onClick={() => openForm(detail)}>Uredi</button></div>
       </InventoryModal>}
+      {move&&<InventoryModal title="Premjesti opremu" onClose={()=>{if(!busy){setMove(null);setError("");}}}>
+        <form className="inv-form" onSubmit={async e=>{e.preventDefault();if(busy||!canEdit)return;setBusy(true);setError("");try{await saveAsset(db,orgId,uid,{...move.item,...locationValues(options.find(o=>o.key===move.key),move.position)});setMove(null);}catch(e){setError(e.message);}finally{setBusy(false);}}}>
+         <div className="inv-dialog-body"><h4>{move.item.naziv} · {move.item.kolicina} {move.item.jedinica}</h4>
+          <p>Trenutno: {locationName(move.item)}{move.item.podlokacija?" / "+move.item.podlokacija:""}</p>
+          <div className="inv-fields"><Field label="Nova lokacija" wide><select required value={move.key} onChange={e=>setMove(m=>({...m,key:e.target.value,position:""}))}>{options.map(o=><option key={o.key} value={o.key}>{o.label}</option>)}</select></Field>
+          <Field label="Nova podlokacija" wide><input list="inv-move-positions" value={move.position} onChange={e=>setMove(m=>({...m,position:e.target.value}))}/><datalist id="inv-move-positions">{(options.find(o=>o.key===move.key)?.positions||[]).map(p=><option key={p}>{p}</option>)}</datalist></Field></div>
+          <p>Premješta se cijela evidentirana količina. Inventarni broj i QR ostaju isti.</p>{error&&<div className="inv-error" role="alert">{error}</div>}
+         </div><div className="inv-dialog-footer"><button type="button" className="btn-secondary" disabled={busy} onClick={()=>setMove(null)}>Odustani</button><button type="submit" disabled={busy||!move.key||move.key===assetLocationKey(move.item)&&move.position.trim()===(move.item.podlokacija||"")}>Premjesti</button></div>
+        </form></InventoryModal>}
       {draft && <InventoryModal title={draft.id ? "Uredi inventarsku stavku" : "Dodaj inventarsku stavku"} onClose={closeForm}>
         <form className="inv-form" onSubmit={submit}>
           <div className="inv-dialog-body">
@@ -370,15 +393,22 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
             <div className="inv-fields">
               <Field label="Naziv opreme *" wide>{input("naziv", "text", { required: true, autoFocus: true, placeholder: "npr. Tlačna cijev C52" })}</Field>
               <Field label="Kategorija *">{select("kategorija", KATEGORIJE, true)}</Field>
-              <Field label="Inventarski broj (automatski)">
-                <input type="text" readOnly value={draft.id && draft.inv ? draft.inv : nextInventoryNumber(draft.kategorija, effectiveCounters)} placeholder="Prvo odaberi kategoriju" className="inv-auto-number"/>{!draft.id && <small>Broj se konačno dodjeljuje pri spremanju.</small>}
+              <Field label="Inventarski broj" wide>
+                {draft.id&&draft.inv&&<small>Trenutno: {draft.inv}. QR i povijest ostaju povezani.</small>}
+                <select value={draft.numberMode} onChange={e=>change("numberMode",e.target.value)}>
+                 {draft.id&&<option value="keep">Zadrži trenutačni broj{!draft.inv?" (bez broja)":""}</option>}
+                 {!draft.id&&<option value="later">Dodijeli kasnije</option>}
+                 <option value="manual">Upiši / promijeni broj</option><option value="auto">Generiraj broj</option>
+                </select>
+                {draft.numberMode==="manual"&&input("numberInput","text",{required:true,maxLength:40,placeholder:"npr. A013"})}
+                {draft.numberMode==="auto"&&<small>Sljedeći slobodan broj: približno {nextInventoryNumber(draft.kategorija,effectiveCounters)}.</small>}
               </Field>
               <Field label="Proizvođač">{input("proizvodac")}</Field><Field label="Model / tip">{input("model")}</Field>
               <Field label="Serijski broj">{input("serijski")}</Field><Field label="Godina proizvodnje">{input("godina", "number", { min: 1900, max: 2100, step: 1, placeholder: "npr. 2022" })}</Field>
             </div>
             <h4>Lokacija i količina</h4>
             <div className="inv-fields">
-              <Field label="Lokacija *">{select("lokacija", LOKACIJE, true)}</Field>
+              <Field label="Lokacija *">{select("lokacija", allLocations, true)}</Field>
               {draft.lokacija === "Vozila" && <Field label="Vozilo *">
                 <select required value={draft.voziloId} onChange={(e) => change("voziloId", e.target.value)}>
                   <option value="">Odaberi vozilo…</option>
@@ -388,7 +418,7 @@ function InventuraWorkspace({ orgId, uid, canAdmin, vozila = [], clanovi = [] })
               </Field>}
               <Field label="Podlokacija / pozicija">
                 {input("podlokacija", "text", { list: "inv-positions", placeholder: draft.lokacija ? "Odaberi ili upiši vlastitu poziciju" : "Prvo odaberi lokaciju", disabled: !draft.lokacija })}
-                <datalist id="inv-positions">{(PODLOKACIJE[draft.lokacija] || []).map((p) => <option key={p} value={p}/>)}</datalist>
+                <datalist id="inv-positions">{([...new Set([...(options.find(o=>o.key===assetLocationKey(draft))?.positions||[]),...(PODLOKACIJE[draft.lokacija]||[])])]).map((p) => <option key={p} value={p}/>)}</datalist>
               </Field>
               <Field label="Količina *">{input("kolicina", "number", { required: true, min: 0, step: "any" })}</Field>
               <Field label="Jedinica mjere">{select("jedinica", JEDINICE)}</Field>

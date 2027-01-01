@@ -1,3 +1,4 @@
+import {numberAliases} from "./inventoryLocations.js";
 import {equipmentGroups,equipmentBySource} from "./operativaUtils.js";
 import { normalizeCalendarDate } from "./calendarDates.js";
 
@@ -14,9 +15,9 @@ export const vehicleName = v => [v.oznaka,v.model,v.registracija].filter(Boolean
 export const stockRows = rows => (rows||[]).filter(r=>r.id!==BOOK_LOCK_ID && r.bookGuard!==true);
 export const inventoryNumber = record => clean(record?.inv || record?.inventarniBroj || "");
 export const sourceLabel = record => record.inventarId ? "Inventura" : "Ručni unos";
-export const matchInventory = (assets,number) => (assets||[]).find(a=>normalizeInv(inventoryNumber(a))===normalizeInv(number) && normalizeInv(number));
+export const matchInventory = (assets,number) => (assets||[]).find(a=>normalizeInv(number) && numberAliases(a).includes(normalizeInv(number)));
 export const matchByNumber = (rows,number,excludeId="") => (rows||[]).find(r=>r.id!==excludeId && normalizeInv(inventoryNumber(r))===normalizeInv(number) && normalizeInv(number));
-export const sameAsset = (a,id,number) => Boolean((id && a.inventarId===id)||(normalizeInv(number)&&normalizeInv(inventoryNumber(a))===normalizeInv(number)));
+export const sameAsset = (a,id,number,assets=[]) => Boolean((id && (a.inventarId===id||matchInventory(assets,inventoryNumber(a))?.id===id))||(normalizeInv(number)&&normalizeInv(inventoryNumber(a))===normalizeInv(number)));
 export const assetLocation = (a,vehicles) => [a?.lokacija==="Vozila"?idLabel(vehicles,a.voziloId,vehicleName,"Vozilo nije dostupno"):a?.lokacija,a?.podlokacija].filter(Boolean).join(" / ");
 export const rowSearch = (q,values) => fold(q).split(/\s+/).filter(Boolean).every(word => values.map(fold).join(" ").includes(word));
 export const activeLoan = z => !z.razduzenoDatum;
@@ -46,7 +47,7 @@ export function equipmentSnapshot(form,assets,vehicles,original=null){
   return {inventarId:"",inv,naziv,kategorija,voziloId:form.voziloId||"",lokacija:form.voziloId?idLabel(vehicles,form.voziloId,vehicleName):clean(form.lokacija),izvor:"rucno"};
 }
 export function displayedControl(record,assets,vehicles,stock=[]){
-  const asset=assets.find(a=>a.id===record.inventarId);
+  const asset=assets.find(a=>a.id===record.inventarId)||matchInventory(assets,inventoryNumber(record));
   const manual=record.inventarId?null:stock.find(s=>s.id===record.skladisteId)||matchByNumber(stock,inventoryNumber(record));
   return {...record,asset,skladisteId:manual?.id||record.skladisteId||"",inv:inventoryNumber(asset)||inventoryNumber(manual)||inventoryNumber(record),naziv:asset?.naziv||manual?.naziv||record.naziv||"Oprema",voziloId:asset?asset.lokacija==="Vozila"?asset.voziloId||"":"":record.voziloId||"",lokacija:asset?assetLocation(asset,vehicles):record.lokacija||idLabel(vehicles,record.voziloId,vehicleName,"")};
 }
@@ -78,8 +79,8 @@ export const durationLabel=n=>`${Math.floor(n/60)} h ${String(n%60).padStart(2,"
 export const controlStats=rows=>rows.reduce((s,r)=>{for(const e of r.unosi||[]){s.entries++;s.minutes+=durationMinutes(e.vrijemeOd||"",e.vrijemeDo||"")||0;const liters=parseFloat(clean(e.dodanoGorivo).replace(",","."));if(Number.isFinite(liters)&&liters>=0)s.fuel+=liters;}return s;},{equipment:rows.length,entries:0,minutes:0,fuel:0});
 
 export function loanItemKey(record,stock,assets){
-  const a=assets.find(x=>x.id===record.inventarId);
   const s=stock.find(x=>x.id===record.artikalId);
+  const a=assets.find(x=>x.id===record.inventarId)||matchInventory(assets,inventoryNumber(s)||inventoryNumber(record)||record.oznaka);
   const number=normalizeInv(inventoryNumber(a)||inventoryNumber(s)||inventoryNumber(record)||record.oznaka);
   return number?"inv:"+number:record.inventarId?"asset:"+record.inventarId:"stock:"+(record.artikalId||"");
 }

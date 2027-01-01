@@ -34,7 +34,7 @@ function EquipmentEditor({record,initialAsset,initialManual,assets,vehicles,cont
   const manualMatch=form.source==="manual"?matchByNumber(stock,form.inv):null;
   const selected=assets.find(a=>a.id===form.inventarId);
   const number=form.source==="inventory"?inventoryNumber(selected):form.inv;
-  const duplicate=controls.find(r=>r.id!==record?.id&&sameAsset(r,form.source==="inventory"?form.inventarId:"",number));
+  const duplicate=controls.find(r=>r.id!==record?.id&&sameAsset(r,form.source==="inventory"?form.inventarId:"",number,assets));
   const cats=[...new Set([...CONTROL_CATEGORIES,...assets.map(a=>a.kategorija).filter(Boolean),...controls.map(a=>a.kategorija).filter(Boolean)])];
   return <BookModal title={record?"Uredi opremu":"Dodaj opremu u kontrolnu knjigu"} description="Odaberi postojeću inventarsku stavku ili evidentiraj opremu koja još nije u inventuri." close={close} busy={busy} disableSave={!!duplicate||!!match} error={error} submit={e=>{e.preventDefault();if(!duplicate&&!match)save(form);}} saveLabel={record?"Spremi izmjene":"Dodaj opremu"}>
     <Section title="Izvor opreme">
@@ -84,7 +84,7 @@ function Workspace({orgId,uid}){
   const [expanded,setExpanded]=useState({}),[modal,setModal]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
   const busyRef=useRef(false);
   const rows=useMemo(()=>controls.map(r=>displayedControl(r,assets,vehicles,stock)),[controls,assets,vehicles,stock]);
-  const filtered=rows.filter(r=>(!linkedId||r.inventarId===linkedId||r.skladisteId===linkedId||normalizeInv(r.inv)===normalizeInv(linkedId))&&(!category||r.kategorija===category)&&(!source||((source==="inventory")===Boolean(r.inventarId)))&&
+  const filtered=rows.filter(r=>(!linkedId||sameAsset(r,linkedId,linkedId,assets)||r.skladisteId===linkedId)&&(!category||r.kategorija===category)&&(!source||((source==="inventory")===Boolean(r.inventarId)))&&
     (!linkedMember||(r.unosi||[]).some(e=>e.clanId===linkedMember))&&(!linkedVehicle||r.voziloId===linkedVehicle||(r.unosi||[]).some(e=>e.voziloId===linkedVehicle))&&rowSearch(q,[r.naziv,r.inv,r.kategorija,r.lokacija,...(r.unosi||[]).flatMap(e=>[e.naziv,e.korisnik,e.opis])])).sort((a,b)=>(a.inv||a.naziv).localeCompare(b.inv||b.naziv,"hr",{numeric:true}));
   const stats=controlStats(filtered.map(r=>({...r,unosi:(r.unosi||[]).filter(e=>(!linkedMember||e.clanId===linkedMember)&&(!linkedVehicle||r.voziloId===linkedVehicle||e.voziloId===linkedVehicle))})));
   const clear=()=>{setQ("");setCategory("");setSource("");setParams({}, {replace:true});};
@@ -104,7 +104,7 @@ function Workspace({orgId,uid}){
   useEffect(()=>{
     const type=params.get("rad");
     if(!ready||!type||busyRef.current)return;
-    const existing=rows.find(r=>r.id===linkedId||r.inventarId===linkedId||r.skladisteId===linkedId||normalizeInv(r.inv)===normalizeInv(linkedId));
+    const existing=rows.find(r=>r.id===linkedId||sameAsset(r,linkedId,linkedId,assets)||r.skladisteId===linkedId);
     if(!WORK_TYPES.includes(type)||!linkedId||(!existing&&!initialAsset&&!initialManual))setError("Odabrana oprema ili vrsta rada nije dostupna.");
     else if(existing?.inv)open({type:"entry",equip:existing,initialType:type});
     else if(initialAsset||initialManual){

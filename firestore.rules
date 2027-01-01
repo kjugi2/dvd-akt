@@ -1143,7 +1143,7 @@ service cloud.firestore {
         allow delete: if permitted(orgId,'clanovi',3) && (!commanderDuty(resource.data) || canAdmin(orgId));
       }
 
-      // Trajni inventar: broj fizičke stavke je ujedno nepromjenjiv ID.
+      // Trajni inventar: ID je nepromjenjiv. Stari ID-evi ostaju rezervirane oznake.
       function categoryPrefix(category) {
         return {
           'Armature': 'A', 'Cijevi': 'C', 'Agregati': 'AG', 'Motorne pile': 'MP',
@@ -1169,21 +1169,52 @@ service cloud.firestore {
         return /databases/$(database)/documents/orgs/$(orgId)/inventar/$(assetId);
       }
 
+      function markPath(code) {
+        return /databases/$(database)/documents/orgs/$(orgId)/inventarOznake/$(code);
+      }
+      function stableAssetId(id) { return id.matches('item_[A-Za-z0-9]{20}'); }
+      function validCode(code) { return code is string && code.matches('[A-Z0-9][A-Z0-9._-]{0,39}'); }
+      function legacyIdentity(data, id) {
+        return validPrefix(data.prefix) && data.sequence is int && data.sequence > 0 &&
+          id == invNumber(data.prefix,data.sequence);
+      }
       function validAsset(data, assetId) {
-        return data.inv == assetId && validPrefix(data.prefix) &&
-          data.sequence is int && data.sequence > 0 &&
-          assetId == invNumber(data.prefix, data.sequence) &&
+        return (legacyIdentity(data,assetId) || (stableAssetId(assetId) && data.prefix == '' && data.sequence == 0)) &&
+          (validCode(data.inv) || (stableAssetId(assetId) && data.inv == '')) &&
           data.naziv is string && data.naziv.size() > 0 &&
           categoryPrefix(data.kategorija) != '' &&
           (data.kolicina is int || data.kolicina is float) && data.kolicina >= 0 &&
           data.jedinica in ['kom', 'par', 'komplet', 'm', 'l', 'kg'] &&
-          data.lokacija in ['Spremište', 'Ured', 'Skladište', 'Vozila'] &&
+          data.lokacija is string && data.lokacija.size() > 0 && data.lokacija.size() <= 100 &&
           (data.lokacija != 'Vozila' || (data.voziloId is string &&
             exists(/databases/$(database)/documents/orgs/$(orgId)/vozila/$(data.voziloId)))) &&
           data.status in ['U uporabi', 'Na skladištu', 'Zaduženo', 'Na servisu', 'Izvan uporabe', 'Rashodovano'] &&
           data.stanje in ['Ispravno', 'Za servis', 'Neispravno', 'Nije pregledano'];
       }
-
+      function ownsMark(code,id) {
+        return validCode(code) && getAfter(markPath(code)).data.assetId == id &&
+          (!exists(assetPath(code)) || code == id);
+      }
+      function validRenumber(before,after,id) {
+        let oldAliases = before.get('previousInv',[]);
+        return after.inv == before.inv
+          ? after.get('previousInv',[]) == oldAliases
+          : ownsMark(after.inv,id) &&
+            after.get('previousInv',[]) == (before.inv == '' ? oldAliases : oldAliases.concat([before.inv]));
+      }
+      function movementLocation(data) {
+        return {'lokacija':data.lokacija,'voziloId':data.get('voziloId',''),'podlokacija':data.get('podlokacija','')};
+      }
+      function validMove(before,after,id) {
+        let changed = movementLocation(before) != movementLocation(after);
+        let moveId = after.get('movementId','__none__');
+        let path = /databases/$(database)/documents/orgs/$(orgId)/inventarPremjestanja/$(moveId);
+        return changed ? moveId is string && moveId.size() > 0 && !exists(path) &&
+          getAfter(path).data.assetId == id &&
+          getAfter(path).data.from == movementLocation(before) &&
+          getAfter(path).data.to == movementLocation(after) :
+          moveId == before.get('movementId','__none__');
+      }
       function nextCounter(data) {
         let path = counterPath(data.prefix);
         return getAfter(path).data.sequence == data.sequence &&
@@ -1195,12 +1226,15 @@ service cloud.firestore {
         allow read: if permitted(orgId,'inventar',1);
         allow create: if permitted(orgId,'inventar',2) &&
           validAsset(request.resource.data, assetId) &&
-          categoryPrefix(request.resource.data.kategorija) == request.resource.data.prefix &&
+          request.resource.data.get('previousInv',[]) == [] && request.resource.data.get('movementId','') == '' &&
           request.resource.data.createdAt == request.time &&
           request.resource.data.createdBy == request.auth.uid &&
           request.resource.data.updatedAt == request.time &&
           request.resource.data.updatedBy == request.auth.uid &&
-          nextCounter(request.resource.data);
+          ((legacyIdentity(request.resource.data,assetId) && request.resource.data.inv == assetId &&
+            categoryPrefix(request.resource.data.kategorija) == request.resource.data.prefix &&
+            !exists(markPath(assetId)) && nextCounter(request.resource.data)) ||
+           (stableAssetId(assetId) && (request.resource.data.inv == '' || ownsMark(request.resource.data.inv,assetId))));
         allow update: if (permitted(orgId,'inventar',2) ||
           (permitted(orgId,'inventar',1) && permitted(orgId,'kontrolnaKnjiga',2) &&
            resource.data.status != 'Rashodovano' && request.resource.data.status != 'Rashodovano' &&
@@ -1208,31 +1242,74 @@ service cloud.firestore {
            request.resource.data.diff(resource.data).affectedKeys().hasAny(['operativniKvarovi']) &&
            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['operativniKvarovi','status','stanje','updatedAt','updatedBy']))) &&
           validAsset(request.resource.data, assetId) &&
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['inv','prefix','sequence','createdAt','createdBy']) &&
+          validRenumber(resource.data,request.resource.data,assetId) &&
+          validMove(resource.data,request.resource.data,assetId) &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['prefix','sequence','createdAt','createdBy']) &&
           request.resource.data.updatedAt == request.time &&
           request.resource.data.updatedBy == request.auth.uid;
-        // Rashodovanje je status, ne fizičko brisanje. Broj se više ne koristi.
         allow delete: if false;
       }
-
-      function validCounter(prefix, seq) {
-        let data = request.resource.data;
-        let id = invNumber(prefix, seq);
-        let path = assetPath(id);
-        return validPrefix(prefix) && seq is int && seq > 0 &&
-          data.keys().hasOnly(['sequence','lastAssetId','updatedAt']) &&
-          data.sequence == seq && data.lastAssetId == id &&
-          data.updatedAt == request.time && !exists(path) &&
-          getAfter(path).data.inv == id &&
-          getAfter(path).data.prefix == prefix &&
-          getAfter(path).data.sequence == seq;
+      match /inventarOznake/{code} {
+        allow read: if permitted(orgId,'inventar',1);
+        allow create: if permitted(orgId,'inventar',2) && validCode(code) &&
+          request.resource.data.keys().hasOnly(['assetId','createdAt','createdBy']) &&
+          request.resource.data.assetId is string &&
+          request.resource.data.createdAt == request.time && request.resource.data.createdBy == request.auth.uid &&
+          (!exists(assetPath(code)) || code == request.resource.data.assetId) &&
+          getAfter(assetPath(request.resource.data.assetId)).data.inv == code &&
+          getAfter(assetPath(request.resource.data.assetId)).data.updatedAt == request.time;
+        allow update, delete: if false;
       }
-
+      function validCounter(prefix, minSeq) {
+        let data = request.resource.data;
+        let seq = data.sequence;
+        let id = invNumber(prefix, seq);
+        let path = assetPath(data.lastAssetId);
+        return validPrefix(prefix) && seq is int && seq >= minSeq && seq < minSeq + 50 &&
+          data.keys().hasOnly(['sequence','lastAssetId','updatedAt']) &&
+          data.updatedAt == request.time &&
+          getAfter(path).data.inv == id &&
+          ((data.lastAssetId == id && seq == minSeq && !exists(path) &&
+            getAfter(path).data.prefix == prefix && getAfter(path).data.sequence == seq) ||
+           (ownsMark(id,data.lastAssetId) && getAfter(path).data.updatedAt == request.time &&
+            (!exists(path) || get(path).data.inv != id)));
+      }
       match /inventarBrojaci/{prefix} {
         allow read: if permitted(orgId,'inventar',1);
         allow create: if permitted(orgId,'inventar',2) && validCounter(prefix, 1);
         allow update: if permitted(orgId,'inventar',2) && validCounter(prefix, resource.data.sequence + 1);
         allow delete: if false;
+      }
+      match /inventarLokacije/{locationId} {
+        allow read: if permitted(orgId,'inventar',1);
+        allow create, update: if permitted(orgId,'inventar',2) &&
+          request.resource.data.keys().hasOnly(['name','vehicleId','positions','updatedAt','updatedBy']) &&
+          request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100 &&
+          request.resource.data.vehicleId is string &&
+          (request.resource.data.name == 'Vozila' ?
+            exists(/databases/$(database)/documents/orgs/$(orgId)/vozila/$(request.resource.data.vehicleId)) : request.resource.data.vehicleId == '') &&
+          request.resource.data.positions is list && request.resource.data.positions.size() <= 60 &&
+          request.resource.data.updatedAt == request.time && request.resource.data.updatedBy == request.auth.uid;
+        allow delete: if permitted(orgId,'inventar',3);
+      }
+      match /inventarPremjestanja/{movementId} {
+        allow read: if permitted(orgId,'inventar',1);
+        allow create: if permitted(orgId,'inventar',2) &&
+          request.resource.data.keys().hasOnly(['assetId','naziv','inv','from','to','kolicina','jedinica','createdAt','createdBy']) &&
+          request.resource.data.assetId is string &&
+          request.resource.data.createdAt == request.time && request.resource.data.createdBy == request.auth.uid &&
+          request.resource.data.from is map && request.resource.data.to is map &&
+          get(assetPath(request.resource.data.assetId)).data.lokacija == request.resource.data.from.lokacija &&
+          get(assetPath(request.resource.data.assetId)).data.get('voziloId','') == request.resource.data.from.voziloId &&
+          get(assetPath(request.resource.data.assetId)).data.get('podlokacija','') == request.resource.data.from.podlokacija &&
+          get(assetPath(request.resource.data.assetId)).data.kolicina == request.resource.data.kolicina &&
+          getAfter(assetPath(request.resource.data.assetId)).data.lokacija == request.resource.data.to.lokacija &&
+          getAfter(assetPath(request.resource.data.assetId)).data.get('voziloId','') == request.resource.data.to.voziloId &&
+          getAfter(assetPath(request.resource.data.assetId)).data.get('podlokacija','') == request.resource.data.to.podlokacija &&
+          request.resource.data.from != request.resource.data.to &&
+          getAfter(assetPath(request.resource.data.assetId)).data.updatedAt == request.time &&
+          getAfter(assetPath(request.resource.data.assetId)).data.movementId == movementId;
+        allow update, delete: if false;
       }
 
       function inventoryPath(id) {

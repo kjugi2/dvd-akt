@@ -1,3 +1,4 @@
+import {numberAliases} from "./inventoryLocations.js";
 import {normalizeCalendarDate,formatCalendarDate} from "./calendarDates.js";
 
 const str=v=>String(v??"").trim();
@@ -12,11 +13,14 @@ export const unavailableEquipment=r=>!!currentFault(r)||inventoryFaultStatus(r)|
 export const vehicleAvailable=r=>r?.status==="Operativno"&&!currentFault(r)&&!currentTrip(r);
 export function equipmentGroups(assets=[],stock=[],controls=[]){
   const map=new Map();
+  const byId=new Map(assets.map(a=>[a.id,a])),byNumber=new Map(assets.flatMap(a=>numberAliases(a).map(n=>[n,a])));
   for(const [module,rows] of [["inventar",assets],["skladiste",stock],["kontrolnaKnjiga",controls]]){
     for(const row of rows){
       if(row.bookGuard||row.id==="__firetrack_book_revision")continue;
-      const number=operationNumber(row);
-      const key=number?"inv:"+number:module+":"+row.id;
+      const original=operationNumber(row);
+      const asset=module==="inventar"?row:byId.get(row.inventarId)||byNumber.get(original);
+      const number=asset?operationNumber(asset):original;
+      const key=number?"inv:"+number:asset?"inventar:"+asset.id:module+":"+row.id;
       if(!map.has(key))map.set(key,{key,number,sources:[]});
       map.get(key).sources.push({module,row});
     }

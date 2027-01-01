@@ -93,8 +93,11 @@ function saveControlEquipment(org,form,id=""){
     const manual=!payload.inventarId?matchByNumber(data.skladiste,payload.inv):null;
     payload.skladisteId=manual?.id||"";
     if(manual)payload.naziv=manual.naziv||payload.naziv;
-    if(data.kontrolnaKnjiga.some(r=>r.id!==id&&sameAsset(r,payload.inventarId,payload.inv)))throw Error("Oprema već ima kontrolnu knjigu. Otvori postojeći zapis.");
-    if((original?.unosi?.length||original?.operativniKvarovi?.length)&&original.inv&&String(original.inv).replace(/\s+/g,"").toUpperCase()!==payload.inv.replace(/\s+/g,"").toUpperCase())throw Error("Inventarni broj ne može se mijenjati nakon upisa rada.");
+    if(data.kontrolnaKnjiga.some(r=>r.id!==id&&sameAsset(r,payload.inventarId,payload.inv,data.inventar)))throw Error("Oprema već ima kontrolnu knjigu. Otvori postojeći zapis.");
+    if((original?.unosi?.length||original?.operativniKvarovi?.length)&&original.inv&&String(original.inv).replace(/\s+/g,"").toUpperCase()!==payload.inv.replace(/\s+/g,"").toUpperCase()){
+      if(!payload.inventarId||!sameAsset(original,payload.inventarId,payload.inv,data.inventar))throw Error("Inventarni broj ne može se mijenjati nakon upisa rada.");
+      payload.inv=original.inv; // stari zapis čuva oznaku korištenu u vrijeme rada
+    }
     const asset=data.inventar.find(a=>a.id===payload.inventarId);
     return {checks:[...(asset?[assetCheck(asset)]:[]),...(original?[docCheck("kontrolnaKnjiga",original)]:[])],writes:[{name:"kontrolnaKnjiga",id:id||newId(org,"kontrolnaKnjiga"),create:!id,data:{orgId:org,...payload,...(!id?{unosi:[]}: {})}}]};
   });
