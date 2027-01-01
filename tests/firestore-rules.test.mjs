@@ -227,10 +227,10 @@ try {
   await saveLocation(other,orgId,"other",{name:"Test polica",vehicleId:"",positions:["Boks 1","Boks 2"]});
   const positionAsset=await saveAsset(other,orgId,"other",{...flex,lokacija:"Test polica",podlokacija:"Boks 1",numberMode:"manual",numberInput:"TEST-P1"});
   const posRef=doc(other,"orgs",orgId,"inventar",positionAsset);
-  const original=await readLocation("Test polica");
-  await assert.rejects(removeInventoryLocation(other,orgId,"other",original),/premjesti opremu/);
-  const rows=[{original:"Boks 1",name:"Prednji boks"},{original:"Boks 2",name:"Boks 2"}];
-  await renameLocation("Test polica","Test polica",rows);
+  const originalLocation=await readLocation("Test polica");
+  await assert.rejects(removeInventoryLocation(other,orgId,"other",originalLocation),/premjesti opremu/);
+  const positionRows=[{original:"Boks 1",name:"Prednji boks"},{original:"Boks 2",name:"Boks 2"}];
+  await renameLocation("Test polica","Test polica",positionRows);
   assert.equal((await getDoc(posRef)).data().podlokacija,"Prednji boks");
   await renameLocation("Test polica","Test polica",[{original:"Boks 2",name:"Boks 2"}]);
   assert.equal((await getDoc(posRef)).data().podlokacija,"");
